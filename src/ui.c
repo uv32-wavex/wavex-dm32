@@ -2200,6 +2200,7 @@ static uint32_t sstv_hz(void)
 }
 void sstv_row(const uint16_t *px, int y0, int y1)	// (sstv.c) rows of the picture, straight to the panel
 {
+	if (y0 >= 0 && y1 <= SSTV_H) net_sstv_row(px, y0, y1);	// the computer's page too (Network on the cable)
 	if (screen != S_APP || app_id != A_SSTV || y0 < 0 || y1 > SSTV_H) return;
 	disp_window(SAFE_X, SAFE_Y + SSTV_Y + y0, SSTV_W, y1 - y0);
 	for (int y = y0; y < y1; y++) disp_push(px, SSTV_W);

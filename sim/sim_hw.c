@@ -194,6 +194,8 @@ void ui_refresh_sim(void) {}
 void port_nmea(char c) { (void)c; }
 void ysftx_wx(const ysftx_cfg_t *c, const uint8_t u[20]) { (void)c; (void)u; } int ysftx_wx_unit(int cmd, uint32_t r, uint8_t s, uint8_t o[20]) { (void)r; (void)s; (void)o; return cmd >= 1 && cmd <= 3; }
 int net_up(void) { return 0; } uint32_t net_hits(void) { return 0; }
+void net_sstv_row(const uint16_t *px, int y0, int y1) { (void)px; (void)y0; (void)y1; }
+int net_audio_on(void) { return 0; } void net_audio(const int16_t *s, int n) { (void)s; (void)n; }
 void dmr_set_alias(const char *t) { (void)t; }
 uint8_t port_sect[4096];
 crash_t crash_log; void wd_start(void) {} void wd_stop(void) {} void wd_feed(void) {} void wd_up_10s(void) {}

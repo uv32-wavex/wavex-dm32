@@ -29,6 +29,7 @@
 #include "aprs.h"
 #include "pocsag.h"
 #include "sstv.h"
+#include "net.h"
 #include "gps.h"
 #include "dmr.h"
 #include "nxdn.h"
@@ -1151,7 +1152,8 @@ void radio_set_aprs_hz(uint32_t hz) { if (hz >= 144000000 && hz <= 148000000) ap
 uint32_t radio_aprs_hz(void) { return aprs_freq; }
 static void pump(uint32_t ms)
 {
-	int want = dec_mask | (rf.hz == aprs_freq ? DEC_APRS : 0) | (text_on == 2 && !digital_now() ? DEC_TEXT : 0);	// 1.2: Text alerts from the normal FM audio
+	int want = dec_mask | (rf.hz == aprs_freq ? DEC_APRS : 0) | (text_on == 2 && !digital_now() ? DEC_TEXT : 0)	// 1.2: Text alerts from the normal FM audio
+		 | (net_audio_on() && !digital_now() ? DEC_AUDIO : 0);	// someone listens on the computer
 	if (want & DEC_TEXT) {			// texts in the background: replies and our messages go out from here
 		static int hushed; int h = wxtext_hush(); if (h != hushed) { hushed = h; rf_mute(h); }
 		if (wxtext_poll(ms, rf.open && !h)) { text_send_now(); return; }
@@ -1164,6 +1166,7 @@ static void pump(uint32_t ms)
 	if (want & DEC_APRS) aprs_samples(buf, n);
 	if (want & DEC_PAGER) pocsag_samples(buf, n);
 	if (want & DEC_SSTV) sstv_samples(buf, n);
+	if ((want & DEC_AUDIO) && rf.open) net_audio(buf, n);	// only while the squelch is open
 	if (want & DEC_SIG) an_samples(buf, n);
 	if (want & DEC_TEXT) wxtext_samples_hp(buf, n);
 }

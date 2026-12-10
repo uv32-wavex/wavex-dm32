@@ -15,6 +15,7 @@ void port_poll(void);			// every main loop pass
 int port_mode(void);
 void port_set_mode(int m);
 int port_ptt_masked(void);		// a byte from the PC in the last 200 ms: the PTT line is serial data
+int port_line_busy(void);		// the computer is sending right now (3 ms)
 int port_getc(void);			// -1 none (for the hotspot)
 void port_write(const uint8_t *p, int n);	// waits for a quiet line, then sends
 void port_kiss_ax25(const uint8_t *frame, int n);	// a heard APRS frame (address field on), KISS mode only

@@ -1,4 +1,4 @@
-// Network loop test: a PPP peer (like pppd) against net.c: LCP, IPCP, ping, HTTP, rigctld
+// Network loop test: a PPP peer (like pppd) against net.c: LCP, IPCP, ping, HTTP, rigctld, the computer's page (UDP 8074)
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
@@ -6,11 +6,18 @@
 #include "../src/ui.h"
 #include "../src/rf.h"
 #include "../src/gps.h"
+#include "../src/pocsag.h"
+#include "../src/aprs.h"
+#include "../src/sstv.h"
 radio_view_t rv; rf_status_t rf; gps_t gps;
 static int keyed;
 void ui_key(int k) { keyed = k; } void ui_refresh(void) {} void radio_vfo(uint32_t hz) { rv.hz = hz; }
 int radio_ptt(int d) { rv.tx = (uint8_t)d; return 1; } uint32_t rf_rx_max(void) { return 740000000; }
 int iddb_find(uint32_t id, char *c, char *n) { if (id == 3187654) { strcpy(c, "N0CALL"); return 1; } return 0; }
+// the lists for the computer's page
+page_t pages[NPAGERMSG]; int npages; uint32_t pocsag_syncs; station_t stations[NSTATIONS]; int nstations;
+static int sv_busy_line; int port_line_busy(void) { return sv_busy_line; }
+const char *sstv_mode(void) { return "Martin M1"; } int sstv_busy(void) { return 1; } int sstv_pct(void) { return 42; } uint32_t sstv_count(void) { return 3; }
 // what the radio sent, deframed
 static uint8_t fr[64][1600]; static int fl[64], nf; static uint8_t cur[1600]; static int cn, esc;
 static uint16_t fcs16(uint16_t f, uint8_t c) { f ^= c; for (int i = 0; i < 8; i++) f = (f & 1) ? (f >> 1) ^ 0x8408 : f >> 1; return f; }
@@ -50,7 +57,7 @@ static char got[8000]; static int gn, gfin;
 static void collect(int port)
 {
 	for (int i = 0; i < nf; i++) {
-		if (proto(i) != 0x21) continue; uint8_t *p = body(i); int tl = p[2] << 8 | p[3];
+		if (proto(i) != 0x21 || body(i)[9] != 6) continue; uint8_t *p = body(i); int tl = p[2] << 8 | p[3];
 		if (fold(sum(0, p, 20))) printf("BAD IP SUM\n");
 		uint8_t *t = p + 20; int off = (t[12] >> 4) * 4, dn = tl - 20 - off;
 		uint8_t ph[12] = { 10, 73, 0, 1, 10, 73, 0, 2, 0, 6, (tl - 20) >> 8, tl - 20 }; if (fold(sum(sum(0, ph, 12), t, tl - 20))) printf("BAD TCP SUM\n");
@@ -93,6 +100,27 @@ int main(void)
 	for (int r = 0; r < 10 && !gfin; r++) { collect(80); tcp(80, 0x10, 0, 0); net_poll(1100); }
 	tcp(80, 0x11, 0, 0); collect(80);
 	got[gn] = 0; printf("--- page: %d bytes, fin %d, ends with '%s'\n", gn, gfin, got + gn - 16);
+	// the lists: six pages (two replies), one station with a position west of Greenwich, one without
+	npages = 6; for (int i = 0; i < 6; i++) { pages[i].ric = 1000 + i; pages[i].func = 3; pages[i].hour = 12; pages[i].minute = 5 * i; pages[i].baud = i ? 12 : 5; strcpy(pages[i].text, "A \"quoted\" page \\ and forty-one characters!"); pages[i].text[40] = 0; }
+	nstations = 2; strcpy(stations[0].call, "N0CALL-9"); stations[0].lat_e5 = -5; stations[0].lon_e5 = -7398400; stations[0].count = 4; strcpy(stations[0].text, "hello");
+	strcpy(stations[1].call, "N0CALL"); stations[1].lat_e5 = 0x7FFFFFFF;
+	static const char *lists[] = { "/pages.json", "/pages.json?i=4", "/pages.json?i=99", "/aprs.json", "/sstv.json", "/audio?on=1" };
+	for (int k = 0; k < 6; k++) {
+		char q[64]; mport++; mseq = 20000; gn = 0; gfin = 0; tcp(80, 2, 0, 0); collect(80); tcp(80, 0x10, 0, 0);
+		sprintf(q, "GET %s HTTP/1.0\r\n\r\n", lists[k]); tcp(80, 0x18, q, strlen(q));
+		for (int r = 0; r < 5 && !gfin; r++) { collect(80); tcp(80, 0x10, 0, 0); net_poll(10); }
+		tcp(80, 0x11, 0, 0); collect(80); got[gn] = 0; char *j = strstr(got, "\r\n\r\n"); printf("%s (fin %d): %s\n", lists[k], gfin, j ? j + 4 : "NO BODY");
+	}
+	// listening: a half of audio, then the status packet, nothing while the computer sends
+	nf = 0; int16_t au[256]; for (int i = 0; i < 256; i++) au[i] = (int16_t)(((i % 32) - 16) * 500);
+	net_audio(au, 256); printf("audio on %d: %d frame, %c, %d bytes to port %d\n", net_audio_on(), nf, body(0)[28], (body(0)[24] << 8 | body(0)[25]) - 8, body(0)[22] << 8 | body(0)[23]);
+	nf = 0; sv_busy_line = 1; net_poll(1000); printf("line busy: %d frames\n", nf); sv_busy_line = 0; net_poll(10); printf("line free: %d frame, %c\n", nf, nf ? body(0)[28] : '-');
+	for (int i = 0; i < 46; i++) net_poll(1000); printf("audio after 46 s: %d\n", net_audio_on()); nf = 0;
+	// an SSTV row: ten packets of 24 pixels or less, at 20 ms or more
+	static uint16_t row[SSTV_W]; for (int i = 0; i < SSTV_W; i++) row[i] = (uint16_t)(i * 7); net_sstv_row(row, 10, 11);
+	int bad = 0, px = 0; for (int i = 0; i < 50; i++) net_poll(10);
+	for (int i = 0; i < nf; i++) { uint8_t *d = body(i) + 28; if (proto(i) != 0x21 || body(i)[9] != 17) continue; int o = d[3] ? 4 : 16, m = ((body(i)[24] << 8 | body(i)[25]) - 8 - o) / 2; for (int k = 0; k < m; k++) if ((d[o + 2 * k] << 8 | d[o + 2 * k + 1]) != row[d[3] + k]) bad++; px += m; }
+	printf("sstv row: %d pixels, %d wrong\n", px, bad); nf = 0;
 	// key + tune
 	mport++; mseq = 7000; gn = 0; gfin = 0; tcp(80, 2, 0, 0); collect(80); tcp(80, 0x10, 0, 0);
 	rq = "GET /tune?mhz=162.55 HTTP/1.1\r\n\r\n"; tcp(80, 0x18, rq, strlen(rq)); collect(80); printf("tune -> %u\n", rv.hz);

@@ -121,6 +121,7 @@ extern int recent_n;
 #define DEC_SIG 4		// DTMF, MDC-1200, Morse (analog.c)
 #define DEC_TEXT 8		// WaveX texts in the background (Text alerts): from the normal FM audio
 #define DEC_SSTV 16		// the SSTV app (sstv.c)
+#define DEC_AUDIO 32		// the FM audio to the computer (net.c, Network on the cable)
 void radio_decoders(int mask);		// which decoders listen (their apps are open)
 const char *radio_beacon(void);		// send an APRS position now; what happened
 

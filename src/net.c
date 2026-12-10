@@ -10,6 +10,10 @@
 #include "rf.h"
 #include "gps.h"
 #include "iddb.h"
+#include "pocsag.h"
+#include "aprs.h"
+#include "sstv.h"
+#include "port.h"
 
 #define MY_IP   0x0A490001u		// 10.73.0.1
 #define PEER_IP 0x0A490002u		// 10.73.0.2
@@ -213,6 +217,120 @@ static const char page[] =
 "$('rd').textContent='Battery '+(s.bat_mv/1000).toFixed(2)+' V ('+s.bat+'%) \\u00B7 '+(s.gps?('GPS '+s.lat.toFixed(4)+', '+s.lon.toFixed(4)):'No GPS fix')+' \\u00B7 '+s.dbm+' dBm \\u00B7 v'+s.ver})"
 ".catch(function(){}).then(function(){setTimeout(up,1000)})}up()</script></body></html>";
 
+static char *e5(char *p, int32_t v)		// 4912345 -> "49.12345"
+{
+	if (v < 0 && v > -100000) p = cat(p, "-");
+	p = i2s(p, v / 100000); p = cat(p, ".");
+	int32_t f = v % 100000; if (f < 0) f = -f; char t[8]; u2s(t, (uint32_t)f + 100000); return cat(p, t + 1);
+}
+// the lists for the computer's page (tools/wavex_net.py), four at a time from ?i= (a reply has to fit
+// the connection's buffer): /pages.json the pager's pages (newest first), /aprs.json the stations heard, /sstv.json
+static const char *query(const char *path, const char *key);
+static int list_from(const char *path) { int f; const char *v = query(path, "i"); return v ? (int)parse_u(v, &f) : 0; }
+static void pages_json(char *p, int i0)
+{
+	p = cat(p, "{\"n\":"); p = u2s(p, (uint32_t)npages); p = cat(p, ",\"syncs\":"); p = u2s(p, pocsag_syncs); p = cat(p, ",\"p\":[");
+	for (int i = i0; i < npages && i < i0 + 4; i++) {
+		const page_t *g = &pages[i];
+		if (i > i0) p = cat(p, ",");
+		p = cat(p, "{\"r\":"); p = u2s(p, g->ric); p = cat(p, ",\"f\":"); p = u2s(p, g->func);
+		p = cat(p, ",\"bd\":"); p = u2s(p, (uint32_t)g->baud * 100 + (g->baud == 5 ? 12 : 0));
+		p = cat(p, ",\"h\":"); p = u2s(p, g->hour); p = cat(p, ",\"m\":"); p = u2s(p, g->minute); p = cat(p, ",\"t\":"); p = jstr(p, g->text, (int)sizeof g->text - 1); p = cat(p, "}");
+	}
+	cat(p, "]}");
+}
+static void aprs_json(char *p, int i0)
+{
+	p = cat(p, "{\"n\":"); p = u2s(p, (uint32_t)nstations); p = cat(p, ",\"p\":[");
+	for (int i = i0; i < nstations && i < i0 + 4; i++) {
+		const station_t *st = &stations[i];
+		if (i > i0) p = cat(p, ",");
+		p = cat(p, "{\"c\":"); p = jstr(p, st->call, 9);
+		if (st->lat_e5 != 0x7FFFFFFF) { p = cat(p, ",\"la\":"); p = e5(p, st->lat_e5); p = cat(p, ",\"lo\":"); p = e5(p, st->lon_e5); }
+		p = cat(p, ",\"h\":"); p = u2s(p, st->hour); p = cat(p, ",\"m\":"); p = u2s(p, st->minute); p = cat(p, ",\"k\":"); p = u2s(p, st->count);
+		p = cat(p, ",\"t\":"); p = jstr(p, st->text, 27); p = cat(p, "}");
+	}
+	cat(p, "]}");
+}
+static void sstv_json(char *p)
+{
+	p = cat(p, "{\"mode\":"); p = jstr(p, sstv_mode(), 12); p = cat(p, ",\"busy\":"); p = u2s(p, (uint32_t)sstv_busy());
+	p = cat(p, ",\"pct\":"); p = u2s(p, (uint32_t)sstv_pct()); p = cat(p, ",\"count\":"); p = u2s(p, sstv_count()); cat(p, "}");
+}
+
+// SSTV rows to the computer as they are decoded (UDP to 10.73.0.2 port 8074). The line is sent by polling, so
+// a row waits here (two rows: PD sends them in pairs) and goes out 24 pixels a packet, one packet per net_poll: the
+// main loop is never held long enough to miss receive audio (two 32 ms halves). A row that finds both places taken is
+// skipped (the computer fills the gap). A packet goes out only when the computer isn't sending (port_write would
+// wait for the line) and 20 ms after the last one. Packet: 'S', y0, y1 (the picture's rows y0..y1-1), x0, [12 bytes:
+// the mode, when x0 is 0], then RGB565 pixels, high byte first.
+static void udp_out(const uint8_t *d, int k)	// to the computer, port 8074 (no UDP checksum)
+{
+	uint8_t u[8]; put16(u, 8074); put16(u + 2, 8074); put16(u + 4, (uint32_t)(8 + k)); put16(u + 6, 0);
+	ip_send(17, u, 8, d, k);
+}
+#define SV_CH 24
+static uint16_t sv_px[2][SSTV_W]; static uint8_t sv_y0[2], sv_y1[2], sv_n, sv_x; static uint16_t sv_wait;
+void net_sstv_row(const uint16_t *px, int y0, int y1)
+{
+	if (!ip_open || sv_n >= 2) return;
+	int k = sv_n++;
+	memcpy(sv_px[k], px, sizeof sv_px[k]); sv_y0[k] = (uint8_t)y0; sv_y1[k] = (uint8_t)y1;
+}
+static void sv_send(void)
+{
+	static uint8_t d[4 + 12 + 2 * SV_CH];
+	int k = 0, n = SSTV_W - sv_x < SV_CH ? SSTV_W - sv_x : SV_CH;
+	d[k++] = 'S'; d[k++] = sv_y0[0]; d[k++] = sv_y1[0]; d[k++] = sv_x;
+	if (!sv_x) { const char *m = sstv_mode(); int e = 0; for (int i = 0; i < 12; i++) { if (!m[i]) e = 1; d[k++] = e ? 0 : (uint8_t)m[i]; } }
+	for (int i = 0; i < n; i++) { uint16_t v = sv_px[0][sv_x + i]; d[k++] = (uint8_t)(v >> 8); d[k++] = (uint8_t)v; }
+	udp_out(d, k);
+	sv_x = (uint8_t)(sv_x + n);
+	if (sv_x >= SSTV_W) { sv_x = 0; if (--sv_n) { memcpy(sv_px[0], sv_px[1], sizeof sv_px[0]); sv_y0[0] = sv_y0[1]; sv_y1[0] = sv_y1[1]; } }
+}
+
+// Listening on the computer: while /audio?on=1 is fresh (45 s; the computer asks again every 30 s) each 32 ms half
+// of FM receive audio with the squelch open goes out as IMA ADPCM, 4 bits a sample (256 samples: 128 bytes, 16 ms on
+// the line): 'A', sequence, the predictor and step index it starts from (a lost packet costs only itself), the codes
+// two a byte, low nibble first. Every second, squelch open or not, a short status: 'T', hz, rx, tx, level, sq, dBm,
+// battery mV and %, mode (255: AM), caller ID. The computer stays quiet meanwhile (the line is the PTT line).
+static uint16_t au_left; static int au_pred, au_idx; static uint16_t au_seq, au_tms;
+int net_audio_on(void) { return ip_open && au_left; }
+static const int8_t ima_idx[16] = { -1, -1, -1, -1, 2, 4, 6, 8, -1, -1, -1, -1, 2, 4, 6, 8 };
+static const uint16_t ima_step[89] = { 7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 19, 21, 23, 25, 28, 31, 34, 37, 41, 45, 50, 55, 60,
+	66, 73, 80, 88, 97, 107, 118, 130, 143, 157, 173, 190, 209, 230, 253, 279, 307, 337, 371, 408, 449, 494, 544, 598, 658,
+	724, 796, 876, 963, 1060, 1166, 1282, 1411, 1552, 1707, 1878, 2066, 2272, 2499, 2749, 3024, 3327, 3660, 4026, 4428,
+	4871, 5358, 5894, 6484, 7132, 7845, 8630, 9493, 10442, 11487, 12635, 13899, 15289, 16818, 18500, 20350, 22385, 24623,
+	27086, 29794, 32767 };
+static int ima_code(int x)
+{
+	int step = ima_step[au_idx], diff = x - au_pred, code = 0, dq = step >> 3;
+	if (diff < 0) { code = 8; diff = -diff; }
+	if (diff >= step) { code |= 4; diff -= step; dq += step; }
+	step >>= 1; if (diff >= step) { code |= 2; diff -= step; dq += step; }
+	step >>= 1; if (diff >= step) { code |= 1; dq += step; }
+	au_pred += code & 8 ? -dq : dq;
+	if (au_pred > 32767) au_pred = 32767; else if (au_pred < -32768) au_pred = -32768;
+	au_idx += ima_idx[code]; if (au_idx < 0) au_idx = 0; else if (au_idx > 88) au_idx = 88;
+	return code;
+}
+void net_audio(const int16_t *s, int n)
+{
+	static uint8_t d[6 + 128];
+	if (!net_audio_on() || n > 256) return;
+	d[0] = 'A'; put16(d + 1, au_seq++); put16(d + 3, (uint32_t)(uint16_t)au_pred); d[5] = (uint8_t)au_idx;
+	for (int i = 0; i + 1 < n; i += 2) { int a = ima_code(s[i]); d[6 + i / 2] = (uint8_t)(a | ima_code(s[i + 1]) << 4); }
+	udp_out(d, 6 + n / 2);
+}
+static void audio_status(void)
+{
+	uint8_t d[20];
+	d[0] = 'T'; put32(d + 1, rv.hz); d[5] = (uint8_t)rv.rx; d[6] = (uint8_t)rv.tx; d[7] = (uint8_t)rv.level; d[8] = (uint8_t)rv.sq;
+	put16(d + 9, (uint32_t)(uint16_t)(int16_t)rf.dbm); put16(d + 11, (uint32_t)rv.battery_mv); d[13] = (uint8_t)rv.battery;
+	d[14] = rv.am ? 255 : (uint8_t)rv.mode; put32(d + 15, rv.src); d[19] = 0;
+	udp_out(d, 20);
+}
+
 static void status_json(char *p)
 {
 	char call[8] = "", name[16];
@@ -223,10 +341,7 @@ static void status_json(char *p)
 	p = cat(p, ",\"sq\":"); p = u2s(p, rv.sq); p = cat(p, ",\"level\":"); p = u2s(p, rv.level);
 	p = cat(p, ",\"dbm\":"); p = i2s(p, rf.dbm); p = cat(p, ",\"src\":"); p = u2s(p, rv.src); p = cat(p, ",\"call\":"); p = jstr(p, call, 7);
 	p = cat(p, ",\"tg\":"); p = u2s(p, rv.tg); p = cat(p, ",\"bat_mv\":"); p = u2s(p, rv.battery_mv); p = cat(p, ",\"bat\":"); p = u2s(p, rv.battery);
-	p = cat(p, ",\"gps\":"); p = u2s(p, gps.fix ? 1 : 0); p = cat(p, ",\"lat\":"); if (gps.lat_e5 < 0 && gps.lat_e5 > -100000) p = cat(p, "-"); p = i2s(p, gps.lat_e5 / 100000); p = cat(p, ".");
-	{ int32_t f = gps.lat_e5 % 100000; if (f < 0) f = -f; char t[8]; u2s(t, (uint32_t)f + 100000); p = cat(p, t + 1); }
-	p = cat(p, ",\"lon\":"); if (gps.lon_e5 < 0 && gps.lon_e5 > -100000) p = cat(p, "-"); p = i2s(p, gps.lon_e5 / 100000); p = cat(p, ".");
-	{ int32_t f = gps.lon_e5 % 100000; if (f < 0) f = -f; char t[8]; u2s(t, (uint32_t)f + 100000); p = cat(p, t + 1); }
+	p = cat(p, ",\"gps\":"); p = u2s(p, gps.fix ? 1 : 0); p = cat(p, ",\"lat\":"); p = e5(p, gps.lat_e5); p = cat(p, ",\"lon\":"); p = e5(p, gps.lon_e5);
 	p = cat(p, ",\"ver\":\"" WAVEX_VERSION "\"}");
 }
 static const char *query(const char *path, const char *key)	// the value after key= in the query string
@@ -254,6 +369,13 @@ static void http(tcb_t *c)
 	if (!path) { code = 405; cat(b, "{}"); }
 	else if (is(path, "/") || is(path, "/index.html")) { type = "text/html; charset=utf-8"; body = page; }
 	else if (is(path, "/status.json")) status_json(b);
+	else if (is(path, "/pages.json")) pages_json(b, list_from(path));	// the computer's page
+	else if (is(path, "/aprs.json")) aprs_json(b, list_from(path));
+	else if (is(path, "/sstv.json")) sstv_json(b);
+	else if (is(path, "/audio")) {				// ?on=1 listen (45 s, asked again), ?on=0 stop
+		const char *v = query(path, "on"); au_left = v && *v == '1' ? 45000 : 0; au_tms = 1000;
+		cat(b, au_left ? "{\"audio\":1}" : "{\"audio\":0}");
+	}
 	else if (is(path, "/key")) {
 		const char *v = query(path, "k"); int f, k = v ? (int)parse_u(v, &f) : 0;
 		if (k > 0 && k < K_PTT) { ui_key(k); cat(b, "{\"ok\":1}"); } else { code = 400; cat(b, "{\"ok\":0}"); }
@@ -411,6 +533,14 @@ void net_byte(int c)
 void net_poll(uint32_t ms)
 {
 	clock_ms += ms;
+	if (sv_n) {						// an SSTV row going out
+		if (!ip_open) sv_n = sv_x = 0;
+		else if ((sv_wait = (uint16_t)(sv_wait + ms)) >= 20 && !port_line_busy()) { sv_wait = 0; sv_send(); }
+	}
+	if (au_left) {						// listening on the computer: its status every second
+		au_left = au_left > ms ? (uint16_t)(au_left - ms) : 0;
+		if (ip_open && (au_tms = (uint16_t)(au_tms + ms)) >= 1000 && !port_line_busy()) { au_tms = 0; audio_status(); }
+	}
 	if (heard_ms) {							// the computer is there: keep asking until each layer opens
 		heard_ms += ms;
 		for (int w = LCP; w <= IPCP; w++) {

@@ -14,5 +14,8 @@ void net_poll(uint32_t ms);		// timers (retransmits, LCP)
 void net_reset(void);			// the link down (mode change)
 int net_up(void);			// IPCP open: the computer has an address
 uint32_t net_hits(void);		// requests served (the Network page shows it)
+void net_sstv_row(const uint16_t *px, int y0, int y1);	// an SSTV row to the computer (UDP 8074)
+int net_audio_on(void);			// the computer listens (/audio?on=1, asked again within 45 s)
+void net_audio(const int16_t *s, int n);	// a half of FM receive audio to it (IMA ADPCM, UDP 8074)
 // for the host test: where the frames go (the firmware sends them on the cable)
 void net_out(const uint8_t *p, int n);

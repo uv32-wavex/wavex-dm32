@@ -69,6 +69,8 @@ uint32_t port_errors(void) { return pc_bad + rx_err; }
 // last byte (the 32-bit tick wraps), and a press makes a byte of its own (a break): PTT held for longer than that let
 // go for a moment
 int port_ptt_masked(void) { rx_watch(); return traffic; }
+// the computer is sending right now (port_write would wait for the line to be quiet first)
+int port_line_busy(void) { rx_watch(); return traffic && board_ticks() - seen_t < 3u * TICK_MS; }
 int port_mode(void) { return saved.x[101] < PORT_N ? saved.x[101] : 0; }
 void port_set_mode(int m) { if (m != port_mode()) net_reset(); saved.x[101] = (uint8_t)m; settings_dirty(); hotspot_enable(m == PORT_HOTSPOT); }
 
