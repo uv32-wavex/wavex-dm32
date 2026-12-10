@@ -28,6 +28,7 @@
 #include "crypt.h"
 #include "aprs.h"
 #include "pocsag.h"
+#include "sstv.h"
 #include "gps.h"
 #include "dmr.h"
 #include "nxdn.h"
@@ -1162,6 +1163,7 @@ static void pump(uint32_t ms)
 	if (!n) return;
 	if (want & DEC_APRS) aprs_samples(buf, n);
 	if (want & DEC_PAGER) pocsag_samples(buf, n);
+	if (want & DEC_SSTV) sstv_samples(buf, n);
 	if (want & DEC_SIG) an_samples(buf, n);
 	if (want & DEC_TEXT) wxtext_samples_hp(buf, n);
 }

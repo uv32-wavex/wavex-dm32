@@ -24,7 +24,7 @@ typedef struct {
 	// layout 5
 	uint16_t nxdn_id, nxdn_tg;	// NXDN: your unit ID, the group you call (0: defaults)
 	uint8_t nxdn_ran;
-	uint8_t x[255];			// later settings: reserved, zero = default
+	uint8_t x[255];			// later settings: reserved, zero = default ([60..63]: the SSTV app's frequency, ui.c)
 	uint32_t check;
 } saved_t;
 

@@ -24,6 +24,7 @@
 #include "voice.h"
 #include "aprs.h"
 #include "pocsag.h"
+#include "sstv.h"
 #include "sats.h"
 #include "codec.h"
 #include "dmr.h"
@@ -48,7 +49,7 @@ radio_view_t rv;
 enum { S_HOME, S_APPS, S_SETTINGS, S_ABOUT, S_APP, S_PIN };
 enum { A_P25, A_SCOPE, A_SCAN, A_CONTACTS, A_ZONES, A_CHANNELS, A_RECENT, A_APRS, A_SAT, A_WEATHER, A_REPEAT,
        A_FM, A_PAGER, A_DUAL, A_CLOCK, A_TOOLS, A_TEXT, A_GPS, A_KEYTEST, A_RADIOCHK, A_SIGNALS, A_HUNT, A_GAME, A_RSSI, A_TONE, A_MORSE, A_CALL, A_REF, A_LIGHT, A_CB, A_CLONE, A_SMETER, A_WAYPT, A_DTMF, A_WIRESX, A_NET,
-       A_CHEDIT, A_FIND, A_VOR, A_FCOUNT, A_TRACKAPP, A_WXALERT, A_NUMENT, A_NONE };
+       A_CHEDIT, A_FIND, A_VOR, A_FCOUNT, A_TRACKAPP, A_WXALERT, A_NUMENT, A_SSTV, A_NONE };
 static int set_grp = -1, set_grp_i;
 static int screen, app_i, set_i, set_top, app_id = A_NONE, tool_i, page_last = -1;
 static uint32_t toast_ms, sw_ms, sw_run, idle_key_ms;
@@ -732,6 +733,7 @@ static const app_t apps[] = {
 	{ "WEATHER", IC_WEATHER, C_CYAN, A_WEATHER }, { "REPEAT", IC_REPEAT, C_TEAL, A_REPEAT }, { "FM", IC_FM, C_PINK, A_FM },
 	{ "PAGER", IC_PAGER, C_PURPLE, A_PAGER }, { "DUAL", IC_DUAL, C_ORANGE, A_DUAL }, { "CLOCK", IC_RECENT, C_BLUE, A_CLOCK },
 	{ "SIGNALS", IC_PAGER, C_ORANGE, A_SIGNALS }, { "HUNT", IC_SCAN, C_RED, A_HUNT }, { "GAMES", IC_GAME, C_GREEN, A_GAME }, { "TOOLS", IC_TOOLS, C_GRAY, A_TOOLS }, { "GPS", IC_GPS, C_BLUE, A_GPS }, { "CB", IC_RADIO, C_ORANGE, A_CB },
+	{ "SSTV", IC_IMAGE, C_TEAL, A_SSTV },	// last, so the website's hide mask keeps its bits
 };
 static const app_t dock[] = {
 	{ "CALL", IC_PHONE, C_GREEN, A_CALL }, { "TEXT", IC_CHAT, C_PURPLE, A_TEXT }, { "RADIO", IC_RADIO, C_BLUE, A_NONE },
@@ -2185,6 +2187,87 @@ static void radiochk_draw(int full)
 }
 
 #include "wx11.inc"
+
+// ---- SSTV. The picture (sstv.c) is drawn line by line as it comes, 220 x 176 below the title; it isn't kept
+// in RAM (there is no room), so it stays only while this app is open. Its frequency is kept in saved.x[60..63]
+// (u32 Hz, 0: the default 145.800, the ISS). Digits type another one ("4340" or "434*0" = 434.000), OK keeps it.
+#define SSTV_Y 52
+static char sstv_buf[12]; static int sstv_typing, sstv_fresh;
+static uint32_t sstv_hz(void)
+{
+	uint32_t v; memcpy(&v, &saved.x[60], 4);
+	return v >= 16000000 && v <= rf_rx_max() ? v : 145800000u;
+}
+void sstv_row(const uint16_t *px, int y0, int y1)	// (sstv.c) rows of the picture, straight to the panel
+{
+	if (screen != S_APP || app_id != A_SSTV || y0 < 0 || y1 > SSTV_H) return;
+	disp_window(SAFE_X, SAFE_Y + SSTV_Y + y0, SSTV_W, y1 - y0);
+	for (int y = y0; y < y1; y++) disp_push(px, SSTV_W);
+}
+static void sstv_status(void)		// below the picture: the mode and progress, the frequency or the typing
+{
+	char t[40], *p;
+	gfx_fill(0, SSTV_Y + SSTV_H, SAFE_W, 277 - SSTV_Y - SSTV_H, C_BG);
+	if (sstv_typing) {
+		p = put_s(t, sstv_buf); put_s(p, "_ MHz");
+		gfx_text_c(&f_med, SAFE_W / 2, 236, t, C_TEXT, C_BG);
+		gfx_text_c(&f_tiny, SAFE_W / 2, 262, "*: point  OK: keep  Back: erase", C_DIM, C_BG);
+		return;
+	}
+	if (sstv_busy()) { p = put_s(t, sstv_mode()); p = put_s(p, "  "); p = put_u(p, (uint32_t)sstv_pct(), 1, ' '); put_s(p, "%"); }
+	else if (sstv_mode()[0]) { p = put_s(t, sstv_mode()); p = put_s(p, "  pictures "); put_u(p, sstv_count(), 1, ' '); }
+	else put_s(t, "Waiting for a picture");
+	gfx_text_c(&f_small, SAFE_W / 2, 236, t, sstv_busy() ? C_GREEN : C_TEXT, C_BG);
+	p = put_freq(t, rv.hz, 4); put_s(p, " MHz   0-9: frequency");
+	gfx_text_c(&f_tiny, SAFE_W / 2, 262, t, C_DIM, C_BG);
+}
+static void sstv_draw(void)
+{
+	if (sstv_fresh) {			// on opening: the whole page (the picture area too)
+		sstv_fresh = 0;
+		app_title("SSTV");
+		gfx_fill(0, SSTV_Y, SSTV_W, SSTV_H, RGB(0, 0, 0));
+		gfx_text_c(&f_small, SAFE_W / 2, SSTV_Y + 70, "The picture shows here", C_DIM, RGB(0, 0, 0));
+		gfx_text_c(&f_tiny, SAFE_W / 2, SSTV_Y + 96, "Martin, Scottie, PD, Robot, SC2, B&W", C_DIM, RGB(0, 0, 0));
+	} else {				// later (a toast gone): all but the picture
+		gfx_fill(0, 0, SAFE_W, SSTV_Y, C_BG); status_bar();
+		gfx_text_c(&f_big, SAFE_W / 2, 19, "SSTV", C_TEXT, C_BG);
+		gfx_fill(0, 277, SAFE_W, SAFE_H - 277, C_BG);
+	}
+	sstv_status();
+}
+static void sstv_open(void)
+{
+	sstv_typing = 0; sstv_fresh = 1;
+	radio_vfo(sstv_hz());
+	sstv_reset();
+	radio_decoders(DEC_SSTV);
+}
+static int sstv_key(int k)		// 1: the key was taken (the typed frequency)
+{
+	int n = (int)strlen(sstv_buf);
+	if (!sstv_typing) {
+		if (k < K_0 || k > K_9) return 0;
+		sstv_typing = 1; sstv_buf[0] = 0; n = 0;
+	}
+	if (k >= K_0 && k <= K_9) { if (n < 10) { sstv_buf[n] = (char)('0' + k - K_0); sstv_buf[n + 1] = 0; } }
+	else if (k == K_STAR) { int dot = 0; for (int i = 0; i < n; i++) dot |= sstv_buf[i] == '.'; if (!dot && n && n < 10) { sstv_buf[n] = '.'; sstv_buf[n + 1] = 0; } }
+	else if (k == K_BACK) { if (n) sstv_buf[n - 1] = 0; else sstv_typing = 0; }
+	else if (k == K_OK) {
+		uint32_t hz = n ? ed_parse_mhz(sstv_buf) : 0;
+		if (n && (hz < 16000000 || hz > rf_rx_max())) { toast("Out of the radio's range"); return 1; }
+		sstv_typing = 0;
+		memcpy(&saved.x[60], &hz, 4); settings_dirty();
+		radio_vfo(sstv_hz());
+		sstv_status();
+		toast(n ? "Frequency kept" : "Back to 145.800");
+		return 1;
+	}
+	else return 1;
+	sstv_status();
+	return 1;
+}
+
 static void app_draw(void)
 {
 	switch (app_id) {
@@ -2222,6 +2305,7 @@ static void app_draw(void)
 	case A_RECENT: recent_draw(); return;
 	case A_APRS: aprs_draw(); return;
 	case A_PAGER: pager_draw(); return;
+	case A_SSTV: sstv_draw(); return;
 	case A_SAT: sats_draw(); return;
 	case A_CONTACTS: contacts_draw(); return;
 	case A_CHEDIT: ched_draw(); return;
@@ -2252,6 +2336,7 @@ static void open_app(int id)
 	if (id == A_REPEAT) repeaters_open();
 	if (id == A_APRS) aprs_open();
 	if (id == A_PAGER) pager_open();
+	if (id == A_SSTV) sstv_open();
 	if (id == A_CONTACTS) { id_edit = 0; list_set(NTGS + C_IDS, 0, contact_row); }
 	if (id == A_SAT) { sat_view = -1; sat_tuned = 0; list_set(NSATS, 0, sat_row); lst_small = 1; }
 	if (id == A_RECENT) { list_set(recent_n, 0, recent_row); lst_small = 1; }
@@ -2311,6 +2396,7 @@ static void app_key(int k)
 	if (k == K_BACK && app_id == A_CONTACTS && id_edit) { id_val /= 10; contacts_draw(); return; }
 	if (k == K_BACK && app_id == A_SAT && sat_view >= 0) { sat_view = -1; sat_tuned = 0; list_set(NSATS, lst_i, sat_row); lst_small = 1; sats_draw(); return; }
 	if (k == K_BACK && app_id == A_PAGER && page_view >= 0) { page_view = -1; pager_draw(); return; }
+	if (app_id == A_SSTV && sstv_key(k)) return;	// typing its frequency
 	if (k == K_BACK && app_id == A_APRS && call_edit) { if (call_len) { saved.call[--call_len] = 0; tap_key = 0; } aprs_draw(); return; }
 	if (app_id == A_LIGHT) { gfx_clear(C_BG); backlight(1); if (light_home) { light_home = 0; screen = S_HOME; home_draw(); } else open_app(A_TOOLS); return; }	// any key: the light off (the white border too)
 	if (k == K_BACK) {
@@ -3268,6 +3354,7 @@ void ui_tick(uint32_t ms)
 		tap_ms += 100;
 		if (aprs_new() && screen == S_APP && app_id == A_APRS && !call_edit) { list_set(nstations, lst_i, aprs_row); lst_small = 1; aprs_draw(); }
 		if (pocsag_new() && screen == S_APP && app_id == A_PAGER && page_view < 0) { list_set(npages, 0, pager_row); pager_draw(); }
+		if (sstv_new() && screen == S_APP && app_id == A_SSTV) sstv_status();
 		if (screen == S_APP && app_id == A_SCOPE && scope_pass() != scope_seen) { scope_seen = scope_pass(); scope_draw_part(0); }
 		if (screen == S_APP && app_id == A_HUNT && !hunt_mode) hunt_tick();
 		{ static int fx; if (screen == S_APP && app_id == A_HUNT && hunt_mode && ++fx >= 2) { fx = 0; hunt_draw(0); } }

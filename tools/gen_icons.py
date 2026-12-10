@@ -186,10 +186,18 @@ def phone():
     out.paste(r.crop((x0, y0, x1, y1)), ((N - (x1 - x0)) // 2, (N - (y1 - y0)) // 2))
     return out
 
+def image():      # SSTV: a picture (frame, sun, mountains)
+    im, d = new()
+    d.rounded_rectangle((P(3), P(6), P(27), P(24)), radius=P(2.5), fill=255)
+    d.rounded_rectangle((P(5.5), P(8.5), P(24.5), P(21.5)), radius=P(1), fill=0)
+    d.ellipse((P(17.5), P(10.5), P(21.5), P(14.5)), fill=255)
+    d.polygon([(P(5.5), P(21.5)), (P(12), P(13)), (P(16.5), P(18.5)), (P(19), P(16)), (P(24.5), P(21.5))], fill=255)
+    return im
+
 ICONS = [("radio", radio), ("scope", scope), ("scan", scan), ("chat", chat), ("contacts", contacts),
          ("recent", recent), ("zones", zones), ("channels", channels), ("gps", gps), ("aprs", aprs), ("sat", sat),
          ("fm", fm), ("weather", weather), ("repeat", repeat), ("tools", tools), ("settings", settings),
-         ("pager", pager), ("p25", p25), ("dual", dual), ("game", game), ("phone", phone)]
+         ("pager", pager), ("p25", p25), ("dual", dual), ("game", game), ("phone", phone), ("image", image)]
 
 def pack(im, s):
     b = bytearray()
