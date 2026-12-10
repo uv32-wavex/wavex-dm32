@@ -308,6 +308,7 @@ static int p25_tx;			// 0 off, 1 talking, 2 PTT released: the last frames and th
 static int nx_tx;			// NXDN, the same
 static int on_b;			// dual watch: listening on side B right now
 static uint32_t dual_ms;
+static int pager_on;			// the Pager app is open: POCSAG from the flat discriminator audio (tap 10)
 static int text_on, text_tx, sms_tx;	// text_on 1: the Text app (raw audio), 2: in the background (Text alerts, normal FM audio)	// the Text app listening (WaveX texts), a text going out, a DMR text going out
 void radio_set_p25(uint16_t nac, uint16_t tg) { p25_tx_nac = nac & 0xFFF; p25_tx_tg = tg; }
 uint16_t radio_p25_nac(void) { return p25_tx_nac; }
@@ -611,6 +612,16 @@ static void tune(void)
 		rf_dmr(1, hz);
 		c7_tap(1);
 		tap_mode = 7;
+		rf.hz = hz;
+		view();
+		return;
+	}
+	if (pager_on && !digital_now()) {	// the Pager app: the flat audio (the speaker's has a 300 Hz high pass)
+		uint32_t hz = rx_now();
+		tap_stop();
+		rf_dmr(1, hz);
+		c7_tap(1);
+		tap_mode = 10;
 		rf.hz = hz;
 		view();
 		return;
@@ -1050,7 +1061,12 @@ void scope_start(uint32_t center, uint32_t step)
 void scope_stop(void) { if (scope_on) { scope_on = 0; rf_mute(hold); tune(); } }
 
 // ---- decoders: the receive audio to APRS and POCSAG while their apps are open (APRS also on 144.390) ----
-void radio_decoders(int mask) { dec_mask = mask | (sig_dec ? DEC_SIG : 0); }
+void radio_decoders(int mask)
+{
+	dec_mask = mask | (sig_dec ? DEC_SIG : 0);
+	int p = (mask & DEC_PAGER) != 0;	// the Pager app takes the flat audio while it is open
+	if (p != pager_on) { pager_on = p; if (p) rf_decode(0); tune(); }
+}
 static void text_send_now(void)		// the queued text packet(s) on the physical layer
 {
 	uint32_t hz = radio_tx_hz();
@@ -1150,6 +1166,7 @@ void radio_set_aprs_hz(uint32_t hz) { if (hz >= 144000000 && hz <= 148000000) ap
 uint32_t radio_aprs_hz(void) { return aprs_freq; }
 static void pump(uint32_t ms)
 {
+	if (tap_mode == 10) return;		// the Pager's samples come from the tap (radio_tick)
 	int want = dec_mask | (rf.hz == aprs_freq ? DEC_APRS : 0) | (text_on == 2 && !digital_now() ? DEC_TEXT : 0);	// 1.2: Text alerts from the normal FM audio
 	if (want & DEC_TEXT) {			// texts in the background: replies and our messages go out from here
 		static int hushed; int h = wxtext_hush(); if (h != hushed) { hushed = h; rf_mute(h); }
@@ -1364,6 +1381,7 @@ void radio_tick(uint32_t ms)
 		else if (tap_mode == 6) { if (n) ysf_samples(buf, n); ysf_poll(); on = ysf.active; }
 		else if (tap_mode == 8) { if (n) m17_samples(buf, n); m17_poll(); on = m17.active; }
 		else if (tap_mode == 9) { if (n) dstar_samples(buf, n); dstar_poll(); on = dstar.active; }
+		else if (tap_mode == 10) { if (n) pocsag_samples(buf, n); on = (uint8_t)pocsag_busy(); }	// the Pager
 		else if (tap_mode == 7) {
 			if (n) wxtext_samples(buf, n);
 			{ static int hushed; int h = wxtext_hush(); if (h != hushed) { hushed = h; rf_mute(h); } }	// no warble on the speaker

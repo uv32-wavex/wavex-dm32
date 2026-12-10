@@ -1960,7 +1960,7 @@ static void pager_draw(void)
 		const page_t *pg = &pages[page_view];
 		app_title("Page");
 		gfx_round(CARD_X, 52, CARD_W, 200, 14, C_CARD, C_BG);
-		p = put_s(t, "RIC "); p = put_u(p, pg->ric, 1, ' '); p = put_s(p, pg->func == 0 ? "  numeric  " : "  text  "); p = put_u(p, (uint32_t)pg->baud * 100 + (pg->baud == 5 ? 12 : 0), 1, ' '); put_s(p, " bd");
+		p = put_s(t, "RIC "); p = put_u(p, pg->ric, 1, ' '); p = put_s(p, pg->numeric ? "  numeric  " : "  text  "); p = put_u(p, (uint32_t)pg->baud * 100 + (pg->baud == 5 ? 12 : 0), 1, ' '); put_s(p, " bd");
 		gfx_text(&f_small, 14, 60, t, C_DIM, C_CARD);
 		for (int l = 0; l < 4; l++) {		// the text, 13 characters a line
 			int a0 = l * 13; if (a0 >= (int)strlen(pg->text)) break;
