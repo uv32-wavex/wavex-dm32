@@ -38,7 +38,7 @@
 - [b] FM receive on both RF sections (A classic, B newer); squelch, signal meter, air band AM
 - [b] FM transmit with your radio's factory calibration (page at 0xA7000): Low ~1 W, Mid ~5 W, High full; ramps; no PA unless the PLL locks
 - [b] CTCSS (51 tones) and DCS (104 codes, N/I) both ways; offsets; 1750 Hz burst (SK1 while transmitting); roger beep; DCS tail; TX limit; busy lock
-- [b] Broadcast FM (SK2), NOAA weather, scan, dual watch, band scope
+- [b] Broadcast FM (SK2) with 10 saved presets (`#` saves, `*` lists, kept over power-off), NOAA weather, scan, dual watch, band scope
 - [b] DMR Tier II receive and transmit: talkgroups, private calls, caller ID, color code, timeslot, codeplug TX contacts, your DMR ID (voice codec from your own Baofeng file, added by the installer)
 - [ ] DMR through a repeater: TX timing aligned to the repeater (receive works; TX uses its own slot timing)
 - [ ] NXDN 4800 receive (demodulator and frame decoder written, not yet in the menus), then transmit
