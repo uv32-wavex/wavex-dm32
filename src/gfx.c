@@ -100,6 +100,47 @@ static void round_any(int x, int y, int w, int h, int r, color_t c, color_t bg_t
 	gfx_fill(x, y + (top ? r : 0), w, h - (top ? r : 0) - (bot ? r : 0), c);
 }
 
+static int corner_cov(int r, int k, int i)	// 0..16: how much of pixel (k, i) of an r corner is inside the circle
+{
+	if (k >= r || i >= r) return 16;
+	int in = 0;
+	for (int sy = 0; sy < 4; sy++)
+		for (int sx = 0; sx < 4; sx++) {
+			int dx = 8 * r - (8 * k + 2 * sx + 1), dy = 8 * r - (8 * i + 2 * sy + 1);
+			if (dx * dx + dy * dy <= 64 * r * r) in++;
+		}
+	return in;
+}
+
+// A rounded rect in c with a rounded inset in fill, t px in; the inset's corners also respect the outer curve
+void gfx_round_ring(int x, int y, int w, int h, int r, int t, color_t c, color_t fill, color_t bg)
+{
+	gfx_round(x, y, w, h, r, c, bg);
+	int ri = r - t, iw = w - 2 * t, ih = h - 2 * t;
+	if (ri < 0) ri = 0;
+	if (iw <= 0 || ih <= 0) return;
+	if (iw > LCD_W) iw = LCD_W;
+	color_t row[LCD_W];
+	for (int i = 0; i < ri; i++) {
+		for (int k = 0; k < iw; k++) row[k] = fill;
+		for (int k = 0; k < ri; k++) {
+			color_t p = gfx_blend(fill, c, (unsigned)(corner_cov(ri, k, i) * 15 + 8) / 16);
+			p = gfx_blend(p, bg, (unsigned)(corner_cov(r, k + t, i + t) * 15 + 8) / 16);
+			row[k] = p;
+			row[iw - 1 - k] = p;
+		}
+		for (int pass = 0; pass < 2; pass++) {
+			int xx = x + t, cw = iw, cy = pass ? y + t + ih - 1 - i : y + t + i, ch = 1, skip = 0;
+			if (xx < 0) skip = -xx;
+			if (clip(&xx, &cy, &cw, &ch)) {
+				disp_window(SAFE_X + xx, SAFE_Y + cy, cw, 1);
+				disp_push(row + skip, (uint32_t)cw);
+			}
+		}
+	}
+	gfx_fill(x + t, y + t + ri, iw, ih - 2 * ri, fill);
+}
+
 static const glyph_t *find(const font_t *f, char ch)
 {
 	for (int i = 0; i < f->n; i++)
