@@ -60,9 +60,19 @@ static dec_t dec[3] = {		// step: baud / 8000 of a turn per sample; the average 
 int pocsag_busy(void) { return dec[0].synced || dec[1].synced || dec[2].synced; }
 
 uint8_t pager_mode;
+uint32_t pager_pfx; uint8_t pager_pfxn;
+int pager_match(uint32_t ric)	// the capcode starts with the typed digits (as 7 digits: 1503691, 0911234)
+{
+	if (!pager_pfxn) return 1;
+	if (ric > 9999999u) return 0;
+	uint32_t d = 1;
+	for (int i = pager_pfxn; i < 7; i++) d *= 10;
+	return ric / d == pager_pfx;
+}
 uint32_t pager_seq;
 void pager_add(uint32_t ric, uint8_t func, uint8_t numeric, uint8_t baud, const char *text)	// newest first; also FLEX's (flex.c)
 {
+	if (!pager_match(ric)) return;
 	memmove(&pages[1], &pages[0], sizeof pages[0] * (NPAGERMSG - 1));
 	page_t *p = &pages[0];
 	p->ric = ric; p->func = func; p->numeric = numeric; p->hour = rv.hour; p->minute = rv.minute; p->baud = baud;

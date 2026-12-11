@@ -72,6 +72,17 @@ int main(int argc, char **argv)
 		printf("%s real recording     multimon-ng %2d  found %2d  pages %2d  syncs %2u\n", ok ? "ok  " : "FAIL", ne, found, ng, flex_syncs);
 		if (!ok) fails++;
 	}
+	{	// the capcode filter: the first digits of the capcode as 7 digits
+		extern uint32_t pager_pfx; extern uint8_t pager_pfxn; extern int pager_match(uint32_t);
+		static const struct { uint32_t pfx; uint8_t n; uint32_t ric; int want; } c[] = {
+			{ 0, 0, 1503691, 1 }, { 15, 2, 1503691, 1 }, { 15, 2, 1603691, 0 }, { 1503, 4, 1503691, 1 }, { 1504, 4, 1503691, 0 },
+			{ 1503691, 7, 1503691, 1 }, { 1503691, 7, 1503692, 0 }, { 9, 2, 911234, 1 }, { 19, 2, 911234, 0 }, { 0, 2, 150, 1 },
+			{ 1, 1, 12345678, 0 }, { 0, 0, 12345678, 1 } };
+		int bad = 0;
+		for (unsigned i = 0; i < sizeof c / sizeof c[0]; i++) { pager_pfx = c[i].pfx; pager_pfxn = c[i].n; if (pager_match(c[i].ric) != c[i].want) { bad++; printf("       filter case %u wrong\n", i); } }
+		pager_pfx = 0; pager_pfxn = 0;
+		printf("%s capcode filter    %u cases\n", bad ? "FAIL" : "ok  ", (unsigned)(sizeof c / sizeof c[0])); if (bad) fails++; nc++;
+	}
 	printf("%s: %d cases, %d failed\n", fails ? "FAILED" : "PASSED", nc, fails);
 	return fails != 0;
 }

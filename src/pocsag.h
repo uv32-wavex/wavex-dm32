@@ -14,5 +14,7 @@ extern uint32_t pager_seq;		// counts every page added (POCSAG or FLEX): the UI 
 void pager_add(uint32_t ric, uint8_t func, uint8_t numeric, uint8_t baud, const char *text);	// baud: hundreds (5 is 512, 16 is FLEX 1600)
 uint32_t pocsag_syn(uint32_t w);	// BCH (31,21) remainder of a code word, 0 when it is one
 int pocsag_bch_ok(uint32_t w);	// code word and even parity
+extern uint32_t pager_pfx; extern uint8_t pager_pfxn;	// the capcode filter: the first pager_pfxn digits of the 7-digit capcode (0 digits: all)
+int pager_match(uint32_t ric);
 extern uint8_t pager_mode;	// Settings > Pager mode: 0 POCSAG and FLEX, 1 POCSAG only, 2 FLEX only
 int pocsag_busy(void);		// a decoder is inside a transmission (synced)

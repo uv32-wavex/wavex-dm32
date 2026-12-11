@@ -2226,6 +2226,21 @@ static void pager_restore(void)
 	if (pg_pv) radio_vfo(pg_ph); else radio_select(pg_pz, pg_pi);
 }
 static int page_view = -1;
+static void pfx_load(void)	// the capcode filter: x[188..191] the digits as a number, x[192] how many digits (0: none)
+{
+	uint32_t v; memcpy(&v, &saved.x[188], 4); uint8_t n = saved.x[192];
+	if (n > 7 || v > 9999999u) { n = 0; v = 0; }
+	pager_pfx = v; pager_pfxn = n;
+}
+static void pfx_key(int k)	// 0-9 add a digit (an eighth starts over), * takes one off, # clears
+{
+	uint32_t v = pager_pfx; int n = pager_pfxn;
+	if (k >= K_0 && k <= K_9) { if (n >= 7) { v = 0; n = 0; } v = v * 10 + (uint32_t)(k - K_0); n++; }
+	else if (k == K_STAR) { if (n) { v /= 10; n--; } }
+	else { v = 0; n = 0; }
+	pager_pfx = v; pager_pfxn = (uint8_t)n;
+	memcpy(&saved.x[188], &v, 4); saved.x[192] = (uint8_t)n; settings_dirty();
+}
 static void pager_row(int i, char *a, char *b)
 {
 	const page_t *pg = &pages[i];
@@ -2266,11 +2281,18 @@ static void pager_draw(void)
 	gfx_fill(0, 268, SAFE_W, 42, C_BG);
 	p = put_freq(t, rv.hz, 4); p = put_s(p, pager_hz[pager_i] == 439987500 ? " DAPNET  syncs " : pager_hz[pager_i] == 169650000 ? " FLEX   syncs " : !pager_hz[pager_i] ? " yours  syncs " : " MHz   syncs "); put_u(p, pager_hz[pager_i] == 169650000 ? flex_syncs : pocsag_syncs, 1, ' ');
 	gfx_text_c(&f_tiny, SAFE_W / 2, 270, t, C_CYAN, C_BG);
-	gfx_text_c(&f_tiny, SAFE_W / 2, 288, "P1/P2: pager channel   OK: read", C_DIM, C_BG);
+	if (pager_pfxn) {	// the capcode filter: the digits typed, the rest as x
+		p = put_s(t, "Capcode ");
+		uint32_t d = 1; for (int i = 1; i < pager_pfxn; i++) d *= 10;
+		for (int i = 0; i < 7; i++) { if (i < pager_pfxn) { *p++ = (char)('0' + pager_pfx / d % 10); d = d > 1 ? d / 10 : 1; } else *p++ = 'x'; }
+		*p = 0;
+		put_s(p, "   *: del  #: all");
+		gfx_text_c(&f_tiny, SAFE_W / 2, 288, t, C_ORANGE, C_BG);
+	} else gfx_text_c(&f_tiny, SAFE_W / 2, 288, "P1/P2 channel  OK read  0-9 filter", C_DIM, C_BG);
 }
 static void pager_open(void)
 {
-	page_view = -1;
+	page_view = -1; pfx_load();
 	if (!pg_moved) { pg_moved = 1; pg_pv = radio_is_vfo(); pg_pz = radio_zone(); pg_pi = radio_index(); pg_ph = rv.hz; }
 	radio_vfo(pager_freq(pager_i));
 	radio_decoders(DEC_PAGER);
@@ -3228,6 +3250,7 @@ static void app_key(int k)
 		break;
 	case A_PAGER:
 		if (page_view >= 0) { if (k == K_BACK) { page_view = -1; pager_draw(); } return; }
+		if ((k >= K_0 && k <= K_9) || k == K_STAR || k == K_HASH) { pfx_key(k); pager_draw(); return; }
 		if (k == K_P1 || k == K_P2) { pager_i = (pager_i + (k == K_P2 ? 1 : NPAGER - 1)) % NPAGER; radio_vfo(pager_freq(pager_i)); pager_draw(); return; }
 		if (k == K_OK && lst_n) { page_view = lst_i; pager_draw(); return; }
 		if (list_key(k)) pager_draw();
