@@ -8,6 +8,7 @@
 #include "gfx.h"
 #include "gps.h"
 #include "geo.h"
+#include "tonefind.h"
 #include "fmath.h"
 #include "fonts.h"
 #include "icons.h"
@@ -2907,7 +2908,8 @@ static void app_key(int k)
 		}
 		break;
 	case A_TONE:
-		if (k == K_OK && ts_found) { tone_leave(1); toast("Tone kept"); open_app(A_TOOLS); return; }
+		if (k == K_OK) { int f = tonefind.kind; tone_leave(1); toast(f ? "Kept: receive and transmit" : "Nothing found"); open_app(A_TOOLS); return; }
+		tone_key(k);
 		break;
 	case A_RSSI:
 		if (k == K_OK) { gr_scale_auto = !gr_scale_auto; if (!gr_scale_auto) { gr_lo = -130; gr_hi = -40; } graph_draw(1); }
@@ -3788,7 +3790,7 @@ void ui_tick(uint32_t ms)
 		status_bar(); toast(key_lock ? "Keys locked" : "Keys unlocked");
 	}
 	if (screen == S_APP && app_id == A_GAME) games_tick(ms);
-	if (screen == S_APP && app_id == A_TONE) tone_tick(ms);
+	if (screen == S_APP && app_id == A_TONE) tone_tick(ms); else radio_tone_find(0);	// (the finder only while its app is up)
 	{ static uint32_t sm_t, wp_t; if (screen == S_APP && app_id == A_SMETER && (sm_t += ms) >= 100) { sm_t = 0; smeter_draw(0); }
 	  if (screen == S_APP && app_id == A_WAYPT && (wp_t += ms) >= 2000 && !toast_ms) { wp_t = 0; waypt_draw(0); }
 	  if (screen == S_APP && app_id == A_WIRESX && ysf.wx_seq != wx_seen) wiresx_draw(0);
