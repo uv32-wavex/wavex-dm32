@@ -3,7 +3,9 @@
 #   make            firmware: build/wavex-dm32.bin (raw image for 0x0300C000) and build/wavex-dm32-baofeng.bin
 #   make sim        the PC simulator: build/sim
 #   make test       the APRS tests on the PC (AX.25, FX.25, IL2P, the AFSK demodulator, the APRS formats)
+#   make demo       build and serve the local browser emulator
 TC     ?= $(HOME)/tc/csky-elf/bin/csky-elf-
+DEMO_PORT ?= 8766
 CC      = $(TC)gcc
 OBJCOPY = $(TC)objcopy
 SIZE    = $(TC)size
@@ -68,12 +70,19 @@ test: sim
 	sh tests/chmode_test.sh
 	python3 tests/asan_ui.py quick
 
+wasm: | build
+	sh wasm/build.sh
+
+demo: wasm
+	@echo "Local demo: http://127.0.0.1:$(DEMO_PORT)/local-demo/"
+	python3 -u -m http.server $(DEMO_PORT) --bind 127.0.0.1
+
 build:
 	mkdir -p build
 
 clean:
 	rm -rf build
-.PHONY: all sim test asan clean
+.PHONY: all sim test demo asan clean
 
 # the whole interface under the sanitizers, in full (a few minutes); "make test" runs the short form
 asan:
