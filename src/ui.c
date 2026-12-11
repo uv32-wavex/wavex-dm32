@@ -871,17 +871,20 @@ static void tile(int i)
 	int sel = i == app_i;
 	if (i >= NV) {
 		int k = i - NV, cx = 34 + k * 50, y = 266;
-		gfx_round(cx - 20, y - 2, 40, 40, 11, sel ? C_TEXT : C_GROUP, C_GROUP);
-		gfx_round(cx - 18, y, 36, 36, 9, dock[k].color, sel ? C_TEXT : C_GROUP);
-		gfx_icon(cx - 10, y + 8, icons_small[dock[k].icon], ICON_SMALL, C_WHITE, dock[k].color);
+		color_t c = dock[k].color, hl = gfx_blend(c, C_BG, 8);
+		gfx_round(cx - 20, y - 2, 40, 40, 11, C_GROUP, C_GROUP);
+		gfx_round(cx - 18, y, 36, 36, 9, c, C_GROUP);
+		if (sel) gfx_round(cx - 16, y + 2, 32, 32, 7, hl, c);
+		gfx_icon(cx - 10, y + 8, icons_small[dock[k].icon], ICON_SMALL, C_WHITE, sel ? hl : c);
 		return;
 	}
 	int page = i / PAGE, k = i - page * PAGE;
 	int cx = 37 + (k % 3) * 73, y = 27 + (k / 3) * 73;	// rows 73 apart: the page dots get their own line
-	color_t under = C_BG;
-	gfx_round(cx - 29, y - 3, 58, 58, 16, sel ? C_TEXT : under, under);
-	gfx_round(cx - 26, y, 52, 52, 13, APP(i).color, sel ? C_TEXT : under);
-	gfx_icon(cx - 15, y + 11, icons[APP(i).icon], ICON_SIZE, C_WHITE, APP(i).color);
+	color_t under = C_BG, c = APP(i).color, hl = gfx_blend(c, C_BG, 8);
+	gfx_round(cx - 29, y - 3, 58, 58, 16, under, under);
+	gfx_round(cx - 26, y, 52, 52, 13, c, under);
+	if (sel) gfx_round(cx - 24, y + 2, 48, 48, 11, hl, c);
+	gfx_icon(cx - 15, y + 11, icons[APP(i).icon], ICON_SIZE, C_WHITE, sel ? hl : c);
 	gfx_fill(cx - 36, y + 56, 72, 15, under);
 	gfx_text_c(&f_tiny, cx, y + 57, APP(i).name, sel ? C_TEXT : C_DIM, under);
 }
