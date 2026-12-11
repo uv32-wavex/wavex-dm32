@@ -870,9 +870,8 @@ static void tile(int i)
 {
 	int sel = i == app_i;
 	if (i >= NV) {
-		int k = i - NV, cx = 34 + k * 50, y = 266;
+		int k = i - NV, cx = 30 + k * 160 / 3, y = 266;	// 4px in from the dock's sides, as top and bottom
 		color_t c = dock[k].color, hl = gfx_blend(c, C_BG, 8);
-		gfx_round(cx - 20, y - 2, 40, 40, 11, C_GROUP, C_GROUP);
 		if (sel) gfx_round_ring(cx - 18, y, 36, 36, 9, 2, c, hl, C_GROUP);
 		else gfx_round(cx - 18, y, 36, 36, 9, c, C_GROUP);
 		gfx_icon(cx - 10, y + 8, icons_small[dock[k].icon], ICON_SMALL, C_WHITE, sel ? hl : c);
@@ -897,7 +896,7 @@ static void apps_draw(void)
 	for (int i = page * PAGE; i < NV && i < page * PAGE + PAGE; i++) tile(i);
 	for (int p = 0; p < NPAGES; p++)
 		gfx_round(SAFE_W / 2 - NPAGES * 6 + p * 12 + 3, 250, 6, 6, 3, p == page ? C_TEXT : C_SEP, C_BG);
-	gfx_round(8, 262, 204, 44, 16, C_GROUP, C_BG);
+	gfx_round(8, 262, 204, 44, 13, C_GROUP, C_BG);	// tile radius 9 + the 4px gap
 	for (int k = 0; k < 4; k++) tile(NV + k);
 }
 
