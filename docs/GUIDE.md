@@ -298,6 +298,8 @@ Conventional P25 (Phase 1) receives and transmits on the ham bands; set your rad
 
 <kbd>SK2</kbd> on the home screen (or the FM app). It pauses while you transmit.
 
+Up/Down seek, P1/P2 step 0.1 MHz, type 1011 or 999. <kbd>#</kbd> saves the frequency as a preset (up to 10, kept when the radio is off). <kbd>*</kbd> opens the list: Up/Down pick, <kbd>OK</kbd> or a digit (1-9, 0 for 10) tunes, <kbd>*</kbd> deletes, <kbd>Back</kbd> closes.
+
 - <kbd>Up</kbd> / <kbd>Down</kbd>: seek the next station.
 - <kbd>P1</kbd> / <kbd>P2</kbd> or the channel knob: 0.1 MHz.
 - Digits: <kbd>1</kbd><kbd>0</kbd><kbd>1</kbd><kbd>1</kbd> or <kbd>9</kbd><kbd>9</kbd><kbd>9</kbd> types 101.1 or 99.9; <kbd>&#35;</kbd> or <kbd>OK</kbd> goes there; <kbd>&&#35;42;</kbd> deletes a digit.

@@ -4,6 +4,7 @@
 #include "mini.h"
 #include "ui.h"
 #include "track.h"
+#include "fmpre.h"
 #include "chans.h"
 #include "gfx.h"
 #include "gps.h"
@@ -67,7 +68,8 @@ static char entry[8];		// frequency typed on home: up to 7 digits (MHz then kHz)
 static char chn_entry[6];	// 1.1.3: a channel number typed on home in channel mode (GitHub #16), "" when not typing
 static int fm_on;		// broadcast FM playing
 static uint32_t fm_khz = 100000;
-static char fm_dig[5]; static int fm_n;	// a frequency being typed: 999 = 99.9, 1011 = 101.1
+static char fm_dig[5]; static int fm_n;
+static int fm_list, fm_sel;	// the preset list is showing; the one picked (src/fmpre.h)	// a frequency being typed: 999 = 99.9, 1011 = 101.1
 
 // ---- small text helpers (no printf on the radio) ----
 static char *put_u(char *p, uint32_t v, int digits, char pad)
@@ -1897,11 +1899,26 @@ static void fm_draw_part(int full)
 		app_title("FM radio");
 		gfx_round(83, 58, 54, 54, 14, C_PINK, C_BG);
 		gfx_icon(95, 70, icons[IC_FM], ICON_SIZE, C_WHITE, C_PINK);
-		gfx_text_c(&f_tiny, SAFE_W / 2, 254, "Up/Down: seek   P1/P2: 0.1 MHz", C_DIM, C_BG);
-		gfx_text_c(&f_tiny, SAFE_W / 2, 270, "0-9: type 1011 or 999   OK: on / off", C_DIM, C_BG);
-		gfx_text_c(&f_tiny, SAFE_W / 2, 286, "SK2: stop, back to the radio", C_DIM, C_BG);
+		if (fm_list) {
+			gfx_text_c(&f_tiny, SAFE_W / 2, 254, "Up/Down: pick   OK or 1-9: tune", C_DIM, C_BG);
+			gfx_text_c(&f_tiny, SAFE_W / 2, 270, "*: delete   Back: close", C_DIM, C_BG);
+		} else {
+			gfx_text_c(&f_tiny, SAFE_W / 2, 254, "Up/Down: seek   P1/P2: 0.1 MHz", C_DIM, C_BG);
+			gfx_text_c(&f_tiny, SAFE_W / 2, 270, "0-9: type 1011 or 999   OK: on / off", C_DIM, C_BG);
+			gfx_text_c(&f_tiny, SAFE_W / 2, 286, "#: save   *: presets   SK2: stop", C_DIM, C_BG);
+		}
 	}
 	gfx_round(CARD_X, 120, CARD_W, 124, 14, C_CARD, C_BG);
+	if (fm_list) {	// the presets, two columns of five
+		int n = fmp_count(saved.x + 205);
+		if (!n) gfx_text_c(&f_small, SAFE_W / 2, 170, "No presets: # saves one", C_DIM, C_CARD);
+		for (int i = 0; i < n; i++) {
+			int f = fmp_get(saved.x + 205, i);
+			p = put_u(t, (uint32_t)(i + 1), 1, ' '); p = put_s(p, "  "); p = put_u(p, (uint32_t)f / 10, 1, ' '); *p++ = '.'; p = put_u(p, (uint32_t)f % 10, 1, '0'); *p = 0;
+			gfx_text(&f_small, CARD_X + 14 + i / 5 * 110, 128 + i % 5 * 22, t, i == fm_sel ? C_ORANGE : (uint32_t)f * 100 == fm_khz ? C_GREEN : C_TEXT, C_CARD);
+		}
+		return;
+	}
 	if (fm_chip == 0) {
 		gfx_text_c(&f_small, SAFE_W / 2, 150, "The FM chip didn't answer", C_ORANGE, C_CARD);
 		gfx_text_c(&f_tiny, SAFE_W / 2, 176, "Tools > Radio check shows the details", C_DIM, C_CARD);
@@ -2738,7 +2755,7 @@ static void app_draw(void)
 
 static void open_app(int id)
 {
-	fm_from_key = 0;
+	fm_from_key = 0; fm_list = 0;
 	screen = S_APP;
 	app_id = id;
 	if (id == A_CHANNELS) channels_open(radio_zone());
@@ -2823,6 +2840,7 @@ static void app_key(int k)
 	if (k == K_BACK && (app_id == A_FIND || app_id == A_VOR || app_id == A_FCOUNT || app_id == A_TRACKAPP)) { if (app_id == A_VOR) radio_decoders(0); if (app_id == A_FCOUNT) rf_counter(0); open_app(A_TOOLS); return; }
 	if (k == K_SK2 && !(app_id == A_GAME && gm_cur != GM_MENU)) { sk2_action(); return; }	// not in the middle of a game
 	if (k == K_BACK && app_id == A_GAME && games_back()) return;
+	if (k == K_BACK && app_id == A_FM && fm_list) { fm_list = 0; fm_draw_part(1); return; }
 	if (k == K_BACK && app_id == A_FM && fm_n) { fm_n = 0; fm_draw_part(0); return; }
 	if (k == K_BACK && app_id == A_P25 && p25_editing) { p25_editing = 0; p25_draw(0); return; }
 	if (k == K_BACK && app_id == A_FM && fm_from_key) { fm_from_key = 0; screen = S_HOME; home_draw(); return; }
@@ -3114,7 +3132,7 @@ static void app_key(int k)
 		if ((k == K_UP || k == K_DOWN) && rv.mode == 2) { radio_step(k == K_UP ? 1 : -1); p25_draw(0); return; }
 		break;
 	case A_FM:
-		if (k >= K_0 && k <= K_9) {
+		if (k >= K_0 && k <= K_9 && !fm_list) {
 			if (fm_n < 4) fm_dig[fm_n++] = (char)('0' + k - K_0);
 			int want = fm_dig[0] == '1' ? 4 : 3;		// 101.1 has four digits, 99.9 three
 			if (fm_n < want) { fm_draw_part(0); return; }
@@ -3133,6 +3151,26 @@ static void app_key(int k)
 			return;
 		}
 		if (fm_n && k == K_STAR) { fm_n--; fm_draw_part(0); return; }	// *: delete a digit
+		if (fm_list) {	// the presets: Up/Down pick, OK or a digit tunes, * deletes, Back closes
+			int n = fmp_count(saved.x + 205);
+			if (k >= K_1 && k <= K_9 + 0 && k - K_1 < n) fm_sel = k - K_1, k = K_OK;
+			if (k == K_0 && n == FMP_N) fm_sel = 9, k = K_OK;
+			if (k == K_UP || k == K_DOWN) { if (n) fm_sel = (fm_sel + (k == K_UP ? n - 1 : 1)) % n; }
+			else if (k == K_STAR && n) { fmp_del(saved.x + 205, fm_sel); if (fm_sel && fm_sel >= n - 1) fm_sel--; settings_dirty(); }
+			else if (k == K_OK && n) {
+				fm_khz = (uint32_t)fmp_get(saved.x + 205, fm_sel) * 100; fm_list = 0;
+				if (!fm_on) fm_toggle(); else bcast_tune(fm_khz);
+				saved.fm_khz = fm_khz; settings_dirty(); fm_draw_part(1); return;
+			}
+			fm_draw_part(0); return;
+		}
+		if (k == K_STAR) { fm_list = 1; fm_sel = 0; fm_draw_part(1); return; }
+		if (k == K_HASH) {
+			int r = fmp_add(saved.x + 205, fm_khz);
+			if (r > 0) settings_dirty();
+			toast(r > 0 ? "Saved as a preset" : r < 0 ? "Already a preset" : "Presets full (10)");
+			return;
+		}
 		if (k == K_OK) { fm_toggle(); return; }
 		if (fm_on && (k == K_UP || k == K_DOWN)) bcast_seek(k == K_UP);
 		if (k == K_P1 || k == K_P2) {
@@ -3790,7 +3828,7 @@ void ui_tick(uint32_t ms)
 			if (settings[SET_SHAREPOS].v && since_ms >= 120000 && radio_share_position()) since_ms = 0;
 		}
 	}
-	if (fm_on && screen == S_APP && app_id == A_FM && !fm_n) { const char *ps, *rt; if (bcast_rds(&ps, &rt)) fm_draw_rds(); }	// RDS every 10 ms: no group missed (11 a second)
+	if (fm_on && screen == S_APP && app_id == A_FM && !fm_n && !fm_list) { const char *ps, *rt; if (bcast_rds(&ps, &rt)) fm_draw_rds(); }	// RDS every 10 ms: no group missed (11 a second)
 	detect_tick(ms);
 	{	// Auto lock (Settings): the keys lock after this long without a key (PTT still works)
 		static const uint32_t al[] = { 0, 60000, 120000, 300000, 600000 };
