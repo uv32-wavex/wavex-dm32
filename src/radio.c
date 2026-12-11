@@ -30,6 +30,7 @@
 #include "aprs.h"
 #include "pocsag.h"
 #include "sstv.h"
+#include "region.h"
 #include "net.h"
 #include "gps.h"
 #include "dmr.h"
@@ -622,6 +623,12 @@ void radio_call_target(uint32_t dst) { call_dst = dst; }
 static int ham_hz(uint32_t hz) { return (hz >= 144000000u && hz <= 148000000u) || (hz >= 222000000u && hz <= 225000000u) || (hz >= 420000000u && hz <= 450000000u); }	// 1.2.1: and 1.25 m
 static int gmrs_hz(uint32_t hz) { return (hz >= 462550000u && hz <= 462725000u) || (hz >= 467550000u && hz <= 467725000u); }	// 1.2.1
 int radio_call_ready(void) { return digital_now() == 1 && dmr_active() && saved.dmr_id; }
+// What sends by itself (the CW beacon, the fox) only does so on a band that is amateur in the IARU region the radio is
+// in (region.c; the interface says which: GPS, the last position, or the time zone chosen). 0: not told, any ham band
+static uint8_t tx_region;
+void radio_set_region(int r) { tx_region = (uint8_t)r; }
+int radio_region(void) { return tx_region; }
+int radio_ham_tx(void) { uint32_t hz = radio_tx_hz(); return tx_region ? region_ham(tx_region, hz) : ham_hz(hz); }
 int radio_call_secure(void) { return crypt_tx_on() && !ham_hz(radio_tx_hz()) && !gmrs_hz(radio_tx_hz()); }	// the voice is encrypted (never on ham bands or GMRS)
 int radio_call_signal(uint32_t dst, char kind)
 {

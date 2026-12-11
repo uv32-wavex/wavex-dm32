@@ -73,6 +73,9 @@ void radio_set_tone(uint16_t tone);	// the VFO's transmit tone or code (CTCSS 0.
 void radio_set_rtone(uint16_t tone);	// 1.2.1: and the one it listens for
 uint16_t radio_tone(void);		// receive tone of what the radio is on
 uint16_t radio_tx_tone(void);
+int radio_ham_tx(void);			// transmitting here would be on an amateur band of this IARU region
+void radio_set_region(int r);		// 1..3 the IARU region the radio is in (0: not known)
+int radio_region(void);
 void radio_set_offset(int32_t hz);
 int radio_vfo_extras(void);		// 1.3: 1 the VFO has an offset, 2 a tone or code (to send or to listen for)
 void radio_split(uint32_t rx, uint32_t tx, uint16_t tone);	// VFO split (satellites)	// VFO repeater offset (TX = RX + offset)
