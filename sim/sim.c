@@ -180,6 +180,15 @@ int main(int argc, char **argv)
 				else ui_pc_note("writing settings", 0, 0, 0);
 				continue;
 			}
+			if (!strcmp(t, "pagedemo")) {	// pictures: made-up FLEX pages in the Pager list (not real traffic)
+				void pager_add(uint32_t, uint8_t, uint8_t, uint8_t, const char *);
+				pager_add(1234567, 3, 0, 16, "A1 Brandweer Voorbeeldstraat 12 Teststad 12345");
+				pager_add(1234568, 3, 0, 16, "Ambulance 17-999 Testlaan 5 Teststad, rit 12345");
+				pager_add(1234569, 3, 0, 16, "P 2 Brandmelding Testweg 80 Teststad (voorbeeldbericht, niet echt): rookmelder in kantoorpand, geen slachtoffers bekend, bevestigd door de meldkamer");
+				pager_add(1234570, 3, 0, 16, "Test bericht 4");
+				for (int ms = 0; ms < 600; ms += 10) { radio_tick(10); ui_tick(10); }
+				ui_redraw(); continue;
+			}
 			if (!strcmp(t, "who")) { printf("%s|", rv.name); continue; }	// tests: the channel the radio is on
 			if (!strcmp(t, "PTT")) { ui_ptt(1); continue; }
 			if (!strcmp(t, "PTTUP")) { ui_ptt(0); continue; }

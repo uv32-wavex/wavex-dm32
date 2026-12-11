@@ -56,7 +56,7 @@ Install it from your browser. No software to install. The radio's update mode is
 - 👀 **Dual watch** no longer flashes between the sides, and PTT no longer turns it off. The battery saver no longer leaves the radio deaf.
 - 🎛 **SK1 goes through every mode again**, and YSF / D-STAR channels no longer show as DMR.
 - 🗂 **Per channel:** squelch, power, AM / SSB receive and a DMR receive talk group list. **Zones:** delete your own (\* twice), copy an old radio zone into yours (5), 250 nearest repeaters (was 32), and Settings > Zones & region (hide zones, 27 time zones, APRS frequency and path, CB regions).
-- 💡 Type a channel number to jump to it; an LED setting with a standby blink; a Green theme; the radio's ID in Settings > About; an APRS map; DAPNET 439.9875 and your own frequency in the Pager.
+- 💡 Type a channel number to jump to it; an LED setting with a standby blink; a Green theme; the radio's ID in Settings > About; an APRS map; DAPNET 439.9875, FLEX 169.650 and your own frequency in the Pager.
 - 🌐 **Website:** the voice codec from every Baofeng DM-32 firmware (01.032 to 01.050); backup **Restore** and the radio's ID on the backup page; more CSV layouts and zone splitting in the zone editor; your own contacts in the DMR ID database; a [usage guide](https://wavexradio.com/dm32/guide).
 - 🔑 **Install without the keys (beta):** the installer can also load WaveX through the radio's boot ROM, as RadioFoundry's installer does: pick **No keys**, leave the radio off, click Connect and install, then switch it on. It checks it's a DM-32 before writing anything and never writes Baofeng's bootloader. Update mode (PTT + SK1) stays the usual way, and its first answer no longer fails when the cable still holds the radio's power-on bytes.
 - 🟥 The installer and the builder now ask you to tick that WaveX is still being worked on and has bugs.
@@ -106,7 +106,7 @@ The DM-32 has a colour screen, GPS, a DMR baseband and a fast processor, and the
 | 🌐 **Network on the cable** | The radio as a live web page at 10.73.0.1 over the programming cable, and rigctld on port 4532 for ham programs. Also MMDVM hotspot, KISS TNC and CAT. |
 | 📍 **GPS, APRS, waypoints** | Position, grid, compass, APRS with smart beaconing, waypoints with distance and direction, Share GPS over DMR. |
 | 📈 **Scope, signal graph, hunt** | Spectrum scope with waterfall, needle S-meter, signal graph, fox hunt with mode detection, tone scan. |
-| 📻 **Analog and extras** | FM with CTCSS/DCS, roger, 1750 Hz, VOX, air band and CB receive (AM), wide receive to 1300 MHz, broadcast FM with RDS, NOAA weather, POCSAG pager, Morse. |
+| 📻 **Analog and extras** | FM with CTCSS/DCS, roger, 1750 Hz, VOX, air band and CB receive (AM), wide receive to 1300 MHz, broadcast FM with RDS, NOAA weather, POCSAG and FLEX pager, Morse. |
 | 🎮 **Games** | Snake, Tetris, Flappy and Pac-Man. On a DMR radio. |
 
 Full list: **[docs/FEATURES.md](docs/FEATURES.md)**

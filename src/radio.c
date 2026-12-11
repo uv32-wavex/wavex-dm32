@@ -31,6 +31,7 @@
 #include "pocsag.h"
 #include "sstv.h"
 #include "net.h"
+#include "flex.h"
 #include "gps.h"
 #include "dmr.h"
 #include "nxdn.h"
@@ -1295,7 +1296,7 @@ static void pump(uint32_t ms)
 	int n = c7_audio_half(buf);
 	if (!n) return;
 	if (want & DEC_APRS) aprs_samples(buf, n);
-	if (want & DEC_PAGER) pocsag_samples(buf, n);
+	if (want & DEC_PAGER) { if (pager_mode != 2) pocsag_samples(buf, n); if (pager_mode != 1) flex_samples(buf, n); }
 	if (want & DEC_SSTV) sstv_samples(buf, n);
 	if ((want & DEC_AUDIO) && rf.open) net_audio(buf, n);	// only while the squelch is open
 	if (want & DEC_SIG) an_samples(buf, n);
@@ -1506,7 +1507,10 @@ void radio_tick(uint32_t ms)
 		else if (tap_mode == 6) { if (n) ysf_samples(buf, n); ysf_poll(); on = ysf.active; }
 		else if (tap_mode == 8) { if (n) m17_samples(buf, n); m17_poll(); on = m17.active; }
 		else if (tap_mode == 9) { if (n) dstar_samples(buf, n); dstar_poll(); on = dstar.active; }
-		else if (tap_mode == 10) { if (n) pocsag_samples(buf, n); on = (uint8_t)pocsag_busy(); }	// the Pager
+		else if (tap_mode == 10) {	// the Pager: POCSAG and FLEX on the same flat audio (Settings > Pager mode picks)
+			if (n) { if (pager_mode != 2) pocsag_samples(buf, n); if (pager_mode != 1) flex_samples(buf, n); }
+			on = (uint8_t)((pager_mode != 2 && pocsag_busy()) || (pager_mode != 1 && flex_busy()));
+		}
 		else if (tap_mode == 7) {
 			if (n) wxtext_samples(buf, n);
 			{ static int hushed; int h = wxtext_hush(); if (h != hushed) { hushed = h; rf_mute(h); } }	// no warble on the speaker

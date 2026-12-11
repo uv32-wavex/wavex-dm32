@@ -400,7 +400,7 @@ The repeaters nearest you by GPS. Load them from [Repeaters](https://wavexradio.
 <tr><td align="center" valign="top" width="220"><img src="guide/pager.png" width="200" alt="PAGER."><br><sub>PAGER.</sub></td></tr>
 </table>
 
-POCSAG pages. <kbd>P1</kbd> / <kbd>P2</kbd>: the pager channel. <kbd>OK</kbd>: read. Your channel comes back when you leave.
+POCSAG and FLEX pages. <kbd>P1</kbd> / <kbd>P2</kbd>: the pager channel. <kbd>OK</kbd>: read. <kbd>0</kbd>-<kbd>9</kbd>: only pages whose capcode starts with the digits you type (up to 7; <kbd>*</kbd> takes one off, <kbd>#</kbd> clears); pages already in the list stay. Your channel comes back when you leave.
 
 ### DUAL
 
