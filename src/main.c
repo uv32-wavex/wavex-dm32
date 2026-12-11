@@ -133,6 +133,7 @@ int main(void)
 		static uint32_t apo_ms;			// Auto power off: no key, no PTT, nothing heard for this long
 		{ extern int ui_wake_on_signal(void); if (!lit && rv.rx && ui_wake_on_signal()) { lit = 1; backlight(1); idle_ms = 0; } }	// Dim, wake on signal
 		{ extern int ui_pc_active(void); if (ui_pc_active()) { idle_ms = 0; if (!lit) { lit = 1; backlight(1); } } }	// 1.3.1: the PC at work: the screen lit
+		{ extern int ui_page_wake(void); if (ui_page_wake()) { if (!lit) { lit = 1; backlight(1); } idle_ms = 0; } }	// a new page: screen on
 		if (k == K_NONE && !ptt_now) { idle_ms += dt; if (lit && limit && idle_ms > limit) { lit = 0; backlight(0); } }
 		else idle_ms = 0;
 		{	// 1.2: the top LED as on the stock firmware: green while receiving, red while transmitting; and with "RX/TX + blink"

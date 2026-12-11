@@ -15,7 +15,7 @@
 - [b] Zones: delete (* twice), copy an old radio zone (5), the zone in use kept when zones are added or deleted; Repeaters zone up to 250
 - [b] Settings > Zones & region: hide WaveX's or the old zones, 27 time zones, APRS frequency and path, CB regions
 - [b] Channel number entry on the home screen; LED setting (with a standby blink); Green theme; Radio ID in About
-- [b] APRS map; APRS and Pager put your channel back; Pager: DAPNET 439.9875 and your own frequency
+- [b] APRS map; APRS and Pager put your channel back; Pager (POCSAG and FLEX): DAPNET 439.9875, FLEX 169.650 and your own frequency
 - [b] Installer: "No keys" (beta) through the radio's boot ROM with RadioFoundry's universal loader (checked against its radio simulator); the DM-32's bootloader ID checked first, only 0xC000 up written, each sector checked by CRC; update mode's first answer skips the cable's leftover bytes
 - [b] Installer and builder: a red "still being worked on" box to tick before installing
 - [b] Website: voice codec from every Baofeng build (01.032 to 01.050); backup Restore and Radio ID; more CSV layouts and zone splitting; own contacts in the ID database
@@ -51,7 +51,7 @@
 - [b] Settings saved across power-off (one 4 KB sector at 0xFFF000; nothing else in the data flash is written)
 
 ## Apps
-- [b] APRS (decode, distances, beacons, callsign), Pager (POCSAG), Satellites (own SGP4, passes, Doppler tuning), Recent, Contacts, Tools (key test, radio check, save VFO)
+- [b] APRS (decode, distances, beacons, callsign), Pager (POCSAG and FLEX, 1600 bps), Satellites (own SGP4, passes, Doppler tuning), Recent, Contacts, Tools (key test, radio check, save VFO)
 
 ## Compared with stock DM32_NRF_049 (FD6818)
 - Receive set-up on section A matches stock, including the 0x09 table

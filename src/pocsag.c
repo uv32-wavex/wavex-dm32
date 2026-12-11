@@ -23,6 +23,8 @@ static int pc32(uint32_t v) { int n = 0; while (v) { v &= v - 1; n++; } return n
 
 // ---- BCH(31,21): the syndrome of each one-bit error; two errors are the pair whose syndromes add up ----
 static uint32_t rem31(uint32_t v) { for (int i = 30; i >= 10; i--) if (v >> i & 1) v ^= GEN << (i - 10); return v; }
+uint32_t pocsag_syn(uint32_t w) { return rem31(w >> 1); }	// FLEX (flex.c) uses the same code
+int pocsag_bch_ok(uint32_t w) { return !rem31(w >> 1) && !(pc32(w) & 1); }	// code word and even parity
 static uint16_t syn1[31];
 static int bch_fix(uint32_t cw, uint32_t *out)	// the bits corrected (0 to 2), or -1
 {
@@ -57,6 +59,19 @@ static dec_t dec[3] = {		// step: baud / 8000 of a turn per sample; the average 
 };
 int pocsag_busy(void) { return dec[0].synced || dec[1].synced || dec[2].synced; }
 
+uint8_t pager_mode;
+uint32_t pager_seq;
+void pager_add(uint32_t ric, uint8_t func, uint8_t numeric, uint8_t baud, const char *text)	// newest first; also FLEX's (flex.c)
+{
+	memmove(&pages[1], &pages[0], sizeof pages[0] * (NPAGERMSG - 1));
+	page_t *p = &pages[0];
+	p->ric = ric; p->func = func; p->numeric = numeric; p->hour = rv.hour; p->minute = rv.minute; p->baud = baud;
+	int k = 0;
+	for (; text[k] && k < PAGER_TXT - 1; k++) p->text[k] = text[k] == 0x7F ? '?' : text[k];
+	p->text[k] = 0;
+	if (npages < NPAGERMSG) npages++;
+	changed = 1; pager_seq++;
+}
 static void rtrim(char *s) { int n = (int)strlen(s); while (n > 0 && s[n - 1] == ' ') s[--n] = 0; }
 static uint32_t rev(uint32_t v, int n) { uint32_t r = 0; for (int i = 0; i < n; i++) if (v >> i & 1) r |= 1u << (n - 1 - i); return r; }
 static void finish(dec_t *d)
@@ -90,16 +105,7 @@ static void finish(dec_t *d)
 	else if (odd * la != bad * (ln ? ln : 1)) numeric = odd * la < bad * (ln ? ln : 1);
 	else numeric = d->func == 0 && ln <= 16;
 	if (d->np && d->bad && !numeric && bad * 4 >= la) return;	// the end of a burst, unreadable: not shown
-	memmove(&pages[1], &pages[0], sizeof pages[0] * (NPAGERMSG - 1));
-	page_t *p = &pages[0];
-	p->ric = d->ric; p->func = d->func; p->numeric = (uint8_t)numeric; p->hour = rv.hour; p->minute = rv.minute;
-	p->baud = (uint8_t)(d->baud / 100);
-	const char *t = !d->np ? "(tone only)" : numeric ? n0 : al;
-	int k = 0;
-	for (; t[k] && k < (int)sizeof p->text - 1; k++) p->text[k] = t[k] == 0x7F ? '?' : t[k];
-	p->text[k] = 0;
-	if (npages < NPAGERMSG) npages++;
-	changed = 1;
+	pager_add(d->ric, d->func, (uint8_t)numeric, (uint8_t)(d->baud / 100), !d->np ? "(tone only)" : numeric ? n0 : al);
 }
 static void lose(dec_t *d) { finish(d); d->synced = 0; d->idx = 0; d->bits = 0; }
 static void start(dec_t *d, int inv) { d->synced = 1; d->inv = (uint8_t)inv; d->bits = 0; d->idx = 0; d->bad_batch = 0; pocsag_syncs++; }

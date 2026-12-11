@@ -652,10 +652,11 @@ def poller(link, port, store, sstv, audio=None):
                 if not r:
                     break
                 store.syncs = r.get('syncs', 0)
+                k = len(r.get('p', []))                  # 1 to 4: the radio sends fewer when the texts are long (FLEX)
                 got += r.get('p', [])
-                if len(r.get('p', [])) < 4 or i + 4 >= r.get('n', 0) or store.page_key(got[-1]) in store.keys:
+                if k == 0 or i + k >= r.get('n', 0) or store.page_key(got[-1]) in store.keys:
                     break
-                i += 4
+                i += k
             if got:
                 store.add_pages(got)
         if now - t_aprs >= 10:

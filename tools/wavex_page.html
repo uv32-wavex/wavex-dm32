@@ -59,7 +59,7 @@ tr.new td{background:rgba(48,209,88,.12)}
   <span class="link" id="link"><b></b>radio offline</span>
   <nav>
     <button data-t="radio" class="on">Radio</button>
-    <button data-t="pocsag">POCSAG<span class="badge" id="b-pocsag"></span></button>
+    <button data-t="pocsag">Pager<span class="badge" id="b-pocsag"></span></button>
     <button data-t="aprs">APRS<span class="badge" id="b-aprs"></span></button>
     <button data-t="sstv">SSTV<span class="badge" id="b-sstv"></span></button>
   </nav>
@@ -93,16 +93,16 @@ tr.new td{background:rgba(48,209,88,.12)}
 <section class="tab" id="t-pocsag">
   <div class="card">
     <div class="row" style="justify-content:space-between">
-      <div><div class="lbl">POCSAG page history</div><span id="pcount" style="color:var(--dim)"></span></div>
+      <div><div class="lbl">Pager history (POCSAG and FLEX)</div><span id="pcount" style="color:var(--dim)"></span></div>
       <div class="row">
         <input id="pf" placeholder="Filter (RIC or text)" oninput="drawPages()">
         <button class="btn" onclick="csv()">Export CSV</button>
         <button class="btn red" onclick="clearData('pages')">Clear</button>
       </div>
     </div>
-    <table style="margin-top:10px"><thead><tr><th>Received</th><th>Radio time</th><th>RIC</th><th>Func</th><th>Baud</th><th>Message</th></tr></thead>
+    <table style="margin-top:10px"><thead><tr><th>Received</th><th>Radio time</th><th>RIC / capcode</th><th>Func</th><th>Baud</th><th>Message</th></tr></thead>
     <tbody id="pages"></tbody></table>
-    <div class="empty" id="pempty">No pages yet. Open the Pager app on the radio.</div>
+    <div class="empty" id="pempty">No pages yet. Open the Pager app on the radio (P1/P2 picks the channel; 169.650 MHz is a FLEX channel).</div>
   </div>
 </section>
 
@@ -206,14 +206,14 @@ function drawPages(){
   var f=$('pf').value.toLowerCase(),h='',n=0;
   for(var i=pages.length-1;i>=0;i--){var p=pages[i];
     if(f&&(String(p.r).indexOf(f)<0&&String(p.t).toLowerCase().indexOf(f)<0))continue;n++;
-    h+='<tr'+(newKeys[pkey(p)]?' class=new':'')+'><td class=num>'+esc(p.ts)+'</td><td class=num>'+two(p.h)+':'+two(p.m)+'</td><td class=num>'+p.r+'</td><td>'+p.f+'</td><td class=num>'+p.bd+'</td><td class=msg>'+esc(p.t)+'</td></tr>'}
+    h+='<tr'+(newKeys[pkey(p)]?' class=new':'')+'><td class=num>'+esc(p.ts)+'</td><td class=num>'+two(p.h)+':'+two(p.m)+'</td><td class=num>'+p.r+'</td><td>'+(p.bd==1600?'FLEX':p.f)+'</td><td class=num>'+p.bd+'</td><td class=msg>'+esc(p.t)+'</td></tr>'}
   $('pages').innerHTML=h;$('pempty').style.display=n?'none':'block';
   $('pcount').textContent=pages.length+' page'+(pages.length>1?'s':'')+(f?' · '+n+' shown':'')}
 function csv(){
   var q=function(s){return'"'+String(s==null?'':s).replace(/"/g,'""')+'"'};
-  var t='Received,Radio time,RIC,Function,Baud,Message\r\n'+pages.map(function(p){return[q(p.ts),q(two(p.h)+':'+two(p.m)),p.r,p.f,p.bd,q(p.t)].join(',')}).join('\r\n');
-  var a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['﻿'+t],{type:'text/csv'}));a.download='pocsag_'+new Date().toISOString().slice(0,10)+'.csv';a.click()}
-function clearData(w){if(confirm(w==='pages'?'Clear the whole POCSAG history?':'Clear all the APRS stations?'))fetch('/api/clear?what='+w).then(function(){if(w==='pages'){pages=[];seen.pocsag=0;drawPages()}else{sts=[];seen.aprs=0;drawAprs()}})}
+  var t='Received,Radio time,RIC,Function,Baud,Message\r\n'+pages.map(function(p){return[q(p.ts),q(two(p.h)+':'+two(p.m)),p.r,p.bd==1600?'FLEX':p.f,p.bd,q(p.t)].join(',')}).join('\r\n');
+  var a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['﻿'+t],{type:'text/csv'}));a.download='pager_'+new Date().toISOString().slice(0,10)+'.csv';a.click()}
+function clearData(w){if(confirm(w==='pages'?'Clear the whole pager history?':'Clear all the APRS stations?'))fetch('/api/clear?what='+w).then(function(){if(w==='pages'){pages=[];seen.pocsag=0;drawPages()}else{sts=[];seen.aprs=0;drawAprs()}})}
 
 // ---- APRS map
 var map=null,layer=null,meMark=null,sts=[],marks={},fitted=false,shown=false;

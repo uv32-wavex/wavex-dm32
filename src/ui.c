@@ -27,6 +27,7 @@
 #include "aprs.h"
 #include "pocsag.h"
 #include "sstv.h"
+#include "flex.h"
 #include "sats.h"
 #include "codec.h"
 #include "dmr.h"
@@ -127,6 +128,8 @@ static const char *const v_onoff[] = { "Off", "On" };
 static const char *const v_onrev[] = { "On", "Off" };
 static const char *const v_theme[] = { "WaveX", "Night red", "Black/orange", "Light", "Deep sea", "Graphite", "Contrast", "Pink", "Auto", "Green" };	// 1.2: Green (Discord)
 static const char *const v_apath[] = { "WIDE1,2", "WIDE2-1", "WIDE2-2", "WIDE1-1", "None" };	// 1.2: the APRS path (GitHub #15)
+static const char *const v_pgalert[] = { "Light + sound", "Light", "Off" };	// 1.2: a new page (0 = the default, also for radios that saved before)
+static const char *const v_pgmode[] = { "POCSAG + FLEX", "POCSAG only", "FLEX only" };	// 1.3: which pager decoders run (0 = both, also for radios that saved before)
 static const char *const v_led[] = { "Off", "RX / TX", "RX/TX + blink" };	// 1.2: the top LED (GitHub #24)
 static const char *const v_alock[] = { "Off", "1 min", "2 min", "5 min", "10 min" };
 static const char *const v_pin[] = { "Off", "On" };
@@ -217,7 +220,7 @@ static const uint32_t tg_ids[] = { 91, 93, 3100, 92, 95, 8, 9, 2, 310, 311, 9990
 enum { SET_MODE, SET_SQ, SET_STEP, SET_BW, SET_OFFS, SET_TONE, SET_DCS, SET_CC, SET_TS, SET_TG, SET_POWER, SET_TOT, SET_ROGER, SET_BUSY, SET_MIC,
        SET_LIGHT, SET_GPS, SET_TZ, SET_HOURS, SET_VOX, SET_DECODE, SET_MDC, SET_PERMIT, SET_PORT, SET_TRUNK, SET_ROAM, SET_TEXTBG, SET_BOOTSND, SET_THEME, SET_AUTOLOCK, SET_PIN, SET_DLEVEL, SET_APO, SET_LATCH, SET_CALLCH, SET_SCANRES, SET_SCANBOOT, SET_BTRIM, SET_AUTOOFS, SET_WIDERX, SET_SHAREPOS, SET_SK2, SET_TRIM, SET_BRIGHT, SET_DIM, SET_ENDBEEP,
        SET_SCANALL, SET_PRIOW, SET_SAVER, SET_SLEEP, SET_WXALERT, SET_TRACK, SET_SATALARM, SET_TALIAS, SET_SK1K, SET_SK1L, SET_SK2L, SET_P1L, SET_P2L, SET_WDOG,
-       SET_APRSF, SET_CBREG, SET_ZWX, SET_ZOLD, SET_LED, SET_APATH, SET_RTONE, SET_RDCS, SET_CTCSSM, SET_DCSM, SET_ABOUT, NSET };	// 1.2.1: the two receive rows	// 1.1.3: the four before About (saved at x[225..228])	// 1.3: APRS path and later rows at x[151..]
+       SET_APRSF, SET_CBREG, SET_ZWX, SET_ZOLD, SET_LED, SET_APATH, SET_RTONE, SET_RDCS, SET_CTCSSM, SET_DCSM, SET_PAGEALERT, SET_PAGERMODE, SET_ABOUT, NSET };	// 1.2.1: the two receive rows	// 1.1.3: the four before About (saved at x[225..228])	// 1.3: APRS path and later rows at x[151..]
 static setting_t settings[NSET] = {
 	[SET_MODE] = { "Mode", IC_RADIO, C_BLUE, 11, v_mode, 0 },
 	[SET_SQ] = { "Squelch", IC_SCOPE, C_BLUE, 10, v_sq, 4 },	// 1.1.3: 4 to start (2 before)
@@ -291,6 +294,8 @@ static setting_t settings[NSET] = {
 	[SET_ZOLD] = { "Old zones", IC_ZONES, C_GRAY, 2, v_showhide, 0 },
 	[SET_LED] = { "LED", IC_WEATHER, C_GREEN, 3, v_led, 1 },
 	[SET_APATH] = { "APRS path", IC_APRS, C_GREEN, 5, v_apath, 0 },
+	[SET_PAGERMODE] = { "Pager mode", IC_PAGER, C_PURPLE, 3, v_pgmode, 0 },
+	[SET_PAGEALERT] = { "Page alert", IC_PAGER, C_PURPLE, 3, v_pgalert, 0 },
 	[SET_ABOUT] = { "About", IC_RADIO, C_GRAY, 0, 0, 0 },
 };
 static void toast(const char *s);
@@ -312,6 +317,7 @@ static void settings_apply(int i)	// a row's value to the radio, and kept for th
 	case SET_TZ: if (v == TZ_CUSTOM && !restoring) nument_want = 3; break;	// 1.3: type the offset
 	case SET_APRSF: radio_set_aprs_hz(aprs_hz_of[v < 8 ? v : 0]); break;	// 1.1.3
 	case SET_APATH: aprs_set_path(v); break;	// 1.2
+	case SET_PAGERMODE: pager_mode = v; break;
 	case SET_CBREG: rf_cb_fm(v == 1 || v == 3); break;
 	case SET_ZOLD: radio_codeplug_hide(v); break;
 	case SET_ZWX: radio_scan_zone0(!v); break;	// 1.3: a hidden WaveX zone is not scanned by "All zones"
@@ -413,6 +419,8 @@ static void settings_restore(void)	// at power-on: the saved values (if any) to 
 	restoring = 0;
 }
 int ui_wake_on_signal(void) { return settings[SET_DIM].v == 1; }
+static int page_wake, page_snd;
+int ui_page_wake(void) { int w = page_wake; page_wake = 0; return w; }	// a page came in: main.c lights the screen
 int ui_led_mode(void) { return settings[SET_LED].v; }	// 1.2: 0 off, 1 receive green / transmit red, 2 and a blink every 5 s while the screen is dim
 uint32_t ui_backlight_ms(void) { static const uint32_t ms[] = { 10000, 30000, 60000, 300000, 0 }; return ms[settings[SET_LIGHT].v]; }
 int ui_watchdog_on(void) { return settings[SET_WDOG].v; }
@@ -2201,11 +2209,12 @@ static uint32_t miles10(int32_t la, int32_t lo)	// APRS+: on the great circle (g
 #include "aprs_ui.inc"
 #include "nav.inc"
 
-// ---- pager: POCSAG pages on a pager frequency ----
+// ---- pager: POCSAG and FLEX pages on a pager frequency ----
 // 1.2: DAPNET's 439.9875 (amateur paging, Europe and beyond) and the frequency you were on (tune the VFO to your local
 // pager frequency, then open the app), and your channel back when the app closes, as APRS does (Discord: where is the
 // POCSAG frequency?)
-static const uint32_t pager_hz[] = { 152007500, 152240000, 157450000, 158100000, 163250000, 439987500, 0 };
+// FLEX (1600 bps, 2-level) is decoded on all of them: 169.650 is the Dutch P2000
+static const uint32_t pager_hz[] = { 152007500, 152240000, 157450000, 158100000, 163250000, 169650000, 439987500, 0 };
 #define NPAGER ((int)(sizeof pager_hz / sizeof pager_hz[0]))
 static int pager_i, pg_moved, pg_pv, pg_pz, pg_pi; static uint32_t pg_ph;
 static uint32_t pager_freq(int i) { return pager_hz[i] ? pager_hz[i] : pg_ph ? pg_ph : pager_hz[0]; }
@@ -2221,6 +2230,7 @@ static void pager_row(int i, char *a, char *b)
 {
 	const page_t *pg = &pages[i];
 	char *p = put_u(a, pg->ric, 1, ' '); (void)p;
+	if (pg->baud == 16) { strncpy(a, pg->text, 14); a[14] = 0; }		// FLEX (P2000): what it says, not the capcode
 	int h = pg->hour; if (!settings[SET_HOURS].v) h = h % 12 ? h % 12 : 12;
 	p = put_u(b, (uint32_t)h, 1, ' '); *p++ = ':'; put_u(p, pg->minute, 2, '0');
 }
@@ -2230,21 +2240,31 @@ static void pager_draw(void)
 	if (page_view >= 0 && page_view < npages) {
 		const page_t *pg = &pages[page_view];
 		app_title("Page");
-		gfx_round(CARD_X, 52, CARD_W, 200, 14, C_CARD, C_BG);
+		gfx_round(CARD_X, 52, CARD_W, 224, 14, C_CARD, C_BG);
 		p = put_s(t, "RIC "); p = put_u(p, pg->ric, 1, ' '); p = put_s(p, pg->numeric ? "  numeric  " : "  text  "); p = put_u(p, (uint32_t)pg->baud * 100 + (pg->baud == 5 ? 12 : 0), 1, ' '); put_s(p, " bd");
 		gfx_text(&f_small, 14, 60, t, C_DIM, C_CARD);
-		for (int l = 0; l < 4; l++) {		// the text, 13 characters a line
-			int a0 = l * 13; if (a0 >= (int)strlen(pg->text)) break;
-			strncpy(t, pg->text + a0, 13); t[13] = 0;
-			gfx_text(&f_med, 14, 90 + l * 30, t, C_TEXT, C_CARD);
+		int n = (int)strlen(pg->text), pitch = n <= 40 ? 30 : n <= 100 ? 21 : 17;	// the text, wrapped at words; long ones smaller
+		const font_t *f = n <= 40 ? &f_med : n <= 100 ? &f_small : &f_tiny;
+		const char *s = pg->text;
+		for (int y = 90; *s && y + pitch <= 274; y += pitch) {
+			int k = 0, sp = 0;
+			for (; s[k] && k < 46; k++) {
+				t[k] = s[k]; t[k + 1] = 0;
+				if (gfx_text_w(f, t) > CARD_W - 20) break;
+				if (s[k] == ' ') sp = k;
+			}
+			if (s[k] && s[k] != ' ' && sp) k = sp;		// not in the middle of a word
+			if (!k) k = 1;
+			t[k] = 0; gfx_text(f, 14, y, t, C_TEXT, C_CARD);
+			s += k; while (*s == ' ') s++;
 		}
 		gfx_text_c(&f_tiny, SAFE_W / 2, 288, "Back: the list", C_DIM, C_BG);
 		return;
 	}
 	list_draw("Pager", "");
-	if (!npages) empty_card(IC_PAGER, C_PURPLE, "Listening for pages", "POCSAG pages show here");
+	if (!npages) empty_card(IC_PAGER, C_PURPLE, "Listening for pages", "POCSAG and FLEX pages show here");
 	gfx_fill(0, 268, SAFE_W, 42, C_BG);
-	p = put_freq(t, rv.hz, 4); p = put_s(p, pager_hz[pager_i] == 439987500 ? " DAPNET  syncs " : !pager_hz[pager_i] ? " yours  syncs " : " MHz   syncs "); put_u(p, pocsag_syncs, 1, ' ');
+	p = put_freq(t, rv.hz, 4); p = put_s(p, pager_hz[pager_i] == 439987500 ? " DAPNET  syncs " : pager_hz[pager_i] == 169650000 ? " FLEX   syncs " : !pager_hz[pager_i] ? " yours  syncs " : " MHz   syncs "); put_u(p, pager_hz[pager_i] == 169650000 ? flex_syncs : pocsag_syncs, 1, ' ');
 	gfx_text_c(&f_tiny, SAFE_W / 2, 270, t, C_CYAN, C_BG);
 	gfx_text_c(&f_tiny, SAFE_W / 2, 288, "P1/P2: pager channel   OK: read", C_DIM, C_BG);
 }
@@ -3233,7 +3253,7 @@ static const int8_t grp_rows[][14] = {
 	{ SET_MODE, SET_SQ, SET_STEP, SET_BW, SET_OFFS, SET_AUTOOFS, SET_POWER, SET_TOT, SET_BUSY, -1 },
 	{ SET_CTCSSM, SET_DCSM, SET_ROGER, SET_MIC, SET_VOX, SET_MDC, -1 },
 	{ SET_CC, SET_TS, SET_TG, SET_TRUNK, SET_ROAM, SET_PERMIT, SET_DLEVEL, SET_DECODE, SET_CALLCH, SET_SHAREPOS, SET_TALIAS, -1 },
-	{ SET_THEME, SET_BRIGHT, SET_LIGHT, SET_DIM, SET_LED, SET_HOURS, SET_TZ, SET_BOOTSND, SET_ENDBEEP, -1 },
+	{ SET_THEME, SET_BRIGHT, SET_LIGHT, SET_DIM, SET_LED, SET_HOURS, SET_TZ, SET_BOOTSND, SET_ENDBEEP, SET_PAGERMODE, SET_PAGEALERT, -1 },
 	{ SET_AUTOLOCK, SET_PIN, SET_APO, SET_SLEEP, SET_SAVER, SET_WDOG, SET_LATCH, SET_BTRIM, -1 },
 	{ SET_SCANRES, SET_SCANALL, SET_PRIOW, SET_SCANBOOT, SET_WXALERT, SET_TRACK, SET_SATALARM, SET_WIDERX, SET_TRIM, SET_GPS, SET_TEXTBG, SET_PORT, -1 },
 	{ SET_SK1K, SET_SK2, SET_SK1L, SET_SK2L, SET_P1L, SET_P2L, -1 },
@@ -3879,6 +3899,11 @@ void ui_tick(uint32_t ms)
 		}
 		tap_ms += 100;
 		aprs_ui_tick();		// APRS+: stations, messages and the message banner (aprs_ui.inc)
+		{	// a page came in (POCSAG or FLEX): light the screen (main.c) and, one tick later, the chime
+			static uint32_t seen; int v = settings[SET_PAGEALERT].v;
+			if (page_snd && !page_wake) { page_snd = 0; chime(); }
+			if (pager_seq != seen) { seen = pager_seq; if (v != 2) { page_wake = 1; page_snd = v == 0; } }
+		}
 		if (pocsag_new() && screen == S_APP && app_id == A_PAGER && page_view < 0) { list_set(npages, 0, pager_row); pager_draw(); }
 		if (sstv_new() && screen == S_APP && app_id == A_SSTV) sstv_status();
 		if (screen == S_APP && app_id == A_SCOPE && scope_pass() != scope_seen) { scope_seen = scope_pass(); scope_draw_part(0); }

@@ -11,6 +11,7 @@
 #include "gps.h"
 #include "iddb.h"
 #include "pocsag.h"
+#include "flex.h"
 #include "aprs.h"
 #include "sstv.h"
 #include "port.h"
@@ -227,11 +228,13 @@ static char *e5(char *p, int32_t v)		// 4912345 -> "49.12345"
 // the connection's buffer): /pages.json the pager's pages (newest first), /aprs.json the stations heard, /sstv.json
 static const char *query(const char *path, const char *key);
 static int list_from(const char *path) { int f; const char *v = query(path, "i"); return v ? (int)parse_u(v, &f) : 0; }
-static void pages_json(char *p, int i0)
+static void pages_json(char *p, int i0)	// up to four; fewer when the texts are long (FLEX: 200 characters), the buffer is 512
 {
-	p = cat(p, "{\"n\":"); p = u2s(p, (uint32_t)npages); p = cat(p, ",\"syncs\":"); p = u2s(p, pocsag_syncs); p = cat(p, ",\"p\":[");
+	char *p0 = p;
+	p = cat(p, "{\"n\":"); p = u2s(p, (uint32_t)npages); p = cat(p, ",\"syncs\":"); p = u2s(p, pocsag_syncs + flex_syncs); p = cat(p, ",\"p\":[");
 	for (int i = i0; i < npages && i < i0 + 4; i++) {
 		const page_t *g = &pages[i];
+		if (i > i0 && (int)(p - p0) + 110 + (int)strlen(g->text) > 500) break;	// the next one would not fit: the client asks again from here
 		if (i > i0) p = cat(p, ",");
 		p = cat(p, "{\"r\":"); p = u2s(p, g->ric); p = cat(p, ",\"f\":"); p = u2s(p, g->func);
 		p = cat(p, ",\"bd\":"); p = u2s(p, (uint32_t)g->baud * 100 + (g->baud == 5 ? 12 : 0));
