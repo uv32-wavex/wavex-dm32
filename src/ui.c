@@ -169,8 +169,8 @@ static char *put_utc_off(char *p, int m)		// "UTC+5:45", "UTC-3", "UTC"
 	if (m % 60) { *p++ = ':'; p = put_u(p, (uint32_t)m % 60, 2, '0'); }
 	*p = 0; return p;
 }
-static const char *const v_aprsf[] = { "144.390", "144.800", "145.175", "144.575", "144.640", "144.930", "145.570", "145.525" };	// 1.1.3: N. America, Europe, Australia, NZ, Japan, Argentina, Brazil, Thailand
-static const uint32_t aprs_hz_of[] = { 144390000, 144800000, 145175000, 144575000, 144640000, 144930000, 145570000, 145525000 };
+static const char *const v_aprsf[] = { "144.390", "144.800", "145.175", "144.575", "144.640", "144.930", "145.570", "145.525", "145.825", "144.660", "144.620" };	// 1.1.3: N. America, Europe, Australia, NZ, Japan, Argentina, Brazil, Thailand; the satellites (ISS), with the path ARISS,WIDE2-1; Japan at 1200 baud; South Korea
+static const uint32_t aprs_hz_of[] = { 144390000, 144800000, 145175000, 144575000, 144640000, 144930000, 145570000, 145525000, 145825000, 144660000, 144620000 };
 static const char *const v_cbreg[] = { "US AM", "CEPT FM", "PL AM", "PL FM", "UK FM" };	// 1.1.3: CB receive (US/CEPT in AM, CEPT in FM, Poland, UK 27/81)
 static const char *const v_showhide[] = { "On", "Off" };	// (shown / hidden)
 static const char *const v_hours[] = { "12 h", "24 h" };
@@ -285,7 +285,7 @@ static setting_t settings[NSET] = {
 	[SET_PORT] = { "Cable", IC_RADIO, C_BLUE, PORT_N, port_names, 0 },
 	[SET_TRUNK] = { "Trunking", IC_REPEAT, C_ORANGE, 3, v_trunk, 0 },
 	[SET_ROAM] = { "Roaming", IC_REPEAT, C_TEAL, 2, v_onoff, 0 },
-	[SET_APRSF] = { "APRS", IC_APRS, C_GREEN, 8, v_aprsf, 0 },
+	[SET_APRSF] = { "APRS", IC_APRS, C_GREEN, 11, v_aprsf, 0 },
 	[SET_CBREG] = { "CB band", IC_RADIO, C_ORANGE, 5, v_cbreg, 0 },
 	[SET_ZWX] = { "WaveX zone", IC_ZONES, C_TEAL, 2, v_showhide, 0 },
 	[SET_ZOLD] = { "Old zones", IC_ZONES, C_GRAY, 2, v_showhide, 0 },
@@ -310,7 +310,7 @@ static void settings_apply(int i)	// a row's value to the radio, and kept for th
 	switch (i) {
 	case SET_SQ: rv.sq = v; break;
 	case SET_TZ: if (v == TZ_CUSTOM && !restoring) nument_want = 3; break;	// 1.3: type the offset
-	case SET_APRSF: radio_set_aprs_hz(aprs_hz_of[v < 8 ? v : 0]); break;	// 1.1.3
+	case SET_APRSF: radio_set_aprs_hz(aprs_hz_of[v < 11 ? v : 0]); break;	// 1.1.3
 	case SET_APATH: aprs_set_path(v); break;	// 1.2
 	case SET_CBREG: rf_cb_fm(v == 1 || v == 3); break;
 	case SET_ZOLD: radio_codeplug_hide(v); break;

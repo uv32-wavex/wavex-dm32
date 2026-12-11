@@ -198,6 +198,18 @@ int main(void)
 	{ int b1 = beacons; run(130000); CHECK(beacons == b1, "stopped: no more (%d)", beacons - b1); }
 
 
+	// by satellite: on 145.825 MHz the path is ARISS, whatever the path chosen; back on 144.800 it is the chosen one
+	aprs_hz = 145825000; nsent = 0;
+	CHECK(aprs_msg_send("EA7CCC-5", "via the ISS"), "queued for the satellite");
+	run(2000);
+	CHECK(nsent >= 1 && strstr(sent[0], ",ARISS,WIDE2-1:") && !strstr(sent[0], "WIDE1"), "by satellite: %s", sent[0]);
+	aprs_set_path(4); nsent = 0;
+	CHECK(aprs_msg_send("EA7CCC-5", "no path"), "queued"); run(2000);
+	CHECK(nsent >= 1 && strstr(sent[0], ",ARISS,WIDE2-1:"), "by satellite with the path set to None: %s", sent[0]);
+	aprs_hz = 144800000; aprs_set_path(0); nsent = 0;
+	CHECK(aprs_msg_send("EA7CCC-5", "on the ground"), "queued"); run(2000);
+	CHECK(nsent >= 1 && strstr(sent[0], "WIDE1-1,WIDE2-1:") && !strstr(sent[0], "ARISS"), "on the ground: %s", sent[0]);
+
 	printf("%d checks, %d failed\n", checks, fails);
 	return fails != 0;
 }

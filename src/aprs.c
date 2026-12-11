@@ -154,11 +154,14 @@ static int frame(uint8_t *f, int max, const char *dest, const char *info, int il
 	if (!saved.call[0] || il + 7 * 4 + 2 > max) return 0;
 	int n = 0;
 	ax25_put_addr(f + n, dest, 0, 0, 0); n += 7;
-	int last = !with_path || path_sel == 4;
+	int last = !with_path || (path_sel == 4 && radio_aprs_hz() != 145825000u);
 	ax25_put_addr(f + n, saved.call, saved.ssid, last, 0); n += 7;
 	if (!last) {
 		// 1.2: the path from Settings > Zones & region > APRS path (GitHub #15)
-		if (path_sel == 0) { ax25_put_addr(f + n, "WIDE1", 1, 0, 0); n += 7; ax25_put_addr(f + n, "WIDE2", 1, 1, 0); n += 7; }
+		// On the satellite frequency (145.825 MHz: the ISS and the other APRS digipeaters in orbit) the path is
+		// ARISS,WIDE2-1
+		if (radio_aprs_hz() == 145825000u) { ax25_put_addr(f + n, "ARISS", 0, 0, 0); n += 7; ax25_put_addr(f + n, "WIDE2", 1, 1, 0); n += 7; }
+		else if (path_sel == 0) { ax25_put_addr(f + n, "WIDE1", 1, 0, 0); n += 7; ax25_put_addr(f + n, "WIDE2", 1, 1, 0); n += 7; }
 		else if (path_sel == 1) { ax25_put_addr(f + n, "WIDE2", 1, 1, 0); n += 7; }
 		else if (path_sel == 2) { ax25_put_addr(f + n, "WIDE2", 2, 1, 0); n += 7; }
 		else { ax25_put_addr(f + n, "WIDE1", 1, 1, 0); n += 7; }
