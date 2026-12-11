@@ -2759,7 +2759,7 @@ static void open_app(int id)
 	if (id == A_SAT) { sat_view = -1; sat_tuned = 0; list_set(NSATS, 0, sat_row); lst_small = 1; }
 	if (id == A_RECENT) { list_set(recent_n, 0, recent_row); lst_small = 1; }
 	if (id == A_FIND) find_open();
-	if (id == A_VOR) { an_clear(); radio_decoders(DEC_SIG); }
+	if (id == A_VOR) vor_open();
 	if (id == A_FCOUNT) { fc_last = 0; fc_same = 0; rf_counter(1); }
 	app_draw();
 }
@@ -2820,6 +2820,7 @@ static void app_key(int k)
 	}
 	if (app_id == A_NUMENT) { nument_key(k); return; }
 	if (k == K_BACK && app_id == A_FIND && find_back()) return;
+	if (k == K_BACK && app_id == A_VOR && vor_back()) return;
 	if (k == K_BACK && (app_id == A_FIND || app_id == A_VOR || app_id == A_FCOUNT || app_id == A_TRACKAPP)) { if (app_id == A_VOR) radio_decoders(0); if (app_id == A_FCOUNT) rf_counter(0); open_app(A_TOOLS); return; }
 	if (k == K_SK2 && !(app_id == A_GAME && gm_cur != GM_MENU)) { sk2_action(); return; }	// not in the middle of a game
 	if (k == K_BACK && app_id == A_GAME && games_back()) return;
@@ -2921,7 +2922,7 @@ static void app_key(int k)
 	case A_FIND: find_key(k); return;
 	case A_TRACKAPP: trackapp_key(k); return;
 	case A_FCOUNT: if (k == K_OK && fc_last) { int was = vfo_clean(); rf_counter(0); radio_vfo(fc_last * 10u); screen = S_HOME; home_draw(); vfo_clean_note(was); } return;
-	case A_VOR: return;
+	case A_VOR: vor_key(k); return;
 	case A_CB:
 		if (list_key(k)) { cb_i = lst_i; cb_draw(); break; }
 		cb_i = lst_i;
