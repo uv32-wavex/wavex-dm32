@@ -15,7 +15,7 @@ static char line[96];
 static int len;
 static uint16_t upend[24], usedl[24];	// satellites in the fix (system << 8 | number): this cycle's GSA, and the last whole cycle
 static uint8_t nupend, nusedl;
-static uint32_t rmc_ms, quiet_ms, age_ms;
+static uint32_t rmc_ms, quiet_ms, age_ms, clk_ms, clk_age_ms;
 #define SAT_TTL 6		// cycles (RMC) a satellite stays without being seen again
 
 static int hexv(char c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1; }
@@ -125,18 +125,22 @@ static void parse(void)
 	char f[16], g[8];
 	if (!memcmp(type, "RMC", 3)) {
 		rmc_ms = 0;
+		// the time, only with a date that can be one (a module that has neither yet counts from 1980, or sends nothing):
+		// then it sets the clock, which runs by itself between sentences and after the last one (gps_tick)
+		char d[8];
 		field(line, 1, f, sizeof f);
-		if (strlen(f) >= 6) {
-			gps.hour = (uint8_t)((f[0] - '0') * 10 + f[1] - '0');
-			gps.minute = (uint8_t)((f[2] - '0') * 10 + f[3] - '0');
-			gps.second = (uint8_t)((f[4] - '0') * 10 + f[5] - '0');
-		}
-		field(line, 9, f, sizeof f);
-		if (strlen(f) == 6) {
-			gps.day = (uint8_t)((f[0] - '0') * 10 + f[1] - '0');
-			gps.month = (uint8_t)((f[2] - '0') * 10 + f[3] - '0');
-			gps.year = (uint8_t)((f[4] - '0') * 10 + f[5] - '0');
-			gps.have_time = gps.year >= 24;
+		field(line, 9, d, sizeof d);
+		if (strlen(f) >= 6 && strlen(d) == 6) {
+			int yy = (d[4] - '0') * 10 + d[5] - '0';
+			if (yy >= 24 && yy < 80) {
+				gps.hour = (uint8_t)((f[0] - '0') * 10 + f[1] - '0');
+				gps.minute = (uint8_t)((f[2] - '0') * 10 + f[3] - '0');
+				gps.second = (uint8_t)((f[4] - '0') * 10 + f[5] - '0');
+				gps.day = (uint8_t)((d[0] - '0') * 10 + d[1] - '0');
+				gps.month = (uint8_t)((d[2] - '0') * 10 + d[3] - '0');
+				gps.year = (uint8_t)yy;
+				gps.have_time = gps.tod_ok = 1; gps.time_src = GPS_TIME_GPS; gps.time_age_s = 0; clk_ms = 0; clk_age_ms = 0;
+			}
 		}
 		field(line, 2, g, sizeof g);
 		field(line, 3, f, sizeof f);
@@ -186,8 +190,43 @@ static void parse(void)
 	}
 }
 
+static int month_days(int year, int month)
+{
+	static const uint8_t d[12] = { 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 };
+	return month == 2 && year % 4 == 0 ? 29 : d[(month + 11) % 12];	// (2000 to 2099)
+}
+static void clock_second(void)
+{
+	if (++gps.second < 60) return;
+	gps.second = 0;
+	if (++gps.minute < 60) return;
+	gps.minute = 0;
+	if (++gps.hour < 24) return;
+	gps.hour = 0;
+	if (!gps.have_time) return;
+	if (++gps.day <= month_days(2000 + gps.year, gps.month)) return;
+	gps.day = 1;
+	if (++gps.month <= 12) return;
+	gps.month = 1; gps.year++;
+}
+int gps_set_time(int src, int year, int month, int day, int hour, int minute, int second)
+{
+	if (hour < 0 || hour > 23 || minute < 0 || minute > 59 || second < 0 || second > 59) return 0;
+	if (src == GPS_TIME_APRS && gps.time_src != GPS_TIME_NONE && gps.time_src != GPS_TIME_APRS) return 0;
+	if (year) {
+		if (year < 2024 || year > 2079 || month < 1 || month > 12 || day < 1 || day > month_days(year, month)) return 0;
+		gps.year = (uint8_t)(year - 2000); gps.month = (uint8_t)month; gps.day = (uint8_t)day; gps.have_time = 1;
+	}
+	gps.hour = (uint8_t)hour; gps.minute = (uint8_t)minute; gps.second = (uint8_t)second;
+	gps.tod_ok = 1; gps.time_src = (uint8_t)src; gps.time_age_s = 0; clk_ms = 0; clk_age_ms = 0;
+	return 1;
+}
 void gps_tick(uint32_t ms)
 {
+	if (gps.tod_ok) {		// the clock, by itself
+		clk_ms += ms; while (clk_ms >= 1000) { clk_ms -= 1000; clock_second(); }
+		clk_age_ms += ms; while (clk_age_ms >= 1000) { clk_age_ms -= 1000; gps.time_age_s++; }
+	}
 	if (rmc_ms < 60000) rmc_ms += ms;
 	if (quiet_ms < 60000) quiet_ms += ms;
 	if (gps.fix && rmc_ms > 5000) { gps.fix = 0; gps.alt_ok = 0; gps.speed_kmh10 = 0; }	// nothing for 5 s: no longer a fix

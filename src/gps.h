@@ -30,6 +30,11 @@ typedef struct {
 	uint8_t quality;		// from GGA: 0 none, 1 GPS, 2 differential (SBAS), 4 / 5 RTK, 6 estimated
 	uint8_t alt_ok;			// the altitude is from a 3D fix
 	uint8_t had_fix;		// there has been a fix since power on: lat_e5 / lon_e5 are the last one
+	// The clock. The radio has none of its own: the time comes from the GPS, and now it keeps running by itself
+	// when the GPS stops giving it (it froze), and can come from APRS stations heard or be typed when there is no GPS
+	uint8_t tod_ok;			// hour / minute / second are a time (have_time: the date too)
+	uint8_t time_src;		// GPS_TIME_NONE / GPS / APRS / HAND
+	uint32_t time_age_s;		// seconds since it was last set by its source
 	uint8_t have_course;		// course10 is a real one (it has moved since power on)
 	uint16_t hdop10, pdop10;	// dilution of precision x 10, 0 not told
 	uint32_t age_s;			// seconds since the last fix (0 with a fix)
@@ -40,5 +45,9 @@ extern gps_t gps;
 void gps_byte(char c);		// feed one received character
 void gps_power(int on);
 void gps_poll(void);		// read whatever the module has sent
+enum { GPS_TIME_NONE, GPS_TIME_GPS, GPS_TIME_APRS, GPS_TIME_HAND };
+// A time from somewhere else, UTC. year 0: no date (the time of day only). From APRS it is only taken while the GPS has
+// given none (and a typed one stays until the GPS speaks). 1 taken.
+int gps_set_time(int src, int year, int month, int day, int hour, int minute, int second);
 void gps_tick(uint32_t ms);	// APRS+: the fix expires when the module stops sending it
 int gps_good(void);		// APRS+: a fix good enough to send (3D or 2D, HDOP 5 or better when it is told)

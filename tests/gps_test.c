@@ -95,6 +95,30 @@ int main(void)
 	for (const char *q = "$GNRMC,083023.000,A,3631.9000,N,00617.0000,W,0.0,,111226,,,A*00\r\n"; *q; q++) gps_byte(*q);
 	CHECK(gps.sentences == n && !gps.fix, "bad checksum");
 
+	// the clock: set by the GPS, it goes on by itself when the GPS says no more
+	feed("GNRMC,235958.000,A,3631.9000,N,00617.0000,W,0.0,,311226,,,A,V");
+	CHECK(gps.have_time && gps.tod_ok && gps.time_src == GPS_TIME_GPS && gps.hour == 23 && gps.second == 58, "time from the GPS");
+	gps_tick(1000); gps_tick(1000); gps_tick(1500);
+	CHECK(gps.hour == 0 && gps.minute == 0 && gps.second == 1 && gps.day == 1 && gps.month == 1 && gps.year == 27, "over the new year by itself: %02d:%02d:%02d %d/%d/%d", gps.hour, gps.minute, gps.second, gps.day, gps.month, gps.year);
+	CHECK(gps.time_age_s == 3, "the time's age: %u", (unsigned)gps.time_age_s);
+	feed("GNRMC,120000.000,A,3631.9000,N,00617.0000,W,0.0,,290228,,,A,V");
+	gps_tick(12u * 3600 * 1000);
+	CHECK(gps.day == 1 && gps.month == 3 && gps.hour == 0, "29 February 2028 to 1 March: %d/%d %d h", gps.day, gps.month, gps.hour);
+	CHECK(!gps_set_time(GPS_TIME_APRS, 0, 0, 0, 10, 0, 0) && gps.hour == 0, "APRS does not move a clock the GPS has set");
+	CHECK(gps_set_time(GPS_TIME_HAND, 2027, 6, 15, 18, 30, 0) && gps.time_src == GPS_TIME_HAND && gps.hour == 18 && gps.month == 6, "typed");
+	CHECK(!gps_set_time(GPS_TIME_HAND, 2027, 2, 30, 18, 30, 0) && !gps_set_time(GPS_TIME_HAND, 0, 0, 0, 24, 0, 0), "no 30 February, no 24 h");
+	feed("GNRMC,070000.000,V,,,,,,,160627,,,N,V");
+	CHECK(gps.time_src == GPS_TIME_GPS && gps.hour == 7 && gps.day == 16, "the GPS again, even with no fix");
+	// a module with no time yet: counting from 1980, or nothing; the clock is left alone
+	feed("GNRMC,000012.000,V,,,,,,,060180,,,N,V");
+	feed("GNRMC,,V,,,,,,,,,,N,V");
+	CHECK(gps.hour == 7 && gps.year == 27, "a 1980 date or no time is not a time");
+	// with no GPS at all: the time of day from APRS, then no date
+	memset(&gps, 0, sizeof gps);
+	CHECK(gps_set_time(GPS_TIME_APRS, 0, 0, 0, 9, 23, 0) && gps.tod_ok && !gps.have_time && gps.time_src == GPS_TIME_APRS, "the time of day from APRS");
+	gps_tick(60000);
+	CHECK(gps.hour == 9 && gps.minute == 24, "and it runs: %02d:%02d", gps.hour, gps.minute);
+
 	printf("%d checks, %d failed\n", checks, fails);
 	return fails != 0;
 }

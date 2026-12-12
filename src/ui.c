@@ -1568,39 +1568,112 @@ static void gps_key(int k)
 }
 
 // ---- clock: the time, the date and a stopwatch ----
+// (Copyright (C) 2026 Manuel - EA7JRS.) Seconds, the day of the week, UTC beside the local time, where the time
+// comes from and how long ago, and a page to type it when there is no GPS (Down).
+static int32_t days_from_civil(int y, int m, int d); static void civil_from_days(int32_t z, int *y, int *m, int *d);
+static int dst_at(int z, int y, int32_t utc); static void local_time(void);
+static uint8_t ck_set, ck_n; static char ck_dig[11];
+static void clock_set_draw(int full)
+{
+	char t[24];
+	if (full) {
+		app_title("Set the time");
+		gfx_round(CARD_X, 56, CARD_W, 116, 14, C_CARD, C_BG);
+		gfx_text_c(&f_tiny, SAFE_W / 2, 182, "Your local time, then the date:", C_DIM, C_BG);
+		gfx_text_c(&f_tiny, SAFE_W / 2, 198, "hour, minute, day, month, year", C_DIM, C_BG);
+		gfx_text_c(&f_tiny, SAFE_W / 2, 222, "OK: set (the time alone will do)", C_DIM, C_BG);
+		gfx_text_c(&f_tiny, SAFE_W / 2, 238, "*: delete   Up: back to the clock", C_DIM, C_BG);
+		gfx_text_c(&f_tiny, SAFE_W / 2, 270, "The GPS sets it by itself", C_DIM, C_BG);
+		gfx_text_c(&f_tiny, SAFE_W / 2, 286, "when it has the time", C_DIM, C_BG);
+	}
+	gfx_fill(12, 60, 198, 108, C_CARD);
+	for (int i = 0; i < 4; i++) t[i + (i >= 2)] = i < ck_n ? ck_dig[i] : '-';
+	t[2] = ':'; t[5] = 0;
+	gfx_text_c(&f_freq, SAFE_W / 2, 66, t, ck_n >= 4 ? C_TEXT : C_ORANGE, C_CARD);
+	for (int i = 0; i < 6; i++) t[i + i / 2] = 4 + i < ck_n ? ck_dig[4 + i] : '-';
+	t[2] = t[5] = '/'; t[8] = 0;
+	gfx_text_c(&f_med, SAFE_W / 2, 122, t, ck_n > 4 ? (ck_n == 10 ? C_TEXT : C_ORANGE) : C_DIM, C_CARD);
+	gfx_text_c(&f_tiny, SAFE_W / 2, 150, "day / month / year", C_DIM, C_CARD);
+}
+static int clock_set_apply(void)	// the local time typed, to UTC
+{
+	int z = settings[SET_TZ].v < NTZ ? settings[SET_TZ].v : 8;
+	int hh = (ck_dig[0] - '0') * 10 + ck_dig[1] - '0', mi = (ck_dig[2] - '0') * 10 + ck_dig[3] - '0';
+	if (ck_n != 4 && ck_n != 10) return 0;
+	if (hh > 23 || mi > 59) return 0;
+	int dated = ck_n == 10;
+	int dd = dated ? (ck_dig[4] - '0') * 10 + ck_dig[5] - '0' : saved.x[12], mo = dated ? (ck_dig[6] - '0') * 10 + ck_dig[7] - '0' : saved.x[11];
+	int yy = dated ? (ck_dig[8] - '0') * 10 + ck_dig[9] - '0' : saved.x[10];
+	int known = yy >= 24 && yy < 80 && mo >= 1 && mo <= 12 && dd >= 1 && dd <= 31;
+	if (dated && !known) return 0;
+	int y = 2000 + (known ? yy : 26);
+	int32_t loc = days_from_civil(y, known ? mo : 1, known ? dd : 1) * 1440 + hh * 60 + mi;
+	int32_t utc = loc - tz_off(z);
+	utc -= (known ? dst_at(z, y, utc - 60) : 0) * 60;	// (summer time, as it would be an hour before: right except in the hour of the change)
+	int32_t ud = utc >= 0 ? utc / 1440 : (utc - 1439) / 1440, um = utc - ud * 1440;
+	int uy, umo, udd;
+	civil_from_days(ud, &uy, &umo, &udd);
+	return gps_set_time(GPS_TIME_HAND, dated ? uy : 0, umo, udd, (int)(um / 60), (int)(um % 60), 0);
+}
 static void clock_part(int full)
 {
 	char t[80], *p;
+	if (ck_set) { clock_set_draw(full); return; }
 	if (full) app_title("Clock");
 	time_text(t);
-	gfx_fill(0, 70, SAFE_W, 44, C_BG);
-	gfx_text_c(&f_freq, SAFE_W / 2, 70, t, C_TEXT, C_BG);
-	if (gps.have_time) {
+	gfx_fill(0, 56, SAFE_W, 100, C_BG);
+	int w = gfx_text_w(&f_freq, t), x0 = (SAFE_W - w - (time_known ? 30 : 0)) / 2;
+	gfx_text(&f_freq, x0, 56, t, C_TEXT, C_BG);
+	if (time_known) { char sx[4]; *put_u(sx, gps.second, 2, '0') = 0; gfx_text(&f_small, x0 + w + 6, 76, sx, C_DIM, C_BG); }	// the seconds
+	if (time_known) {
 		static const char *mon[] = { "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" };
+		static const char *const wd[7] = { "Sat", "Sun", "Mon", "Tue", "Wed", "Thu", "Fri" };	// (1 Jan 2000 was a Saturday)
 		static const char *const std[] = { "HST", "AKST", "PST", "MST", "MST", "CST", "EST", "AST", "UTC", "GMT", "CET",
 			"EET", "MSK", "GST", "IST", "ICT", "CST", "AWST", "JST", "ACST", "AEST", "AEST", "NZST", "NST", "BRT", "AZOT", "SAST", "UTC" };
 		static const char *const sum[] = { "HST", "AKDT", "PDT", "MDT", "MST", "CDT", "EDT", "ADT", "UTC", "BST", "CEST",
 			"EEST", "MSK", "GST", "IST", "ICT", "CST", "AWST", "JST", "ACDT", "AEDT", "AEST", "NZDT", "NDT", "BRT", "AZOST", "SAST", "UTC" };
 		int z = settings[SET_TZ].v < NTZ ? settings[SET_TZ].v : 8;
-		p = put_u(t, lt_day, 1, ' '); *p++ = ' '; p = put_s(p, mon[(lt_month + 11) % 12]); p = put_s(p, " 20"); p = put_u(p, lt_year, 2, '0');
-		p = put_s(p, "  "); if (z == TZ_CUSTOM) put_utc_off(p, tz_custom()); else put_s(p, lt_dst ? sum[z] : std[z]);
-		gfx_text_c(&f_small, SAFE_W / 2, 118, t, C_DIM, C_BG);
-	} else gfx_text_c(&f_small, SAFE_W / 2, 118, "Set from GPS when it has a fix", C_DIM, C_BG);
-	if (full) {
-		gfx_round(CARD_X, 150, CARD_W, 96, 14, C_CARD, C_BG);
-		gfx_text(&f_small, 16, 158, tm_mode ? "TIMER" : "STOPWATCH", C_DIM, C_CARD);
-		gfx_text_c(&f_tiny, SAFE_W / 2, 262, tm_mode ? "0-9 minutes  OK start/stop  # stopwatch" : "OK: start/stop  *: reset  #: timer", C_DIM, C_BG);
+		p = t;
+		if (lt_day) {
+			int32_t dn = days_from_civil(2000 + lt_year, lt_month, lt_day);
+			p = put_s(p, wd[((dn % 7) + 7) % 7]); *p++ = ' ';
+			p = put_u(p, lt_day, 1, ' '); *p++ = ' '; p = put_s(p, mon[(lt_month + 11) % 12]); p = put_s(p, " 20"); p = put_u(p, lt_year, 2, '0'); p = put_s(p, "  ");
+		} else p = put_s(p, "No date yet  ");
+		if (z == TZ_CUSTOM) put_utc_off(p, tz_custom()); else put_s(p, lt_dst ? sum[z] : std[z]);
+		gfx_text_c(&f_small, SAFE_W / 2, 102, t, C_DIM, C_BG);
+		p = put_s(t, "UTC "); p = put_u(p, gps.hour, 2, '0'); *p++ = ':'; p = put_u(p, gps.minute, 2, '0'); *p++ = ':'; *put_u(p, gps.second, 2, '0') = 0;
+		gfx_text_c(&f_small, SAFE_W / 2, 121, t, C_TEXT, C_BG);
+		// where it comes from, and how long it has run by itself
+		static const char *const src[4] = { "", "From the GPS", "From another station", "Set by hand" };
+		p = put_s(t, src[gps.time_src & 3]);
+		uint32_t a = gps.time_age_s;
+		if (gps.time_src == GPS_TIME_GPS && a < 3) p = put_s(p, ", in step");
+		else if (a < 90) { p = put_s(p, ", "); p = put_u(p, a, 1, ' '); p = put_s(p, " s ago"); }
+		else if (a < 5400) { p = put_s(p, ", "); p = put_u(p, a / 60, 1, ' '); p = put_s(p, " min ago"); }
+		else { p = put_s(p, ", "); p = put_u(p, a / 3600, 1, ' '); p = put_s(p, " h ago"); }
+		*p = 0;
+		gfx_text_c(&f_tiny, SAFE_W / 2, 141, t, gps.time_src == GPS_TIME_GPS && a < 3 ? C_GREEN : C_ORANGE, C_BG);
+	} else {
+		gfx_text_c(&f_small, SAFE_W / 2, 102, "No time yet", C_DIM, C_BG);
+		gfx_text_c(&f_tiny, SAFE_W / 2, 124, "It comes from the GPS,", C_DIM, C_BG);
+		gfx_text_c(&f_tiny, SAFE_W / 2, 140, "or press Down to type it", C_DIM, C_BG);
 	}
-	gfx_fill(16, 180, 190, 46, C_CARD);
+	if (full) {
+		gfx_round(CARD_X, 162, CARD_W, 90, 14, C_CARD, C_BG);
+		gfx_text(&f_small, 16, 168, tm_mode ? "TIMER" : "STOPWATCH", C_DIM, C_CARD);
+		gfx_text_c(&f_tiny, SAFE_W / 2, 260, tm_mode ? "0-9 minutes  OK start/stop  # stopwatch" : "OK: start/stop  *: reset  #: timer", C_DIM, C_BG);
+		gfx_text_c(&f_tiny, SAFE_W / 2, 278, "Down: set the time by hand", C_DIM, C_BG);
+	}
+	gfx_fill(16, 190, 190, 46, C_CARD);
 	if (tm_mode) {
 		uint32_t s = (tm_run || tm_ms) ? (tm_ms + 999) / 1000 : tm_set * 60;
 		p = put_u(t, s / 60, 2, '0'); *p++ = ':'; put_u(p, s % 60, 2, '0');
-		gfx_text(&f_freq, 16, 180, t, tm_alarm ? C_RED : tm_run ? C_GREEN : C_TEXT, C_CARD);
+		gfx_text(&f_freq, 16, 190, t, tm_alarm ? C_RED : tm_run ? C_GREEN : C_TEXT, C_CARD);
 		return;
 	}
 	uint32_t s = sw_ms / 1000;
 	p = put_u(t, s / 60, 2, '0'); *p++ = ':'; p = put_u(p, s % 60, 2, '0'); *p++ = '.'; put_u(p, (sw_ms % 1000) / 100, 1, '0');
-	gfx_text(&f_freq, 16, 180, t, sw_run ? C_GREEN : C_TEXT, C_CARD);
+	gfx_text(&f_freq, 16, 190, t, sw_run ? C_GREEN : C_TEXT, C_CARD);
 }
 static void clock_draw(void) { clock_part(1); }
 
@@ -2852,6 +2925,15 @@ static void app_key(int k)
 		break;
 	case A_DMRCHK: dmrchk_key(k); break;
 	case A_CLOCK:
+		if (ck_set) {			// the time typed
+			if (k >= K_0 && k <= K_9 && ck_n < 10) ck_dig[ck_n++] = (char)('0' + k - K_0);
+			else if (k == K_STAR && ck_n) ck_n--;
+			else if (k == K_UP || k == K_DOWN) { ck_set = 0; clock_part(1); break; }
+			else if (k == K_OK) { if (clock_set_apply()) { ck_set = 0; local_time(); time_known = 1; status_bar(); clock_part(1); toast("Time set"); break; } toast(ck_n == 4 || ck_n == 10 ? "Not a time or a date" : "Type 4 or 10 digits"); }
+			clock_part(0);
+			break;
+		}
+		if (k == K_DOWN || k == K_UP) { ck_set = 1; ck_n = 0; clock_part(1); break; }
 		if (k == K_HASH) { tm_mode = !tm_mode; clock_part(1); break; }
 		if (tm_mode) {
 			if (tm_alarm) { tm_alarm = 0; tm_ms = 0; }
@@ -3717,13 +3799,10 @@ static int32_t nth_sunday(int y, int m, int n)		// n = 1..4, or 5 for the last S
 	while (sun + 7 < next) sun += 7;
 	return sun;
 }
-static void local_time(void)
+// Daylight saving in zone z at a UTC time (minutes since 2000), by itself, to turn a typed local time into UTC too
+static int dst_at(int z, int y, int32_t utc)
 {
-	int z = settings[SET_TZ].v, y = 2000 + gps.year;
-	int32_t day = days_from_civil(y, gps.month ? gps.month : 1, gps.day ? gps.day : 1);
-	int32_t utc = day * 1440 + gps.hour * 60 + gps.minute;	// minutes since 2000, UTC
 	int dst = 0;
-	if (z >= NTZ) z = 8;
 	if (tz_dst[z] == 1) {		// US: 2:00 local, 2nd Sunday of March to 1st Sunday of November
 		int32_t on = nth_sunday(y, 3, 2) * 1440 + 120 - tz_min[z];
 		int32_t off = nth_sunday(y, 11, 1) * 1440 + 60 - tz_min[z];
@@ -3735,14 +3814,31 @@ static void local_time(void)
 	} else if (tz_dst[z] == 4) {	// 1.1.3 New Zealand: 2:00 standard time, last Sunday of September to 1st Sunday of April
 		dst = utc >= nth_sunday(y, 9, 5) * 1440 + 120 - tz_min[z] || utc < nth_sunday(y, 4, 1) * 1440 + 120 - tz_min[z];
 	}
+	return dst;
+}
+// The clock is the GPS's time, running by itself (gps.c), or one from APRS or typed. With no date (a time of
+// day from APRS) the date last known (saved.x[10..12]) says whether it is summer time, and no date is shown.
+static void local_time(void)
+{
+	int z = settings[SET_TZ].v, dated = gps.have_time;
+	int yy = gps.year, mo = gps.month, dd = gps.day;
+	if (dated && (saved.x[12] != dd || saved.x[11] != mo || saved.x[10] != yy)) { saved.x[10] = (uint8_t)yy; saved.x[11] = (uint8_t)mo; saved.x[12] = (uint8_t)dd; settings_dirty(); }
+	if (!dated) { yy = saved.x[10]; mo = saved.x[11]; dd = saved.x[12]; }
+	int known = yy >= 24 && mo >= 1 && mo <= 12 && dd >= 1;		// (a date to go by, at least for the season)
+	int y = 2000 + (known ? yy : 26);
+	int32_t day = days_from_civil(y, known ? mo : 1, known ? dd : 1);
+	int32_t utc = day * 1440 + gps.hour * 60 + gps.minute;	// minutes since 2000, UTC
+	if (z >= NTZ) z = 8;
+	int dst = known ? dst_at(z, y, utc) : 0;
 	int32_t loc = utc + tz_off(z) + dst * 60;
 	int32_t ld = loc >= 0 ? loc / 1440 : (loc - 1439) / 1440;
 	int32_t mins = loc - ld * 1440;
-	int yy, mm, dd;
-	civil_from_days(ld, &yy, &mm, &dd);
+	int ly, lm, ldd;
+	civil_from_days(ld, &ly, &lm, &ldd);
 	rv.hour = (uint8_t)(mins / 60);
 	rv.minute = (uint8_t)(mins % 60);
-	lt_day = (uint8_t)dd; lt_month = (uint8_t)mm; lt_year = (uint8_t)(yy - 2000); lt_dst = (uint8_t)dst;
+	if (dated) { lt_day = (uint8_t)ldd; lt_month = (uint8_t)lm; lt_year = (uint8_t)(ly - 2000); } else lt_day = 0;	// (no date to show)
+	lt_dst = (uint8_t)dst;
 }
 
 // A new text with the Text app closed: an iPhone-style banner across the top, as the UV-32 shows it (the
@@ -3864,7 +3960,7 @@ void ui_tick(uint32_t ms)
 		if (!toast_ms) ui_redraw();
 	}
 	sec_acc += ms;
-	if (gps.have_time) { local_time(); if (!time_known) { time_known = 1; last_minute = 255; } }
+	if (gps.tod_ok) { local_time(); if (!time_known) { time_known = 1; last_minute = 255; } }	// (any time, not only the GPS's)
 	else if (sec_acc >= 60000) { sec_acc -= 60000; if (++rv.minute == 60) { rv.minute = 0; rv.hour = (uint8_t)((rv.hour + 1) % 24); } }
 	if (sec_acc >= 60000) sec_acc = 0;
 	if (rv.minute != last_minute || rv.battery != last_batt) {
