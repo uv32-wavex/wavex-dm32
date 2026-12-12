@@ -877,11 +877,15 @@ static void permit_tone(void)		// two short beeps on the speaker before a digita
 	for (uint32_t t0 = board_ticks(); board_ticks() - t0 < 110u * 84000u;) {}
 }
 
+// EA7JRS (#76): the mic gain for FM and, when set apart, for the digital modes (Settings > FM > Mic gain TX / Mic digital TX)
+static uint8_t mic_fm_db = 10, mic_dig_db = 0xFF;
+void radio_mic(uint8_t fm_db, uint8_t dig_db) { mic_fm_db = fm_db; mic_dig_db = dig_db; if (!txing) c7_mic_gain(fm_db); }
 int radio_ptt(int down)
 {
-	if (down && !txing) why = "";	// a new transmission: no leftover message (e.g. "Call update sent") when it ends
+	if (down && !txing) { why = ""; c7_mic_gain(digital_now() && mic_dig_db != 0xFF ? mic_dig_db : mic_fm_db); }	// a new transmission: no leftover message (e.g. "Call update sent") when it ends
 	if (!down) {
 		ptt_again = 0;
+		if (mic_dig_db != 0xFF) c7_mic_gain(mic_fm_db);	// (back to FM's: VOX listens with it)
 		if (!txing) return 0;
 		if (p25_tx == 1) { p25tx_stop(); p25_tx = 2; return 0; }	// the radio_tick finishes it
 		if (p25_tx) return 0;

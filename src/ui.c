@@ -204,6 +204,10 @@ static const char *const v_tot[] = { "Off", "30 s", "1 min", "2 min", "3 min", "
 static const uint16_t tot_s[] = { 0, 30, 60, 120, 180, 300 };
 static const char *const v_mic[] = { "0", "1", "2", "3", "4", "5", "6", "7" };	// stock's mic levels
 static const uint8_t mic_db[] = { 7, 8, 9, 10, 11, 18, 19, 20 };		// their gains (stock's table at 0x030AEB60)
+// EA7JRS (#76): the digital modes' own mic gain (or FM's), and the decoded voice's fixed gain with the AGC off
+static const char *const v_micd[] = { "As FM", "0", "1", "2", "3", "4", "5", "6", "7" };
+static const char *const v_drxg[] = { "0 dB", "+3 dB", "+6 dB", "+9 dB", "+12 dB", "-6 dB", "-3 dB" };
+static const int8_t drxg_db[] = { 0, 3, 6, 9, 12, -6, -3 };
 static const char *const v_vox[] = { "Off", "1", "2", "3", "4", "5" };
 static const char *const v_trunk[] = { "Off", "All calls", "My group" };
 static const char *const v_mdc[] = { "Off", "Start", "End", "Both" };
@@ -217,7 +221,7 @@ static const uint32_t tg_ids[] = { 91, 93, 3100, 92, 95, 8, 9, 2, 310, 311, 9990
 enum { SET_MODE, SET_SQ, SET_STEP, SET_BW, SET_OFFS, SET_TONE, SET_DCS, SET_CC, SET_TS, SET_TG, SET_POWER, SET_TOT, SET_ROGER, SET_BUSY, SET_MIC,
        SET_LIGHT, SET_GPS, SET_TZ, SET_HOURS, SET_VOX, SET_DECODE, SET_MDC, SET_PERMIT, SET_PORT, SET_TRUNK, SET_ROAM, SET_TEXTBG, SET_BOOTSND, SET_THEME, SET_AUTOLOCK, SET_PIN, SET_DLEVEL, SET_APO, SET_LATCH, SET_CALLCH, SET_SCANRES, SET_SCANBOOT, SET_BTRIM, SET_AUTOOFS, SET_WIDERX, SET_SHAREPOS, SET_SK2, SET_TRIM, SET_BRIGHT, SET_DIM, SET_ENDBEEP,
        SET_SCANALL, SET_PRIOW, SET_SAVER, SET_SLEEP, SET_WXALERT, SET_TRACK, SET_SATALARM, SET_TALIAS, SET_SK1K, SET_SK1L, SET_SK2L, SET_P1L, SET_P2L, SET_WDOG,
-       SET_APRSF, SET_CBREG, SET_ZWX, SET_ZOLD, SET_LED, SET_APATH, SET_RTONE, SET_RDCS, SET_CTCSSM, SET_DCSM, SET_ABOUT, NSET };	// 1.2.1: the two receive rows	// 1.1.3: the four before About (saved at x[225..228])	// 1.3: APRS path and later rows at x[151..]
+       SET_APRSF, SET_CBREG, SET_ZWX, SET_ZOLD, SET_LED, SET_APATH, SET_RTONE, SET_RDCS, SET_CTCSSM, SET_DCSM, SET_MICD, SET_DRXG, SET_ABOUT, NSET };	// 1.2.1: the two receive rows	// 1.1.3: the four before About (saved at x[225..228])	// 1.3: APRS path and later rows at x[151..]
 static setting_t settings[NSET] = {
 	[SET_MODE] = { "Mode", IC_RADIO, C_BLUE, 11, v_mode, 0 },
 	[SET_SQ] = { "Squelch", IC_SCOPE, C_BLUE, 10, v_sq, 4 },	// 1.1.3: 4 to start (2 before)
@@ -239,7 +243,9 @@ static setting_t settings[NSET] = {
 	[SET_TOT] = { "TX limit", IC_RECENT, C_RED, 6, v_tot, 0 },
 	[SET_ROGER] = { "Roger", IC_CHAT, C_GREEN, 2, v_onoff, 0 },
 	[SET_BUSY] = { "Busy lock", IC_RADIO, C_ORANGE, 2, v_onoff, 0 },
-	[SET_MIC] = { "Mic", IC_CONTACTS, C_BLUE, 8, v_mic, 3 },
+	[SET_MIC] = { "Mic TX", IC_CONTACTS, C_BLUE, 8, v_mic, 3 },	// EA7JRS (#76): RX or TX in the name (the digital ones are in DMR & digital)
+	[SET_MICD] = { "Mic TX", IC_CONTACTS, C_BLUE, 9, v_micd, 0 },
+	[SET_DRXG] = { "RX gain", IC_P25, C_BLUE, 7, v_drxg, 0 },
 	[SET_LIGHT] = { "Backlight", IC_WEATHER, C_PURPLE, 5, v_light, 1 },
 	[SET_GPS] = { "GPS", IC_GPS, C_BLUE, 2, v_onoff, 1 },
 	[SET_TZ] = { "Time zone", IC_RECENT, C_ORANGE, NTZ, v_tz, 2 },
@@ -249,7 +255,7 @@ static setting_t settings[NSET] = {
 	[SET_THEME] = { "Theme", IC_SETTINGS, C_PURPLE, 10, v_theme, 0 },
 	[SET_AUTOLOCK] = { "Auto lock", IC_TOOLS, C_ORANGE, 5, v_alock, 0 },
 	[SET_PIN] = { "Power-on PIN", IC_TOOLS, C_RED, 2, v_pin, 0 },
-	[SET_DLEVEL] = { "Digital level", IC_P25, C_BLUE, 2, v_dlevel, 0 },
+	[SET_DLEVEL] = { "RX AGC", IC_P25, C_BLUE, 2, v_dlevel, 0 },
 	[SET_APO] = { "Auto off", IC_RECENT, C_GRAY, 5, v_apo, 0 },
 	[SET_LATCH] = { "PTT latch", IC_RADIO, C_RED, 2, v_onoff, 0 },
 	[SET_SCANRES] = { "Resume", IC_SCAN, C_RED, 3, v_scanres, 0 },
@@ -355,7 +361,8 @@ static void settings_apply(int i)	// a row's value to the radio, and kept for th
 	case SET_TOT: radio_set_tot(tot_s[v]); break;
 	case SET_ROGER: radio_set_roger(v); break;
 	case SET_BUSY: radio_set_busylock(v); break;
-	case SET_MIC: c7_mic_gain(mic_db[v]); break;
+	case SET_MIC: case SET_MICD: { int d = settings[SET_MICD].v % 9; radio_mic(mic_db[settings[SET_MIC].v % 8], d ? mic_db[d - 1] : 0xFF); break; }
+	case SET_DRXG: voice_gain_db(drxg_db[v % 7]); break;
 	case SET_GPS: gps_power(v); break;
 	case SET_ROAM: saved.x[113] = v; settings_dirty(); break;
 	case SET_TRUNK:
@@ -673,12 +680,16 @@ static void tiny_num(int x, int y, const char *s, color_t c)	// 3 x 5 pixel digi
 		for (int r = 0; r < 5; r++) for (int k = 0; k < 3; k++) if (b >> (14 - 3 * r - k) & 1) gfx_fill(x + k, y + r, 1, 1, c);
 	}
 }
+// EA7JRS (#76): transmitting FM, the meter shows the microphone (the FD6818's mic amplitude, 6 dB a segment) in the
+// S-meter's colours, so you can see when you are too loud; -1: not FM, the power level as before
+static int mic_seg = -1;
+static int mic_seg_now(void) { int v = rf_mic_level(); if (v < 0 || !rv.tx || rv.mode) return -1; int n = 0; while (v) { n++; v >>= 1; } return n > 15 ? 15 : n; }
 static void home_meter(void)
 {
-	int lv = rv.tx ? 5 + 5 * settings[SET_POWER].v : rv.level;	// transmitting: the power level in red
+	int lv = rv.tx ? (mic_seg >= 0 ? mic_seg : 5 + 5 * settings[SET_POWER].v) : rv.level;	// transmitting: the power level in red (FM: the mic)
 	gfx_fill(10, METER_Y - 2, 204, 21, C_CARD);
 	for (int i = 0; i < 15; i++) {
-		color_t c = rv.tx ? C_RED : rv.blocked ? C_DIM : s_col[i];	// 1.3: grey: a signal the tone or code keeps muted
+		color_t c = rv.tx ? (mic_seg >= 0 ? s_col[i] : C_RED) : rv.blocked ? C_DIM : s_col[i];	// 1.3: grey: a signal the tone or code keeps muted
 		if (i >= lv) c = gfx_blend(c, C_CARD, 2);
 		int h = i < 9 ? 9 : 12;
 		gfx_round(s_seg_x(i), METER_Y + 10 - h, 10, h, 2, c, C_CARD);
@@ -3236,10 +3247,10 @@ static const char *const grp_name[] = { "Channel", "FM", "DMR & digital", "Displ
 	"CTCSS", "DCS" };	// 1.2.1: the last two are pages opened from the FM group, not groups of the first page
 static const uint8_t grp_icon[] = { IC_RADIO, IC_FM, IC_P25, IC_WEATHER, IC_TOOLS, IC_GPS, IC_RADIO, IC_ZONES, IC_RADIO };
 static const color_t grp_color[] = { C_BLUE, C_PINK, C_PURPLE, C_ORANGE, C_RED, C_GREEN, C_TEAL, C_TEAL, C_GRAY };
-static const int8_t grp_rows[][14] = {
+static const int8_t grp_rows[][16] = {
 	{ SET_MODE, SET_SQ, SET_STEP, SET_BW, SET_OFFS, SET_AUTOOFS, SET_POWER, SET_TOT, SET_BUSY, -1 },
 	{ SET_CTCSSM, SET_DCSM, SET_ROGER, SET_MIC, SET_VOX, SET_MDC, -1 },
-	{ SET_CC, SET_TS, SET_TG, SET_TRUNK, SET_ROAM, SET_PERMIT, SET_DLEVEL, SET_DECODE, SET_CALLCH, SET_SHAREPOS, SET_TALIAS, -1 },
+	{ SET_CC, SET_TS, SET_TG, SET_TRUNK, SET_ROAM, SET_PERMIT, SET_MICD, SET_DLEVEL, SET_DRXG, SET_DECODE, SET_CALLCH, SET_SHAREPOS, SET_TALIAS, -1 },
 	{ SET_THEME, SET_BRIGHT, SET_LIGHT, SET_DIM, SET_LED, SET_HOURS, SET_TZ, SET_BOOTSND, SET_ENDBEEP, -1 },
 	{ SET_AUTOLOCK, SET_PIN, SET_APO, SET_SLEEP, SET_SAVER, SET_WDOG, SET_LATCH, SET_BTRIM, -1 },
 	{ SET_SCANRES, SET_SCANALL, SET_PRIOW, SET_SCANBOOT, SET_WXALERT, SET_TRACK, SET_SATALARM, SET_WIDERX, SET_TRIM, SET_GPS, SET_TEXTBG, SET_PORT, -1 },
@@ -3884,6 +3895,7 @@ void ui_tick(uint32_t ms)
 	  t_lv = rv.level; t_rx = rv.rx; t_bl = rv.blocked; }
 	if (live_acc >= 100 && !toast_ms) {
 		live_acc = 0;
+		{ int m = mic_seg_now(); if (m != mic_seg) { mic_seg = m; if (screen == S_HOME && !entry[0] && !chn_entry[0]) home_meter(); } }	// EA7JRS (#76): the mic, 10 times a second
 		if (radio_changed()) {
 			if (screen == S_HOME && !entry[0] && !chn_entry[0]) {
 				if (rv.level != last_level || rv.rx != last_rx) { home_meter(); home_info(); home_name(); }

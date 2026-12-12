@@ -52,6 +52,9 @@ static void on(int o)
 // 0.25x .. 4x, toward a steady level; off: as decoded
 static int agc_on; static int32_t agc_g = 256;	// gain x256
 void voice_agc(int on) { agc_on = on; agc_g = 256; }
+// EA7JRS (#76): with the AGC off, a fixed gain of your choice (Settings > Digital RX gain), x256
+static int32_t fix_g = 256;
+void voice_gain_db(int db) { static const int16_t g[] = { 128, 181, 256, 362, 511, 722, 1020 }; int i = (db + 6) / 3; fix_g = g[i < 0 ? 0 : i > 6 ? 6 : i]; }
 void voice_out(const int16_t *pcm)
 {
 	voice_init();
@@ -66,6 +69,9 @@ void voice_out(const int16_t *pcm)
 			agc_g += want < agc_g ? (want - agc_g) / 2 : (want - agc_g) / 16;	// down fast, up slowly
 		}
 		for (int i = 0; i < 160; i++) { int32_t v = pcm[i] * agc_g / 256; tmp[i] = (int16_t)(v > 32767 ? 32767 : v < -32768 ? -32768 : v); }
+		pcm = tmp;
+	} else if (fix_g != 256) {
+		for (int i = 0; i < 160; i++) { int32_t v = pcm[i] * fix_g / 256; tmp[i] = (int16_t)(v > 32767 ? 32767 : v < -32768 ? -32768 : v); }
 		pcm = tmp;
 	}
 	for (int i = 0; i < 160; i++) q[(head + (uint32_t)i) & (N - 1)] = pcm[i];

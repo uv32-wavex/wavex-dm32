@@ -6,6 +6,7 @@
 #include "../src/rf.h"
 #include "../src/flash.h"
 #include "../src/settings.h"
+#include "../src/ui.h"
 
 rf_status_t rf = { 'A', 0, 0, 0, 55, 0, -128, 0, 0, 0, 0 };
 static uint32_t at;
@@ -199,7 +200,11 @@ void rf_ssb(int on) { (void)on; }
 void rf_am(int on) { (void)on; }			// 1.1.3
 void rf_cb_fm(int on) { (void)on; }
 void rf_vox_listen(int on) { (void)on; }
-int rf_mic_level(void) { return -1; }
+int rf_mic_level(void) {	// (EA7JRS: SIM_MIC, a made-up mic amplitude while transmitting, for the meter's pictures)
+#ifndef WASM
+	if (getenv("SIM_MIC") && rv.tx) return atoi(getenv("SIM_MIC"));
+#endif
+	return -1; }
 int rf_quiet_dbm(void) { return 0; }
 void dmr_rx_groups(const uint32_t *tg, int n) { (void)tg; (void)n; }
 
@@ -216,6 +221,7 @@ void c7_dtmf(uint16_t l, uint16_t h) {} void c7_mic_pcm(int on) {}
 void voice_out(const int16_t *p) {}
 int voice_room(void) { return 1; }
 void voice_agc(int on) { (void)on; }
+void voice_gain_db(int db) { (void)db; }	// EA7JRS (#76)
 void irq_set(int n, void (*f)(void)) {} void irq_enable(int n, int on) {}
 int dmr_emergency;
 void backlight(int on) {}
