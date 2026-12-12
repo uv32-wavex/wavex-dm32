@@ -1785,61 +1785,7 @@ static void scan_draw_part(int full)
 	gfx_text(&f_small, 16, 222, t, radio_scanning() ? (rv.rx ? C_GREEN : C_ORANGE) : C_DIM, C_CARD);
 }
 
-// ---- band scope ----
-static const uint32_t spans[] = { 5000, 12500, 25000, 100000 };
-static const char *const span_names[] = { "5k", "12.5k", "25k", "100k" };
-static int span_i = 1, scope_seen;
-#define SC_Y 56
-#define SC_H 74			// the spectrum
-#define WF_Y (SC_Y + SC_H + 4)
-#define WF_ROWS 72		// the waterfall below it: one row a sweep, newest on top
-static uint8_t wf[WF_ROWS][SCOPE_N];
-static int wf_top, wf_n;
-static color_t wf_color(int v)	// 0..255 -> dark blue, cyan, green, yellow, red
-{
-	if (v < 64) return RGB(0, 0, 40 + v * 2);
-	if (v < 128) return RGB(0, (v - 64) * 4, 168);
-	if (v < 192) return RGB((v - 128) * 4, 255, 168 - (v - 128) * 2);
-	return RGB(255, 255 - (v - 192) * 4, 40);
-}
-static void scope_draw_part(int full)
-{
-	char t[80], *p;
-	if (full) {
-		app_title("Scope");
-		gfx_round(CARD_X, SC_Y - 4, CARD_W, SC_H + WF_ROWS + 12, 12, C_CARD, C_BG);
-		wf_n = 0;
-		gfx_text_c(&f_tiny, SAFE_W / 2, 270, "Up/Down: move   P1/P2: width", C_DIM, C_BG);
-		gfx_text_c(&f_tiny, SAFE_W / 2, 286, "OK: listen to the strongest", C_DIM, C_BG);
-	}
-	int best = 0;
-	for (int i = 0; i < SCOPE_N; i++) {
-		int d = scope_dbm[i];
-		if (d > scope_dbm[best]) best = i;
-		int h = (d + 130) * SC_H / 90;		// -130 .. -40 dBm
-		if (h < 1) h = 1;
-		if (h > SC_H) h = SC_H;
-		int x = 9 + i * 5;
-		gfx_fill(x, SC_Y, 4, SC_H - h, C_CARD);
-		gfx_fill(x, SC_Y + SC_H - h, 4, h, i == SCOPE_N / 2 ? C_CYAN : d > -95 ? C_GREEN : C_TEAL);
-	}
-	if (!full) {				// a new sweep: a waterfall row, then the rows drawn newest first
-		wf_top = (wf_top + WF_ROWS - 1) % WF_ROWS;
-		for (int i = 0; i < SCOPE_N; i++) { int v = (scope_dbm[i] + 130) * 255 / 80; wf[wf_top][i] = (uint8_t)(v < 0 ? 0 : v > 255 ? 255 : v); }
-		if (wf_n < WF_ROWS) wf_n++;
-		for (int r = 0; r < wf_n; r++) {
-			const uint8_t *row = wf[(wf_top + r) % WF_ROWS];
-			for (int i = 0; i < SCOPE_N; i++) gfx_fill(9 + i * 5, WF_Y + r, 5, 1, wf_color(row[i]));
-		}
-	}
-	gfx_fill(0, 216, SAFE_W, 48, C_BG);
-	p = put_freq(t, scope_center(), 4); p = put_s(p, "  ");
-	p = put_s(p, "+/-"); put_s(p, span_names[span_i]);
-	gfx_text_c(&f_small, SAFE_W / 2, 218, t, C_TEXT, C_BG);
-	p = put_s(t, "Peak "); p = put_freq(p, scope_center() + (uint32_t)((best - SCOPE_N / 2) * (int)scope_step()), 4);
-	p = put_s(p, "  "); p = put_s(p, scope_dbm[best] < 0 ? "-" : ""); put_u(p, (uint32_t)(scope_dbm[best] < 0 ? -scope_dbm[best] : scope_dbm[best]), 1, ' ');
-	gfx_text_c(&f_tiny, SAFE_W / 2, 240, t, C_DIM, C_BG);
-}
+#include "scope.inc"	// the band scope
 
 // ---- weather: the seven NOAA channels (WaveX zone, 5-11), strongest first pick ----
 #define WX_FIRST 4
@@ -2746,7 +2692,7 @@ static void open_app(int id)
 	app_id = id;
 	if (id == A_CHANNELS) channels_open(radio_zone());
 	if (id == A_ZONES) { zmap_build(); zdel_z = -1; zones_list_set(zmap_pos(radio_zone())); }
-	if (id == A_SCOPE) { scope_seen = 0; scope_start(rv.hz, spans[span_i]); }
+	if (id == A_SCOPE) scope_open();
 	if (id == A_HUNT) { if (hunt_mode) fox_peak = -200; else hunt_start(); }
 	if (id == A_TEXT) radio_text_listen(1);
 	if (id == A_GAME) games_open();
@@ -3027,18 +2973,7 @@ static void app_key(int k)
 		else if (k == K_UP || k == K_DOWN) radio_step(k == K_UP ? 1 : -1);
 		scan_draw_part(0);
 		break;
-	case A_SCOPE:
-		if (k == K_UP || k == K_DOWN) scope_start(scope_center() + (k == K_UP ? 10 : -10) * spans[span_i], spans[span_i]);
-		else if (k == K_P1 || k == K_P2) { span_i = (span_i + (k == K_P2 ? 1 : 3)) % 4; scope_start(scope_center(), spans[span_i]); }
-		else if (k == K_OK) {
-			int best = 0;
-			for (int i = 0; i < SCOPE_N; i++) if (scope_dbm[i] > scope_dbm[best]) best = i;
-			uint32_t hz = scope_center() + (uint32_t)((best - SCOPE_N / 2) * (int)scope_step());
-			int was = vfo_clean();
-			scope_stop(); radio_vfo(hz); screen = S_HOME; home_draw(); vfo_clean_note(was); return;
-		}
-		scope_draw_part(0);
-		break;
+	case A_SCOPE: if (scope_key(k)) return; break;
 	case A_WEATHER:
 		if (k == K_OK) { radio_select(0, WX_FIRST + lst_i); screen = S_HOME; home_draw(); return; }
 		if (list_key(k)) weather_draw();
@@ -3600,6 +3535,7 @@ static uint32_t burst_ms;
 void ui_knob(int dir)
 {
 	if (screen == S_APP && app_id == A_FM) ui_key(dir > 0 ? K_P2 : K_P1);
+	else if (screen == S_APP && app_id == A_SCOPE) ui_key(dir > 0 ? K_HASH : K_STAR);	// the scope's marker
 	else ui_key(dir > 0 ? K_UP : K_DOWN);
 }
 
@@ -3903,7 +3839,7 @@ void ui_tick(uint32_t ms)
 		aprs_ui_tick();		// APRS+: stations, messages and the message banner (aprs_ui.inc)
 		if (pocsag_new() && screen == S_APP && app_id == A_PAGER && page_view < 0) { list_set(npages, 0, pager_row); pager_draw(); }
 		if (sstv_new() && screen == S_APP && app_id == A_SSTV) sstv_status();
-		if (screen == S_APP && app_id == A_SCOPE && scope_pass() != scope_seen) { scope_seen = scope_pass(); scope_draw_part(0); }
+		if (screen == S_APP && app_id == A_SCOPE && scope_pass() != scope_seen) { scope_seen = scope_pass(); scope_sweep(); }
 		if (screen == S_APP && app_id == A_HUNT && !hunt_mode) hunt_tick();
 		{ static int fx; if (screen == S_APP && app_id == A_HUNT && hunt_mode && ++fx >= 2) { fx = 0; hunt_draw(0); } }
 	}
