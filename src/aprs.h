@@ -35,6 +35,7 @@ typedef struct {
 	uint8_t kind;		// RXK_*: AX.25, FX.25 or IL2P
 	uint8_t flags;		// ST_*
 } station_t;
+#define APRS_TEAM 5
 extern station_t stations[NSTATIONS];
 extern int nstations;
 extern uint32_t aprs_frames, aprs_bad;	// frames decoded; (kept for Radio check)
@@ -75,7 +76,17 @@ typedef struct {
 	uint8_t queries;	// answer ?APRS? queries
 	uint8_t alert;		// a chime for messages
 	uint8_t txd;		// TX delay index (aprs_txd_ms)
-	uint8_t spare[8];
+	// the group watch and the emergency (as the APRS LoRa+ tracker's group watch, GM page and EAI)
+	uint8_t team_out;	// index into aprs_team_out_min: OUT after so long unheard
+	uint8_t team_km;	// index into aprs_team_km: also OUT beyond this (0: any distance)
+	uint8_t team_poll;	// index into aprs_team_poll_min: a "ping" to whoever has been silent this long (0: none)
+	uint8_t eai;		// 1: "EAI <code>" in a message from a member of the group starts your emergency
+	uint8_t eai_min;	// index into aprs_eai_min: how long a remote or a man-down emergency lasts
+	uint8_t eai_local;	// the signal on the channel while your emergency is on: 0 none, 1 beeps, 2 open microphone
+	uint8_t mandown;	// index into aprs_mandown_min: no key for this long starts the emergency (0: off)
+	uint8_t spare;
+	char team[APRS_TEAM][10];	// the group: callsigns ("EA7ABC-9"; with no SSID, any SSID); "" free
+	char eai_code[13];	// 4 to 12 characters
 	char comment[44];
 	char status[44];
 	uint32_t seq, check;
@@ -103,5 +114,23 @@ int aprs_send_raw(const uint8_t *frame, int len);	// a frame (no FCS) as tones, 
 void aprs_set_path(int sel);		// 1.2: 0 WIDE1-1,WIDE2-1  1 WIDE2-1  2 WIDE2-2  3 WIDE1-1  4 none
 void aprs_my_call(char *out);		// "EA7JRS-9" (from Settings)
 const char *aprs_fec_name(int fec);
+// ---- the group (ARTS-like watch by APRS, as the tracker's) and the emergency by message (EAI) ----
+enum { TEAM_UNKNOWN, TEAM_IN, TEAM_OUT };
+typedef struct { uint32_t heard_s; uint8_t state, ever; } aprs_team_t;	// heard_s: seconds since it was last heard
+extern aprs_team_t aprs_team[APRS_TEAM];
+extern const uint8_t aprs_team_out_min[], aprs_team_km[], aprs_team_poll_min[], aprs_eai_min[], aprs_mandown_min[];
+#define N_TEAM_OUT 5
+#define N_TEAM_KM 6
+#define N_TEAM_POLL 4
+#define N_EAI_MIN 7
+#define N_MANDOWN 5
+int aprs_team_slot(const char *call);		// which member a call is (-1 none)
+int aprs_team_toggle(const char *call);		// add or remove: the members now, or -1 when full
+int aprs_team_event(char call[10]);		// a member just came in range (TEAM_IN) or left (TEAM_OUT); 0 none
+int aprs_team_ping(int slot);			// a "ping" to a member (-1: every member); how many sent
+int aprs_team_say(const char *text);		// a text to every member in range; how many
+void aprs_emergency_for(int minutes, const char *by);	// your emergency for so long (EAI, man down); by: who asked ("" you)
+uint32_t aprs_emergency_left_s(void);		// 0: not timed
+extern char aprs_eai_by[10];			// who started it by message
 void aprs_emergency(int on);		// your own emergency: Mic-E Emergency beacons every minute until turned off (not kept over power off)
 int aprs_emergency_on(void);

@@ -26,6 +26,7 @@ typedef struct {
 	char sym_t, sym_c;	// symbol table ('/', '\\' or an overlay) and code
 	uint8_t msg_cap;	// the sender takes messages ('=', '@', Mic-E)
 	uint8_t ts;		// had a time stamp
+	uint8_t ts_h, ts_m, ts_s;	// its UTC time when it says one (DDHHMMz: no seconds, ts_s 0xFF; HHMMSSh); ts_h 0xFF: none or local time
 	uint8_t amb;		// position ambiguity (digits blanked)
 	uint8_t mice;		// MICE_* (Mic-E only)
 	uint8_t killed;		// an object or item taken off

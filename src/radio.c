@@ -652,6 +652,7 @@ void radio_call_target(uint32_t dst) { call_dst = dst; }
 static int ham_hz(uint32_t hz) { return (hz >= 144000000u && hz <= 148000000u) || (hz >= 222000000u && hz <= 225000000u) || (hz >= 420000000u && hz <= 450000000u); }	// 1.2.1: and 1.25 m
 static int gmrs_hz(uint32_t hz) { return (hz >= 462550000u && hz <= 462725000u) || (hz >= 467550000u && hz <= 467725000u); }	// 1.2.1
 int radio_call_ready(void) { return digital_now() == 1 && dmr_active() && saved.dmr_id; }
+int radio_ham_tx(void) { return ham_hz(radio_tx_hz()); }	// the transmit frequency is on an amateur band (automatic CW beacons only there)
 int radio_call_secure(void) { return crypt_tx_on() && !ham_hz(radio_tx_hz()) && !gmrs_hz(radio_tx_hz()); }	// the voice is encrypted (never on ham bands or GMRS)
 int radio_call_signal(uint32_t dst, char kind)
 {

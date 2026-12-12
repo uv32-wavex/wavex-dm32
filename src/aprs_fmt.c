@@ -11,6 +11,14 @@ const char *const aprs_mice_names[9] = { "Off duty", "En route", "In service", "
 					 "Priority", "EMERGENCY", "Custom" };
 
 static int isdig(char c) { return c >= '0' && c <= '9'; }
+// the UTC time of a 7-character stamp: DDHHMMz or HHMMSSh (DDHHMM/ is local time: not taken)
+static void stamp(aprs_pkt_t *p, const char *t)
+{
+	for (int i = 0; i < 6; i++) if (!isdig(t[i])) return;
+	int a = (t[0] - '0') * 10 + t[1] - '0', b = (t[2] - '0') * 10 + t[3] - '0', c = (t[4] - '0') * 10 + t[5] - '0';
+	if (t[6] == 'z' && a >= 1 && a <= 31 && b < 24 && c < 60) { p->ts_h = (uint8_t)b; p->ts_m = (uint8_t)c; p->ts_s = 0xFF; }
+	else if (t[6] == 'h' && a < 24 && b < 60 && c < 60) { p->ts_h = (uint8_t)a; p->ts_m = (uint8_t)b; p->ts_s = (uint8_t)c; }
+}
 static int starts(const char *s, const char *pre) { while (*pre) if (*s++ != *pre++) return 0; return 1; }
 static int num(const char *p, int n, int *v)		// n digits (a leading '-' allowed), 0 if not
 {
@@ -356,7 +364,7 @@ void aprs_parse_info(const char *s, int n, aprs_pkt_t *p)
 	case '!': case '=': case '/': case '@': {
 		p->msg_cap = dti == '=' || dti == '@';
 		int skip = 1;
-		if (dti == '/' || dti == '@') { if (n < 8) break; p->ts = 1; skip = 8; }
+		if (dti == '/' || dti == '@') { if (n < 8) break; p->ts = 1; skip = 8; stamp(p, s + 1); }
 		if (!any_pos(p, s + skip, n - skip)) p->type = AP_OTHER;
 		return;
 	}
@@ -379,7 +387,7 @@ void aprs_parse_info(const char *s, int n, aprs_pkt_t *p)
 	}
 	case '>': {					// status, maybe with a DHMz time first
 		int b = 1;
-		if (n >= 8 && s[7] == 'z' && isdig(s[1]) && isdig(s[6])) { b = 8; p->ts = 1; }
+		if (n >= 8 && s[7] == 'z' && isdig(s[1]) && isdig(s[6])) { b = 8; p->ts = 1; stamp(p, s + 1); }
 		p->type = AP_STATUS;
 		cpy(p->text, s + b, n - b, sizeof p->text);
 		if (has(p->text, (int)strlen(p->text), "EMERGENCY")) p->emergency = 1;
@@ -436,6 +444,7 @@ void aprs_parse_info(const char *s, int n, aprs_pkt_t *p)
 int aprs_parse(const uint8_t *f, int len, aprs_pkt_t *p)
 {
 	memset(p, 0, sizeof *p);
+	p->ts_h = 0xFF;
 	p->lat = p->lon = APRS_NOPOS; p->alt = APRS_NOALT; p->course = p->speed = -1;
 	p->wx_temp = APRS_NOTEMP; p->wx_dir = p->wx_wind = p->wx_gust = p->wx_hum = p->wx_press = p->wx_rain = -1;
 	if (!ax25_is_ui(f, len)) return 0;

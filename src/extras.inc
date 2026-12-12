@@ -436,6 +436,7 @@ static void tone_leave(int keep)
 	else radio_set_rtone(ts_old);
 }
 
+static void cwb_draw(int full); static void cwb_key_in(int k); static uint8_t mo_page;	// (cwb.inc: the CW beacon, the app's second page)
 // ---- Morse: type a message; OK plays it here (practice), # sends it on the air (FM, a 700 Hz tone);
 // * a practice group: five random letters played, shown after ----
 static char mo_txt[33]; static int mo_n, mo_tap = -1, mo_tapi, mo_wpm = 15; static uint32_t mo_tap_ms;
@@ -446,8 +447,10 @@ static const char *const mo_code[36] = { ".-", "-...", "-.-.", "-..", ".", "..-.
 static void morse_draw(int full)
 {
 	char t[80], *p;
+	if (mo_page) { cwb_draw(full); return; }
 	if (full) {
 		app_title("Morse");
+		gfx_text_c(&f_tiny, SAFE_W / 2, 286, "Down: CW beacon and fox", C_DIM, C_BG);
 		gfx_text_c(&f_tiny, SAFE_W / 2, 254, "OK: play here   #: send on air", C_DIM, C_BG);
 		gfx_text_c(&f_tiny, SAFE_W / 2, 270, "*: practice   P1 P2: speed   Back: del", C_DIM, C_BG);
 	}
@@ -481,6 +484,8 @@ static int morse_send(const char *s, int air)	// plays (air: keys the radio, a t
 }
 static void morse_key(int k)
 {
+	if (mo_page) { cwb_key_in(k); return; }
+	if (k == K_DOWN || k == K_UP) { mo_tap = -1; mo_page = 1; cwb_draw(1); return; }
 	if (k >= K_0 && k <= K_9) {
 		static const char *const mt[10] = { " 0", "1", "ABC2", "DEF3", "GHI4", "JKL5", "MNO6", "PQRS7", "TUV8", "WXYZ9" };
 		int d = k - K_0, n = (int)strlen(mt[d]);
