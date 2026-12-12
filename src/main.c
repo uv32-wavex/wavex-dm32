@@ -8,6 +8,7 @@
 #include "gps.h"
 #include "rf.h"
 #include "radio.h"
+#include "led.h"
 #include "port.h"
 #include "version.h"
 #include "cal.h"
@@ -136,13 +137,16 @@ int main(void)
 		if (k == K_NONE && !ptt_now) { idle_ms += dt; if (lit && limit && idle_ms > limit) { lit = 0; backlight(0); } }
 		else idle_ms = 0;
 		{	// 1.2: the top LED as on the stock firmware: green while receiving, red while transmitting; and with "RX/TX + blink"
-			// a short green blink every 5 s while the screen is dim, so you can see the radio is on (GitHub #24)
-			extern int ui_led_mode(void);
-			static uint32_t blink_ms; static int g_on, r_on;
-			int m = ui_led_mode(), tx = m && rv.tx, rx = m && !tx && rv.rx, bl = 0;
-			if (m == 2 && !lit && !tx && !rx) { blink_ms += dt; if (blink_ms >= 5000) blink_ms = 0; bl = blink_ms < 60; } else blink_ms = 0;
-			if (tx != r_on) { r_on = tx; pin_out(PIN_LED_RED, tx); }
-			if ((rx || bl) != g_on) { g_on = rx || bl; pin_out(PIN_LED_GREEN, g_on); }
+			// a short green blink every 5 s while the screen is dim, so you can see the radio is on (GitHub #24). With "All"
+			// (led.h) also emergencies, a muted signal, something unread, a scan and a low battery
+			extern int ui_led_mode(void); extern int ui_led_flags(void);
+			static int g_on, r_on;
+			int f = ui_led_flags(), g, r;
+			led_in_t in = { (uint8_t)ui_led_mode(), rv.tx, rv.rx, rv.blocked, (uint8_t)(f & 1), (uint8_t)((f >> 1) & 1), (uint8_t)radio_scanning(),
+				(uint8_t)(rv.battery_mv && rv.battery < 15), (uint8_t)lit };
+			led_step(&in, dt, &g, &r);
+			if (r != r_on) { r_on = r; pin_out(PIN_LED_RED, r); }
+			if (g != g_on) { g_on = g; pin_out(PIN_LED_GREEN, g); }
 		}
 		if (k != K_NONE || ptt_now || rv.rx) apo_ms = 0;
 		else if (ui_apo_ms() && (apo_ms += dt) > ui_apo_ms()) { track_flush(); settings_flush(); power_off(); }
