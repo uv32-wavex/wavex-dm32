@@ -10,6 +10,7 @@
 #include "flash.h"
 #include "ui.h"
 #include "mini.h"
+#include "b406.h"
 #include "board.h"
 #include "settings.h"
 #include "chans.h"
@@ -355,6 +356,7 @@ static int ptt_again;			// test4: PTT pressed again while an over was ending
 static int nx_tx;			// NXDN, the same
 static int on_b;			// dual watch: listening on side B right now
 static uint32_t dual_ms;
+static int b406_on;			// EA7JRS: Distress beacons: 406 MHz beacons from the flat discriminator audio (tap 13)
 static int pager_on;			// the Pager app is open: POCSAG from the flat discriminator audio (tap 10)
 static int text_on, text_tx, sms_tx;	// text_on 1: the Text app (raw audio), 2: in the background (Text alerts, normal FM audio)	// the Text app listening (WaveX texts), a text going out, a DMR text going out
 void radio_set_p25(uint16_t nac, uint16_t tg) { p25_tx_nac = nac & 0xFFF; p25_tx_tg = tg; }
@@ -442,8 +444,10 @@ static void tune_to(uint32_t hz, int wide, uint16_t tone)
 }
 // 1.4 (GitHub uv32 #115): the air band (108-136 MHz) is AM only, the radio hears it as AM in any mode: no digital
 // decoder runs there (a VFO left on NXDN and typed to 111.1111 showed NXDN calls and popped on the noise)
+static int force_fm, fm_was_dual;	// EA7JRS: an app that decodes from the FM audio is open (SSTV)
 static int digital_now(void)	// 1 DMR, 2 NXDN, 3 P25, 4 NXDN 9600
 {
+	if (force_fm) return 0;		// (EA7JRS: the channel's digital mode waits; it took the receiver and the audio)
 	if (rf_is_air(vfo ? vfo_hz : zone_chan(zone, idx)->rx)) return 0;
 	return vfo ? vfo_dmr : zone_chan(zone, idx)->digital;
 }
@@ -691,6 +695,16 @@ static void tune(void)
 		rf_dmr(1, hz);
 		c7_tap(1);
 		tap_mode = 7;
+		rf.hz = hz;
+		view();
+		return;
+	}
+	if (b406_on && !digital_now()) {	// EA7JRS: Distress beacons: the flat audio (a phase step is a pulse there)
+		uint32_t hz = rx_now();
+		tap_stop();
+		rf_dmr(1, hz);
+		c7_tap(1);
+		tap_mode = 13;
 		rf.hz = hz;
 		view();
 		return;
@@ -1183,6 +1197,18 @@ void radio_scan(int on) { scanning = on; scan_ms = 0; scan_heard = 0; if (on) sc
 
 // ---- dual watch: a look at side B every 300 ms while A is quiet ----
 void radio_dual(int on) { dual = on; on_b = 0; dual_ms = 0; if (!on) tune(); view(); }
+// EA7JRS (issue #88: SSTV heard on other radios, not here): while an app decodes the FM audio, the receiver stays in FM
+// on its frequency: a VFO left in DMR or another digital mode took the audio (the modem has the receiver), and dual
+// watch or a scan hopping away turned the decoders off. All back as they were when the app closes
+void radio_force_fm(int on)
+{
+	on = on != 0;
+	if (on == force_fm) return;
+	force_fm = on;
+	if (on) { if (scanning) radio_scan(0); fm_was_dual = dual; if (dual) { dual = 0; on_b = 0; } }
+	else if (fm_was_dual) { dual = 1; on_b = 0; dual_ms = 0; }
+	tune(); view();
+}
 
 // ---- band scope: one sample per tick ----
 int16_t scope_dbm[SCOPE_N];
@@ -1202,6 +1228,7 @@ void scope_start(uint32_t center, uint32_t step)
 void scope_stop(void) { if (scope_on) { scope_on = 0; rf_mute(hold); tune(); } }
 
 // ---- decoders: the receive audio to APRS and POCSAG while their apps are open (APRS also on 144.390) ----
+void radio_b406(int on) { on = on != 0; if (on != b406_on) { b406_on = on; if (on) rf_decode(0); tune(); } }	// EA7JRS
 void radio_decoders(int mask)
 {
 	dec_mask = mask | (sig_dec ? DEC_SIG : 0);
@@ -1570,7 +1597,7 @@ void radio_tick(uint32_t ms)
 		int n = c7_audio_half(buf);
 		for (int more = 0; n && more < 3; more++) {
 			if (tap_mode == 3) p25_samples(buf, n); else if (tap_mode == 5) dpmr_samples(buf, n); else if (tap_mode == 6) ysf_samples(buf, n);
-			else if (tap_mode == 8) m17_samples(buf, n); else if (tap_mode == 9) dstar_samples(buf, n); else if (tap_mode == 10) pocsag_samples(buf, n);
+			else if (tap_mode == 8) m17_samples(buf, n); else if (tap_mode == 9) dstar_samples(buf, n); else if (tap_mode == 10) pocsag_samples(buf, n); else if (tap_mode == 13) b406_samples(buf, n);
 			else if (tap_mode == 7) wxtext_samples(buf, n); else nxdn_samples(buf, n);
 			n = c7_audio_half(buf);
 		}
@@ -1581,6 +1608,7 @@ void radio_tick(uint32_t ms)
 		else if (tap_mode == 8) { if (n) m17_samples(buf, n); m17_poll(); on = m17.active; }
 		else if (tap_mode == 9) { if (n) dstar_samples(buf, n); dstar_poll(); on = dstar.active; }
 		else if (tap_mode == 10) { if (n) pocsag_samples(buf, n); on = (uint8_t)pocsag_busy(); }	// the Pager
+		else if (tap_mode == 13) { if (n) b406_samples(buf, n); on = 0; }	// 406 MHz beacons (EA7JRS)
 		else if (tap_mode == 7) {
 			if (n) wxtext_samples(buf, n);
 			{ static int hushed; int h = wxtext_hush(); if (h != hushed) { hushed = h; rf_mute(h); } }	// no warble on the speaker
