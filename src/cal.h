@@ -8,6 +8,8 @@ uint8_t cal_sub_level(int dcs);		// 1.2.1: the FD6818's CTCSS (0) / DCS (1) tran
 uint8_t cal_tx_center(void);		// TX I/Q center (128 without calibration)
 uint16_t cal_rx_adjust(void);		// 1.1.2: the receive frequency adjust (RF_MOD_BIAS high half)
 uint16_t cal_modcal(uint32_t hz);	// modulation balance word for RF_MOD_BIAS
+void cal_set_high_full(int on);		// EA7JRS: 0 (default): High is 5 W, as rated; 1: the PA's top (8-9 W)
+int cal_high_full(void);
 uint16_t cal_drive(uint32_t hz, int level);	// PA drive (DAC B): level 0 low (about 1 W), 1 mid (about 5 W), 2 high
 uint8_t cal_reg40(uint32_t hz);		// FD6818 0x40 byte on FM transmit (TX deviation)
 uint32_t cal_page(void);			// where the factory page was found (0 = none)

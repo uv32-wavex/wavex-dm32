@@ -82,9 +82,15 @@ static int32_t row(uint32_t hz, int r)
 	return (t[i] << 4) + (((int32_t)t[i + 1] - t[i]) << 4) * (int32_t)rem / (int32_t)step;
 }
 
+// EA7JRS: High as the radio's FCC grant and EU type examination rate it, 5 W (the Mid drive), unless the full PA is
+// chosen (Settings > High power: 8-9 W, the PA's top)
+static uint8_t high_full;
+void cal_set_high_full(int on) { high_full = (uint8_t)(on != 0); }
+int cal_high_full(void) { return high_full; }
 uint16_t cal_drive(uint32_t hz, int level)
 {
 	int32_t v;
+	if (level >= 2 && !high_full) level = 1;
 	if (!ok) return level == 0 ? 1100 : 1408;	// no calibration: about 1-2 W at most
 	int32_t L = row(hz, 0), M = row(hz, 1), H = row(hz, 2);
 	if (hz > 280000000u) v = level == 0 ? H * 418 / 1000 : level == 1 ? H * 754 / 1000 : H;	// 1 W, 5 W, top (8 W)
