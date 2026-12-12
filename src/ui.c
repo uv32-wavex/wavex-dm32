@@ -8,6 +8,7 @@
 #include "gfx.h"
 #include "gps.h"
 #include "geo.h"
+#include "same.h"
 #include "fmath.h"
 #include "fonts.h"
 #include "icons.h"
@@ -1842,29 +1843,7 @@ static void scope_draw_part(int full)
 	gfx_text_c(&f_tiny, SAFE_W / 2, 240, t, C_DIM, C_BG);
 }
 
-// ---- weather: the seven NOAA channels (WaveX zone, 5-11), strongest first pick ----
-#define WX_FIRST 4
-static int16_t wx_dbm[7];
-static void wx_row(int i, char *a, char *b)
-{
-	const chan_t *c = zone_chan(0, WX_FIRST + i);
-	char *p = put_s(a, c->name); (void)p;
-	p = put_freq(b, c->rx, 3);
-	if (wx_dbm[i] > -160) { p = put_s(p, "  "); p = put_s(p, "-"); put_u(p, (uint32_t)(-wx_dbm[i]), 1, ' '); }
-}
-static void weather_open(void)
-{
-	toast("Finding your station...");
-	int best = 0;
-	for (int i = 0; i < 7; i++) {
-		wx_dbm[i] = (int16_t)radio_measure(zone_chan(0, WX_FIRST + i)->rx);
-		if (wx_dbm[i] > wx_dbm[best]) best = i;
-	}
-	toast_ms = 0;
-	list_set(7, best, wx_row);
-	radio_select(0, WX_FIRST + best);
-}
-static void weather_draw(void) { list_draw("Weather", "Signal in dBm   OK: listen"); }
+#include "weather.inc"	// the Weather app and SAME
 
 // ---- broadcast FM (SK2 anywhere) ----
 static int fm_rssi, fm_stereo, fm_chip = -1;
@@ -2824,6 +2803,7 @@ static void app_key(int k)
 	}
 	if (app_id == A_NUMENT) { nument_key(k); return; }
 	if (k == K_BACK && app_id == A_FIND && find_back()) return;
+	if (k == K_BACK && app_id == A_WEATHER && weather_back()) return;
 	if (k == K_BACK && (app_id == A_FIND || app_id == A_VOR || app_id == A_FCOUNT || app_id == A_TRACKAPP)) { if (app_id == A_VOR) radio_decoders(0); if (app_id == A_FCOUNT) rf_counter(0); open_app(A_TOOLS); return; }
 	if (k == K_SK2 && !(app_id == A_GAME && gm_cur != GM_MENU)) { sk2_action(); return; }	// not in the middle of a game
 	if (k == K_BACK && app_id == A_GAME && games_back()) return;
@@ -3040,11 +3020,7 @@ static void app_key(int k)
 		}
 		scope_draw_part(0);
 		break;
-	case A_WEATHER:
-		if (k == K_OK) { radio_select(0, WX_FIRST + lst_i); screen = S_HOME; home_draw(); return; }
-		if (list_key(k)) weather_draw();
-		if (k == K_UP || k == K_DOWN) radio_select(0, WX_FIRST + lst_i);
-		break;
+	case A_WEATHER: if (weather_key(k)) return; break;
 	case A_SIGNALS:
 		if (k == K_STAR) { an_clear(); signals_draw(1); }
 		return;
@@ -3776,8 +3752,8 @@ void ui_tick(uint32_t ms)
 	tx_tap_ms += ms;
 	if (nument_want && screen == S_SETTINGS) { int w = nument_want; nument_want = 0; nument_open(w); }
 	{ static uint8_t once; if (!once) { once = 1; if (saved.x[136] == 1) radio_dual(1); } }	// 1.3: dual watch as it was at power-off
-	keys11_tick(ms); star_tick(ms); gw_tick(ms); mt_ms += ms; del_ms += ms; tr_clear_ms += ms; if (skip_ms < 999999) skip_ms += ms;
-	wxalert_tick(ms); sleep11_tick(ms); pass_alarm_tick(ms);
+	keys11_tick(ms); star_tick(ms); mt_ms += ms; del_ms += ms; tr_clear_ms += ms; if (skip_ms < 999999) skip_ms += ms;
+	wx_same_tick(ms); wxalert_tick(ms); sleep11_tick(ms); pass_alarm_tick(ms);
 	dmrchk_track(ms);
 	if (screen == S_APP && app_id == A_DMRCHK && !toast_ms && (dck_acc += ms) >= 250) { dck_acc = 0; dmrchk_draw(0); }
 	{ static uint32_t fc_t, vr_t; if (screen == S_APP && app_id == A_FCOUNT && (fc_t += ms) >= 250) { fc_t = 0; fcount_draw(0); }

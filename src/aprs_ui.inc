@@ -474,6 +474,12 @@ static void aprs_restore(void)
 	if (rf.hz == radio_aprs_hz()) { if (aprs_pv) radio_vfo(aprs_ph); else radio_select(aprs_pz, aprs_pi); }	// (tuned elsewhere meanwhile: left there)
 	if (aprs_pm >= 0) { aprs_vfo_mode(aprs_pm); aprs_pm = -1; }
 }
+static void aprs_show_card(int i)	// a station's card, from elsewhere (the Weather app)
+{
+	open_app(A_APRS);
+	if (i < 0 || i >= nstations) return;
+	aprs_info_i = i; aprs_map = 0; aprs_v = AV_INFO; aprs_draw();
+}
 static void aprs_open(void)
 {
 	call_edit = 0; aprs_v = AV_LIST;

@@ -26,6 +26,7 @@ typedef struct {
 	int8_t wx_hum;		// %, -1 none
 	int16_t wx_dir;		// wind: degrees, -1 none
 	uint8_t wx_wind;	// km/h, 255 none
+	int16_t wx_press;	// 0.1 hPa, 0 none (the Weather app)
 	uint8_t phg_km;		// the range its PHG gives, km (0 none)
 	uint8_t tl_n, tl_bits;	// telemetry: analog channels (0 none; +8 when the digital ones came too), digital channels
 	uint16_t tl[5];

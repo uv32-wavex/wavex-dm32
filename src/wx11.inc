@@ -361,6 +361,18 @@ static int find_back(void) { int n = (int)strlen(fd_q); if (!n) return 0; fd_q[n
 static uint32_t wxa_chime;
 static void wxalert_draw(void)
 {
+	const same_msg_t *m = wx_alert_msg();	// what its SAME header said (weather.inc), when one came
+	if (m) {
+		color_t c = wx_level_col(same_event_level(m->ev)); if (c == C_DIM) c = C_ORANGE;
+		gfx_clear(C_BG);
+		gfx_round(CARD_X, 40, CARD_W, 222, 18, c, C_BG);
+		gfx_icon(SAFE_W / 2 - 15, 50, icons[IC_WEATHER], ICON_SIZE, C_WHITE, c);
+		wx_alert_body(m, wx_hist_mine[0], 92, C_WHITE, c);
+		char t[48], *p = put_s(t, "NOAA "); p = put_freq(p, radio_wx_alert_hz(), 3);
+		gfx_text_c(&f_tiny, SAFE_W / 2, 242, t, C_WHITE, c);
+		gfx_text_c(&f_tiny, SAFE_W / 2, 270, "Listening now. Any key: back", C_DIM, C_BG);
+		return;
+	}
 	gfx_clear(C_BG);
 	gfx_round(CARD_X, 40, CARD_W, 210, 18, C_ORANGE, C_BG);
 	gfx_icon(SAFE_W / 2 - 15, 56, icons[IC_WEATHER], ICON_SIZE, C_WHITE, C_ORANGE);

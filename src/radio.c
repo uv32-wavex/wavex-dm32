@@ -29,6 +29,7 @@
 #include "crypt.h"
 #include "aprs.h"
 #include "pocsag.h"
+#include "same.h"
 #include "sstv.h"
 #include "net.h"
 #include "gps.h"
@@ -1231,12 +1232,28 @@ void radio_set_prio(int z, int i)
 int radio_prio(int *z, int *i) { if (prio_z < 0 || prio_z >= zone_count() || prio_i >= zone_len(prio_z)) return 0; if (z) *z = prio_z; if (i) *i = prio_i; return 1; }
 void radio_set_saver(int on) { saver_on = on; if (!on && rf_napping()) { rf_sleep(0); tune(); } }
 void radio_set_wxalert(int on) { wxa_on = on; wxa_ms = 0; }
+// SAME (same.c, Copyright (C) 2026 Manuel - EA7JRS): a header for you starts the alert as the 1050 Hz tone does; one
+// for somewhere else keeps the tone after it quiet
+static uint32_t wxa_quiet;
+void radio_wx_quiet(uint32_t ms) { wxa_quiet = ms; }
+static int noaa_ch(uint32_t hz) { return hz >= 162400000 && hz <= 162550000 && (hz - 162400000) % 25000 == 0; }
+int radio_peek(uint32_t hz)
+{
+	if (rf.open || txing || scanning || dual || digital_now()) return -200;
+	rf_quick_tune(hz); delay_ms(30); int d = rf_level(); tune();
+	return d;
+}
 int radio_wx_alert(void) { return wxa_alert; }
 #ifdef WASM
 void radio_demo_wx_alert(int hz) { wxa_hz = hz; wxa_alert = 1; wxa_prev_vfo = vfo; wxa_prev_hz = vfo_hz; vfo = 1; vfo_hz = (uint32_t)hz; vfo_dmr = 0; tune(); view(); changed = 1; }
 #endif
 uint32_t radio_wx_alert_hz(void) { return (uint32_t)wxa_hz; }
 void radio_wx_alert_dismiss(void) { if (!wxa_alert) return; wxa_alert = 0; mon = 0; an_1050_ms = 0; dec_mask = (dec_mask & ~DEC_SIG) | (sig_dec ? DEC_SIG : 0); vfo = wxa_prev_vfo; vfo_hz = wxa_prev_hz; wxa_ms = 0; tune(); view(); changed = 1; }
+void radio_wx_alert_start(uint32_t hz)
+{
+	if (wxa_alert || !noaa_ch(hz)) return;
+	wxa_look = 0; wxa_alert = 1; wxa_hz = (int)hz; mon = 1; wxa_prev_vfo = vfo; wxa_prev_hz = vfo_hz; vfo = 1; vfo_hz = hz; vfo_dmr = 0; tune(); view(); changed = 1;
+}
 void radio_wake(void)			// a key: awake now, and the idle timer starts again
 {
 	idle_ms = 0;
@@ -1273,6 +1290,7 @@ static void scan_step_channel(void)
 // what an idle tick does first (1: this tick is spent): naps, weather looks, priority looks
 static int idle_extra(uint32_t dt)
 {
+	wxa_quiet = wxa_quiet > dt ? wxa_quiet - dt : 0;
 	if (rf_napping()) {			// battery saver: asleep 300 ms, then a look
 		nap_ms += dt;
 		if (nap_ms < 300) return 1;
@@ -1281,8 +1299,9 @@ static int idle_extra(uint32_t dt)
 	}
 	if (wxa_look) {				// a weather look: 400 ms on the strongest NOAA channel, the tone detector listening
 		wxa_ms += dt;
-		if (an_1050_ms >= 200) { wxa_look = 0; wxa_alert = 1; mon = 1; wxa_prev_vfo = vfo; wxa_prev_hz = vfo_hz; vfo = 1; vfo_hz = (uint32_t)wxa_hz; vfo_dmr = 0; tune(); view(); changed = 1; return 1; }
-		if (wxa_ms >= 400) { wxa_look = 0; wxa_ms = 0; dec_mask = (dec_mask & ~DEC_SIG) | (sig_dec ? DEC_SIG : 0); tune(); }
+		if (an_1050_ms >= 200 && !wxa_quiet) { wxa_look = 0; wxa_alert = 1; mon = 1; wxa_prev_vfo = vfo; wxa_prev_hz = vfo_hz; vfo = 1; vfo_hz = (uint32_t)wxa_hz; vfo_dmr = 0; tune(); view(); changed = 1; return 1; }
+		if (wxa_ms >= 400 && !(same_busy() && wxa_ms < 20000)) { wxa_look = 0; wxa_ms = 0;	// (a SAME header coming in: listen on, up to 20 s)
+			 dec_mask = (dec_mask & ~DEC_SIG) | (sig_dec ? DEC_SIG : 0); tune(); }
 		return 1;
 	}
 	if (prio_look) {			// a priority look: the channel tuned last tick, heard or not
@@ -1327,7 +1346,8 @@ static void pump(uint32_t ms)
 	// HR_C7000 back to FM receive), so P25 heard nothing and found no control channel (Discord, Kr). DMR has no tap
 	if (tap_mode) return;
 	int want = dec_mask | (rf.hz == aprs_freq ? DEC_APRS : 0) | (text_on == 2 && !digital_now() ? DEC_TEXT : 0)	// 1.2: Text alerts from the normal FM audio
-		 | (net_audio_on() && !digital_now() ? DEC_AUDIO : 0);	// someone listens on the computer
+		 | (net_audio_on() && !digital_now() ? DEC_AUDIO : 0)	// someone listens on the computer
+		 | (noaa_ch(rf.hz) && !digital_now() ? DEC_SAME : 0);	// SAME on the NOAA channels
 	if (want & DEC_TEXT) {			// texts in the background: replies and our messages go out from here
 		static int hushed; int h = wxtext_hush(); if (h != hushed) { hushed = h; rf_mute(h); }
 		if (wxtext_poll(ms, rf.open && !h)) { text_send_now(); return; }
@@ -1343,6 +1363,7 @@ static void pump(uint32_t ms)
 	if (want & DEC_SSTV) sstv_samples(buf, n);
 	if ((want & DEC_AUDIO) && rf.open) net_audio(buf, n);	// only while the squelch is open
 	if (want & DEC_SIG) an_samples(buf, n);
+	if (want & DEC_SAME) same_samples(buf, n);
 	if (want & DEC_TEXT) wxtext_samples_hp(buf, n);
 	}
 }
