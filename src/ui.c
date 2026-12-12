@@ -57,6 +57,18 @@ static int set_par = -1, set_par_i, set_par_top;	// 1.2.1: a page opened from a 
 static int screen, app_i, set_i, set_top, app_id = A_NONE, tool_i, page_last = -1;
 static uint32_t toast_ms, sw_ms, sw_run, idle_key_ms;
 static int theme_redraw;
+// APRS+ themes (Copyright (C) 2026 Manuel - EA7JRS): auto, light,
+// dark and night (tactical) in amber, red, green or night blue. Auto is the light one while the sun is up where we are
+// (over -0.833 degrees, with the GPS position or the last one and the GPS time) and the dark one after sunset; with no
+// position or time, light from 8 to 20 h local
+static int sun_up(void)
+{
+	int32_t la = gps.fix || gps.had_fix ? gps.lat_e5 : saved.last_lat, lo = gps.fix || gps.had_fix ? gps.lon_e5 : saved.last_lon;
+	if (la == 0x7FFFFFFF || gps.year == 0 || gps.month == 0) return rv.hour >= 8 && rv.hour < 20;
+	double jd = jd_of(2000 + gps.year, gps.month, gps.day, gps.hour, gps.minute, gps.second);
+	return geo_sun_alt(jd, la / 1e5, lo / 1e5) > -0.833;
+}
+static int aprs_theme(int v) { return v == 10 ? (sun_up() ? 9 : 10) : v - 2; }	// gfx_theme 9 light, 10 dark, 11-14 night
 static int pin_new, pin_n; static char pin_try[5], pin_first[5];
 static void pin_draw(void);
 static void ui_key2(int k);
@@ -125,7 +137,7 @@ static const char *const v_pow[] = { "Low", "Mid", "High" };
 static const char *const v_light[] = { "10 s", "30 s", "1 min", "5 min", "Always" };
 static const char *const v_onoff[] = { "Off", "On" };
 static const char *const v_onrev[] = { "On", "Off" };
-static const char *const v_theme[] = { "WaveX", "Night red", "Black/orange", "Light", "Deep sea", "Graphite", "Contrast", "Pink", "Auto", "Green" };	// 1.2: Green (Discord)
+static const char *const v_theme[] = { "WaveX", "Night red", "Black/orange", "Light", "Deep sea", "Graphite", "Contrast", "Pink", "Auto", "Green", "APRS+ auto", "APRS+ light", "APRS+ dark", "APRS+ amber", "APRS+ red", "APRS+ green", "APRS+ blue" };	// 1.2: Green (Discord); APRS+: auto by the sun, light, dark, night in four colours
 static const char *const v_apath[] = { "WIDE1,2", "WIDE2-1", "WIDE2-2", "WIDE1-1", "None" };	// 1.2: the APRS path (GitHub #15)
 static const char *const v_led[] = { "Off", "RX / TX", "RX/TX + blink" };	// 1.2: the top LED (GitHub #24)
 static const char *const v_alock[] = { "Off", "1 min", "2 min", "5 min", "10 min" };
@@ -246,7 +258,7 @@ static setting_t settings[NSET] = {
 	[SET_HOURS] = { "Clock", IC_RECENT, C_TEAL, 2, v_hours, 0 },
 	[SET_VOX] = { "VOX", IC_CONTACTS, C_GREEN, 6, v_vox, 0 },
 	[SET_DECODE] = { "Decoders", IC_PAGER, C_PURPLE, 2, v_onoff, 0 },
-	[SET_THEME] = { "Theme", IC_SETTINGS, C_PURPLE, 10, v_theme, 0 },
+	[SET_THEME] = { "Theme", IC_SETTINGS, C_PURPLE, 17, v_theme, 0 },
 	[SET_AUTOLOCK] = { "Auto lock", IC_TOOLS, C_ORANGE, 5, v_alock, 0 },
 	[SET_PIN] = { "Power-on PIN", IC_TOOLS, C_RED, 2, v_pin, 0 },
 	[SET_DLEVEL] = { "Digital level", IC_P25, C_BLUE, 2, v_dlevel, 0 },
@@ -369,7 +381,7 @@ static void settings_apply(int i)	// a row's value to the radio, and kept for th
 		break;
 	case SET_PORT: port_set_mode(v); if (!restoring) toast(v == PORT_HOTSPOT ? "Hotspot: start MMDVMHost / Pi-Star on the cable" : v == PORT_KISS ? "KISS TNC: APRS heard goes to the PC" : v == PORT_CAT ? "CAT on: hamlib model 2014" : v == PORT_NMEA ? "GPS sentences out of the cable" : "PC link: the WaveX PC page can connect"); break;
 	case SET_VOX: case SET_DECODE: case SET_MDC: case SET_PERMIT: analog_apply(); break;
-	case SET_THEME: gfx_theme(v == 8 ? (rv.hour >= 7 && rv.hour < 19 ? 3 : 0) : v == 9 ? 8 : v); if (!restoring) theme_redraw = 1; break;	// Auto: Light by day, WaveX at night	// the whole screen in the new colours
+	case SET_THEME: gfx_theme(v == 8 ? (rv.hour >= 7 && rv.hour < 19 ? 3 : 0) : v == 9 ? 8 : v >= 10 ? aprs_theme(v) : v); if (!restoring) theme_redraw = 1; break;	// Auto: Light by day, WaveX at night	// the whole screen in the new colours
 	case SET_DLEVEL: voice_agc(v); break;
 	case SET_PIN: if (v && !restoring) { pin_new = 1; pin_n = 0; screen = S_PIN; pin_draw(); return; } break;	// a new PIN first
 	}
@@ -986,6 +998,7 @@ void ui_demo_setting(int i, int v)	// the website's Studio preview: a Settings r
 	settings[i].v = (uint8_t)v; settings_apply(i); theme_redraw = 0; ui_redraw();
 }
 #endif
+void ui_demo_theme(int v) { settings[SET_THEME].v = (uint8_t)v; *slot(SET_THEME) = (uint8_t)v; settings_apply(SET_THEME); theme_redraw = 0; ui_redraw(); }	// pictures: a theme
 void ui_demo_tz(int v) { settings[SET_TZ].v = (uint8_t)v; *slot(SET_TZ) = (uint8_t)v; }	// the web demo: New York time
 void ui_demo_open(int i)
 {
@@ -3769,6 +3782,7 @@ void ui_demo_banner(void) { text_banner("HI FROM THE UV-32, HOW ARE YOU DOING TO
 void ui_tick(uint32_t ms)
 {
 	pc_tick();
+	if (settings[SET_THEME].v == 10) { static int was_up = -1; static uint16_t t; if (++t >= 3000 || was_up < 0) { t = 0; int d = sun_up(); if (d != was_up) { was_up = d; gfx_theme(d ? 9 : 10); ui_redraw(); } } }	// APRS+ auto: every 30 s
 	if (settings[SET_THEME].v == 8) { static int was_day = -1; int d = rv.hour >= 7 && rv.hour < 19; if (d != was_day) { was_day = d; gfx_theme(d ? 3 : 0); ui_redraw(); } }	// Auto theme
 	{ static uint32_t up_ms; if (up_ms < 2000 && (up_ms += ms) >= 2000 && settings[SET_SCANBOOT].v && !radio_scanning() && screen == S_HOME) { radio_scan(1); home_live(); } }	// Scan at start
 	static uint32_t sec_acc, redraw_acc;

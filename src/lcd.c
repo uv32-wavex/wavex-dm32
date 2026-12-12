@@ -58,11 +58,12 @@ void disp_window(int x, int y, int w, int h)
 
 void disp_color(color_t c, uint32_t n)
 {
+	c = gfx_out(c);
 	uint8_t hi = (uint8_t)(c >> 8), lo = (uint8_t)c;
 	while (n--) { dat(hi); dat(lo); }
 }
 
 void disp_push(const color_t *px, uint32_t n)
 {
-	while (n--) { color_t c = *px++; dat((uint8_t)(c >> 8)); dat((uint8_t)c); }
+	while (n--) { color_t c = gfx_out(*px++); dat((uint8_t)(c >> 8)); dat((uint8_t)c); }
 }

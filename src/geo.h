@@ -17,4 +17,6 @@ void geo_locator(int32_t lat_e5, int32_t lon_e5, int chars, char *out);		// 4, 6
 double wmm_declination(double lat, double lon, double alt_km, double year);
 double wmm_year(int year, int month, int day);		// decimal year of a date
 extern const char wmm_name[];				// "WMM-2025"
-int wmm_expired(double year);				// the model is for 5 years
+int wmm_expired(double year);
+// The sun's altitude in degrees at a Julian day (UTC) and a place; over -0.833 the sun is up (sunrise and sunset)
+double geo_sun_alt(double jd, double lat, double lon);				// the model is for 5 years

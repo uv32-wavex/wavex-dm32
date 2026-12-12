@@ -14,8 +14,8 @@ static int wx, wy, ww, cx, cy;
 void disp_init(void) { memset(fb, 0, sizeof fb); }
 void disp_window(int x, int y, int w, int h) { (void)h; wx = x; wy = y; ww = w; cx = x; cy = y; }
 static void put(color_t c) { if (cx >= 0 && cx < LCD_W && cy >= 0 && cy < LCD_H) fb[cy][cx] = c; if (++cx >= wx + ww) { cx = wx; cy++; } }
-void disp_color(color_t c, uint32_t n) { while (n--) put(c); }
-void disp_push(const color_t *px, uint32_t n) { while (n--) put(*px++); }
+void disp_color(color_t c, uint32_t n) { c = gfx_out(c); while (n--) put(c); }
+void disp_push(const color_t *px, uint32_t n) { while (n--) put(gfx_out(*px++)); }
 __attribute__((export_name("fb"))) void *web_fb(void) { return fb; }
 __attribute__((export_name("start"))) void web_start(void) { disp_init(); settings_load(); ui_init(); { void ui_demo_tz(int); ui_demo_tz(6); } radio_init(); ui_redraw(); }
 __attribute__((export_name("key"))) void web_key(int k) { if (k > 0 && k < K_COUNT && k != K_PTT) ui_key(k); }

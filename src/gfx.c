@@ -2,9 +2,11 @@
 #include "gfx.h"
 
 color_t gfx_pal[6] = { RGB(0, 0, 0), RGB(28, 28, 30), RGB(44, 44, 46), RGB(58, 58, 60), RGB(255, 255, 255), RGB(142, 142, 147) };
+uint8_t gfx_out_mode;
+static color_t out_in = 1, out_out = 1;
 void gfx_theme(int t)
 {
-	static const color_t th[9][6] = {
+	static const color_t th[15][6] = {
 		{ RGB(0, 0, 0), RGB(28, 28, 30), RGB(44, 44, 46), RGB(58, 58, 60), RGB(255, 255, 255), RGB(142, 142, 147) },	// WaveX
 		{ RGB(0, 0, 0), RGB(34, 0, 0), RGB(56, 4, 4), RGB(76, 12, 12), RGB(255, 48, 40), RGB(160, 36, 30) },		// Night red
 		{ RGB(0, 0, 0), RGB(24, 16, 6), RGB(44, 30, 10), RGB(64, 42, 14), RGB(255, 152, 24), RGB(176, 104, 24) },	// Black/orange
@@ -14,9 +16,55 @@ void gfx_theme(int t)
 		{ RGB(255, 255, 255), RGB(232, 232, 232), RGB(208, 208, 208), RGB(176, 176, 176), RGB(0, 0, 0), RGB(30, 30, 30) },	// High contrast
 		{ RGB(255, 236, 244), RGB(255, 250, 252), RGB(255, 214, 232), RGB(240, 170, 205), RGB(110, 20, 70), RGB(190, 90, 140) },	// Pink
 		{ RGB(0, 8, 2), RGB(4, 26, 8), RGB(8, 40, 14), RGB(14, 58, 22), RGB(64, 255, 110), RGB(34, 160, 66) },		// 1.2: Green
+		// APRS+ themes (Copyright (C) 2026 Manuel - EA7JRS): bg, panel, panel2, border, text, dim. Light and dark,
+		// and four night (tactical) ones, one low-brightness scale each so as not to lose night vision: amber,
+		// red, green, night blue
+		{ RGB(0xF3, 0xF6, 0xF9), RGB(0xFF, 0xFF, 0xFF), RGB(0xE8, 0xED, 0xF2), RGB(0xD5, 0xDD, 0xE6), RGB(0x14, 0x20, 0x2C), RGB(0x56, 0x67, 0x7A) },	// 9 light
+		{ RGB(0x0C, 0x14, 0x1C), RGB(0x14, 0x20, 0x29), RGB(0x1E, 0x2C, 0x38), RGB(0x28, 0x38, 0x46), RGB(0xE6, 0xED, 0xF3), RGB(0x9A, 0xAB, 0xBB) },	// 10 dark
+		{ RGB(0x0B, 0x04, 0x02), RGB(0x14, 0x08, 0x04), RGB(0x1C, 0x0B, 0x05), RGB(0x38, 0x16, 0x0A), RGB(0xEF, 0xD2, 0xC8), RGB(0xC8, 0x65, 0x41) },	// 11 night amber
+		{ RGB(0x0C, 0x02, 0x02), RGB(0x15, 0x03, 0x03), RGB(0x1D, 0x04, 0x04), RGB(0x3A, 0x08, 0x08), RGB(0xF1, 0xC5, 0xC5), RGB(0xD0, 0x39, 0x39) },	// 12 night red
+		{ RGB(0x03, 0x0B, 0x03), RGB(0x05, 0x13, 0x05), RGB(0x07, 0x1A, 0x07), RGB(0x0D, 0x35, 0x0D), RGB(0xCC, 0xEA, 0xCC), RGB(0x51, 0xB8, 0x51) },	// 13 night green
+		{ RGB(0x03, 0x06, 0x0A), RGB(0x05, 0x0B, 0x12), RGB(0x07, 0x0F, 0x19), RGB(0x0F, 0x1E, 0x33), RGB(0xCC, 0xD9, 0xEA), RGB(0x51, 0x7C, 0xB8) },	// 14 night blue
 	};
-	if (t < 0 || t > 8) t = 0;
+	if (t < 0 || t > 14) t = 0;
 	for (int i = 0; i < 6; i++) gfx_pal[i] = th[t][i];
+	gfx_out_mode = (uint8_t)(t == 9 ? 1 : t >= 11 ? t - 9 : 0);	// dark keeps the WaveX colours
+	out_in = 1; out_out = 1;			// the last colour converted, for the new theme
+}
+// The APRS+ themes also change what goes to the panel (disp_color, disp_push), so that every colour fits the
+// theme's scale: on the light theme the fixed colours become darker ones (white text on them
+// stays readable); on the night themes every colour joins the scale: the accent (blue, cyan, green, teal, purple),
+// the warning (orange, yellow) and the danger (red, pink) of the scale, the white of the pills in the text
+// colour, and anything else (icons, blends, the S-meter) by its brightness from the background to the text
+color_t gfx_out_px(color_t c)
+{
+	static const color_t from[9] = { C_BLUE, C_CYAN, C_TEAL, C_GREEN, C_PURPLE, C_ORANGE, C_YELLOW, C_RED, C_PINK };
+	static const uint8_t kind[9] = { 0, 0, 0, 1, 0, 2, 2, 3, 3 };	// accent, ok, warning, danger
+	static const color_t to[5][4] = {
+		{ RGB(0x0B, 0x6A, 0xA8), RGB(0x0A, 0x7A, 0x4B), RGB(0x8A, 0x5A, 0x00), RGB(0xB3, 0x26, 0x1E) },	// light
+		{ RGB(0x99, 0x4B, 0x24), RGB(0x99, 0x4B, 0x24), RGB(0x98, 0x60, 0x0B), RGB(0xCC, 0x11, 0x00) },	// amber
+		{ RGB(0x95, 0x23, 0x23), RGB(0x95, 0x23, 0x23), RGB(0xA5, 0x37, 0x09), RGB(0xEB, 0x00, 0x00) },	// red
+		{ RGB(0x2D, 0x76, 0x2D), RGB(0x2D, 0x76, 0x2D), RGB(0x67, 0x82, 0x17), RGB(0xA9, 0x6D, 0x04) },	// green
+		{ RGB(0x2D, 0x6D, 0x9A), RGB(0x2D, 0x6D, 0x9A), RGB(0x2B, 0x82, 0x82), RGB(0xD9, 0x12, 0x33) },	// night blue
+	};
+	if (c == out_in) return out_out;
+	color_t o = c;
+	int m = gfx_out_mode - 1, hit = 0;
+	for (int i = 0; i < 9; i++) if (c == from[i]) { o = to[m][kind[i]]; hit = 1; break; }
+	if (!hit && m > 0) {				// night
+		int own = 0;
+		for (int i = 0; i < 6; i++) if (c == gfx_pal[i]) own = 1;
+		if (c == C_WHITE) o = C_TEXT;
+		else if (!own) {
+			unsigned r = (c >> 11) << 3, g = ((c >> 5) & 63) << 2, b = (c & 31) << 3, v = (77 * r + 150 * g + 29 * b) >> 8;
+			color_t t = C_TEXT, k = C_BG;
+			unsigned R = ((k >> 11) * (255 - v) + (t >> 11) * v) / 255, G = (((k >> 5) & 63) * (255 - v) + ((t >> 5) & 63) * v) / 255;
+			unsigned B = ((k & 31) * (255 - v) + (t & 31) * v) / 255;
+			o = (color_t)((R << 11) | (G << 5) | B);
+		}
+	}
+	out_in = c; out_out = o;
+	return o;
 }
 
 color_t gfx_blend(color_t fg, color_t bg, unsigned a)	// a: 0..15

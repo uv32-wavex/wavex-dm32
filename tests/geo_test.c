@@ -8,6 +8,7 @@
 #include "../src/geo.h"
 double m_sin(double x) { return sin(x); } double m_cos(double x) { return cos(x); } double m_sqrt(double x) { return sqrt(x); }
 double m_atan2(double y, double x) { return atan2(y, x); } double m_asin(double x) { return asin(x); }
+double m_fmod(double x, double y) { double r = fmod(x, y); return r < 0 ? r + y : r; }
 
 static int checks, fails;
 #define NEAR(v, want, tol, what) do { checks++; double _v = (v); if (fabs(_v - (want)) > (tol)) { fails++; printf("FAIL %s: %.5f, want %.5f\n", what, _v, (double)(want)); } } while (0)
@@ -34,6 +35,13 @@ int main(void)
 	char t[9];
 	geo_locator(3662000, -635000, 6, t); CHECK(!strcmp(t, "IM66to"), "locator Rota");
 	geo_locator(4071280, -7400600, 8, t); CHECK(!strcmp(t, "FN20xr91"), "locator New York, 8"); geo_locator(4071280, -7400600, 4, t); CHECK(!strcmp(t, "FN20"), "locator, 4");
+	// the sun's altitude, against PyEphem (pressure 0, no refraction)
+	NEAR(geo_sun_alt(2461386.0180556, 36.62, -6.36), 30.333, 0.3, "sun Rota noon");
+	NEAR(geo_sun_alt(2461386.2201389, 36.62, -6.36), -2.108, 0.3, "sun Rota sunset");
+	NEAR(geo_sun_alt(2461386.0416667, 40.7128, -74.006), 6.982, 0.3, "sun New York morning");
+	NEAR(geo_sun_alt(2461385.9583333, 69.65, 18.96), -2.757, 0.3, "sun Tromso polar night");
+	NEAR(geo_sun_alt(2461212.5833333, -33.87, 151.21), 32.686, 0.3, "sun Sydney winter noon");
+	NEAR(geo_sun_alt(2461213.0, 51.4779, 0), 61.957, 0.3, "sun Greenwich solstice");
 	printf("%d checks, %d failed\n", checks, fails);
 	return fails != 0;
 }

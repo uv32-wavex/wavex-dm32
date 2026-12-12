@@ -101,3 +101,16 @@ double wmm_declination(double lat, double lon, double alt_km, double year)
 	double xg = xx * m_cos(psi) - zz * m_sin(psi);
 	return m_atan2(yy, xg) / RAD;
 }
+
+// The sun's altitude, degrees (refraction not added): the low-precision solar coordinates of the Astronomical Almanac
+// (0.01 degree from 1950 to 2050), for the automatic theme: light while the sun is up
+double geo_sun_alt(double jd, double lat, double lon)
+{
+	double n = jd - 2451545.0;
+	double L = m_fmod(280.460 + 0.9856474 * n, 360.0), g = m_fmod(357.528 + 0.9856003 * n, 360.0) * RAD;
+	double lam = (L + 1.915 * m_sin(g) + 0.020 * m_sin(2 * g)) * RAD, eps = (23.439 - 0.0000004 * n) * RAD;
+	double ra = m_atan2(m_cos(eps) * m_sin(lam), m_cos(lam)), dec = m_asin(m_sin(eps) * m_sin(lam));
+	double gmst = m_fmod(280.46061837 + 360.98564736629 * n, 360.0) * RAD;
+	double ha = gmst + lon * RAD - ra;
+	return m_asin(m_sin(lat * RAD) * m_sin(dec) + m_cos(lat * RAD) * m_cos(dec) * m_cos(ha)) / RAD;
+}

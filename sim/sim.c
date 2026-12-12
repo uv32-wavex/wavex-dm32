@@ -24,8 +24,8 @@ static void put(color_t c)
 	if (cx >= 0 && cx < LCD_W && cy >= 0 && cy < LCD_H) fb[cy][cx] = c;
 	if (++cx >= wx + ww) { cx = wx; cy++; }
 }
-void disp_color(color_t c, uint32_t n) { while (n--) put(c); }
-void disp_push(const color_t *px, uint32_t n) { while (n--) put(*px++); }
+void disp_color(color_t c, uint32_t n) { c = gfx_out(c); while (n--) put(c); }
+void disp_push(const color_t *px, uint32_t n) { while (n--) put(gfx_out(*px++)); }
 
 static int key_of(const char *s)
 {
@@ -171,6 +171,7 @@ int main(int argc, char **argv)
 				rv.rx = 1; ui_redraw(); for (int ms = 0; ms < 300; ms += 10) ui_tick(10);
 				continue;
 			}
+			if (!strncmp(t, "theme:", 6)) { void ui_demo_theme(int); ui_demo_theme(atoi(t + 6)); continue; }	// pictures: a theme by its number
 			if (!strncmp(t, "tz:", 3)) { void ui_demo_tz(int); ui_demo_tz(atoi(t + 3)); continue; }	// pictures: a time zone by its number (6 Eastern)
 			if (!strcmp(t, "crash")) { void ui_crash_screen(uint32_t, uint32_t); ui_crash_screen(2, 0x0301ABCDu); continue; }	// what a crash shows
 			if (!strcmp(t, "quiet")) { void sim_stations(int n); sim_stations(0); continue; }	// tests: nothing on the air

@@ -44,6 +44,9 @@ typedef struct { uint8_t h, asc; uint16_t n; const glyph_t *g; const uint8_t *bi
 // The display below this layer: a window, then that many pixels in order
 void disp_init(void);
 void disp_window(int x, int y, int w, int h);
+extern uint8_t gfx_out_mode;			// 0 as drawn; 1, 2 the APRS+ dark and light accents; 3 night red
+color_t gfx_out_px(color_t c);
+static inline color_t gfx_out(color_t c) { return gfx_out_mode ? gfx_out_px(c) : c; }
 void disp_color(color_t c, uint32_t n);
 void disp_push(const color_t *px, uint32_t n);
 
