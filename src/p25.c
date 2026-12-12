@@ -387,7 +387,7 @@ static int head(const int8_t *sy, int n)
 	}
 }
 
-static const fsk4_cfg_t cfg = { 5, fs, 24, 864, frame, head, 360, 0 };
+static const fsk4_cfg_t cfg = { 5, fs, 24, 864, frame, head, 360, 0, 1 };	// (EA7JRS: integrate and dump)
 void p25_start(void) { memset(&p25, 0, sizeof p25); fec_init(); p25.alg = 0x80; ham_votes = 0; lc_init(); vf_head = vf_tail = 0; conceal_reset(&p25_conceal); imbe_init(); fsk4_start(&cfg); }
 void p25_rx_reset(void) { fsk4_start(&cfg); p25.active = 0; p25.alg = 0x80; vf_tail = vf_head; conceal_reset(&p25_conceal); }	// (the last call's encryption forgotten)	// a new frequency
 // EA7JRS: where the P25 time goes (84 MHz ticks, for Radio check): the demodulator, the frames' codes, the vocoder

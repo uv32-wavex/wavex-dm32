@@ -63,8 +63,26 @@ static const int16_t rrc10[31] = { 418, 410, 388, 351, 304, 249, 189, 129, 72, 2
 	-58, -39, -18, 1, 18, 31, 39, 42, 40, 34, 25, 14, 3, -7, -15 };
 // M17's: root raised cosine (0.5) for 5 samples a symbol (4800/s), +-4 symbols, the transmitter's match
 static const int16_t rrc5[21] = { 931, 845, 617, 328, 72, -87, -132, -95, -28, 22, 35, 19, -4, -16, -11, 2, 13, 12, 4, -5, -8 };
+// EA7JRS: P25's C4FM receiver (TIA-102.BAAA): integrate and dump over the symbol. The transmitter's shaping filter
+// (raised cosine times x / sin x) is made for it: the average over a symbol gives the raised cosine back, free of
+// the neighbours, and it takes out the discriminator's noise above the symbol rate. Each sample is first held within
+// +-4 levels of the frame's sync (an outer symbol is at 3): the discriminator's clicks near threshold, which a mean
+// would spread over the symbol. On the PC (tests/p25_air_test.c) voice played at C/N 6 dB goes 38 % -> 74 %, at
+// 7 dB 70 % -> 92 %, at 8 dB 90 % -> 97 %.
+static int32_t clip_lo, clip_hi;	// the click limits while a frame is sliced (equal: none)
+static int32_t dump(uint32_t p, int32_t f)
+{
+	int32_t a = 0;
+	for (int t = -2; t <= 2; t++) {
+		int32_t v = at_fr(p + (uint32_t)t, f);
+		if (clip_hi > clip_lo) v = v > clip_hi ? clip_hi : v < clip_lo ? clip_lo : v;
+		a += v;
+	}
+	return a * 205 >> 10;		// / 5
+}
 static int32_t val(uint32_t p, int32_t f)	// the value a symbol is decided on, at sample p + f/256
 {
+	if (c->idump) return dump(p, f);
 	if (c->rrc5) {
 		int32_t acc = rrc5[0] * at_fr(p, f);
 		for (int t = 1; t <= 20; t++) acc += rrc5[t] * (at_fr(p + (uint32_t)t, f) + at_fr(p - (uint32_t)t, f));
@@ -134,6 +152,7 @@ static void slice(uint32_t nx, int32_t nf)	// the frame between this sync and th
 	static int32_t k_dc, k_g; static int k_pol;
 	if (start_ok || !k_g) { level(base, bf, &dc, &g, &pol); k_dc = dc; k_g = g; k_pol = pol; fsk4_pol = pol; }
 	else { dc = k_dc; g = k_g; pol = k_pol; }	// no sync where this frame starts: the levels of the last one that had it
+	clip_lo = dc - 4 * g; clip_hi = dc + 4 * g;		// (EA7JRS: P25's click limits; only dump() uses them)
 	for (int j = 0; j < fsyms && j < (int)sizeof syms; j++) {
 		int64_t off = (int64_t)span * j / fsyms + bf;
 		uint32_t p = base + (uint32_t)(off >> 8);
@@ -141,6 +160,7 @@ static void slice(uint32_t nx, int32_t nf)	// the frame between this sync and th
 		int32_t v = (val(p, f) - dc) * pol;
 		syms[j] = decide(v, g, &rel[j]);
 	}
+	clip_lo = clip_hi = 0;
 	c->frame(syms, fsyms);
 }
 

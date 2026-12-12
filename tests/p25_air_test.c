@@ -1,9 +1,9 @@
 // Copyright (C) 2026 Manuel - EA7JRS. SPDX-License-Identifier: GPL-3.0-or-later
-// P25 over the air, on the PC: LDU1 / LDU2 frames with random IMBE code words, C4FM (raised cosine, +-600 / +-1800 Hz)
+// P25 over the air, on the PC: LDU1 / LDU2 frames with random IMBE code words, C4FM (TIA-102.BAAA's pulse, +-600 / +-1800 Hz)
 // at 48 kHz, white noise at a carrier-to-noise ratio in 12.5 kHz (and, with -f, Rayleigh fading at a Doppler in Hz),
 // the radio's way: a 12.5 kHz channel filter, an FM discriminator, 8 kHz. Then the firmware's own fsk4.c and p25.c.
 // For each C/N: how many code words came out right (u0-u3 as sent), wrong, or not at all, and what conceal.c plays.
-// Usage: p25_air_test [-f doppler_hz] [-s seconds] [cn_db ...]   (default 4 to 16 dB)
+// Usage: p25_air_test [-r] [-f doppler_hz] [-s seconds] [cn_db ...]   (default 4 to 16 dB; -r: raised cosine alone)
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -90,6 +90,31 @@ static void fir_run(fir_t *f, double *re, double *im)
 static double rc(double t) { double a = 0.2; if (fabs(t) < 1e-9) return 1; double d = 1 - 4 * a * a * t * t;
 	if (fabs(d) < 1e-9) return M_PI / 4 * sin(M_PI * t) / (M_PI * t); return sin(M_PI * t) / (M_PI * t) * cos(M_PI * a * t) / d; }
 
+// EA7JRS: the C4FM transmitter as TIA-102.BAAA has it: the raised cosine (alpha 0.2) times the shaping filter
+// P(f) = (pi f / 4800) / sin(pi f / 4800), so that the receiver's integrate-and-dump over a symbol gives the raised
+// cosine back. The pulse at 10 samples a symbol, +-4 symbols, scaled so its one-symbol average at the centre is 1.
+// (-r: the raised cosine alone, as before)
+static double c4fm[81]; static int plain_rc;
+static void c4fm_make(void)
+{
+	for (int k = 0; k <= 80; k++) {
+		double t = (k - 40) / 10.0 / 4800.0, h = 0, df = 0.5;
+		for (double f = df / 2; f < 2880; f += df) {
+			double H = f < 1920 ? 1 : 0.5 * (1 + cos(M_PI * (f - 1920) / 960)), x = M_PI * f / 4800;
+			h += H * x / sin(x) * cos(2 * M_PI * f * t) * df;
+		}
+		c4fm[k] = h;
+	}
+	double a = 0; for (int k = 35; k <= 45; k++) a += (k == 35 || k == 45 ? 0.5 : 1) * c4fm[k]; a /= 10;
+	for (int k = 0; k <= 80; k++) c4fm[k] /= a;
+}
+static double pulse(double t)	// t in symbols from the centre
+{
+	if (plain_rc) return rc(t);
+	double x = t * 10 + 40; int i = (int)floor(x); if (i < 0 || i >= 80) return 0;
+	return c4fm[i] + (x - i) * (c4fm[i + 1] - c4fm[i]);
+}
+
 static double r_play, r_right; static int r_wrongplay, r_sent;
 static void run(double cn_db, double doppler, int seconds, int seed)
 {
@@ -115,7 +140,7 @@ static void run(double cn_db, double doppler, int seconds, int seed)
 			hist[7] = sym[k] * 600.0; hn++;
 			for (int s = 0; s < sps; s++, t++) {
 				double f = 0;
-				for (int j = 0; j < 8; j++) f += hist[j] * rc((s / sps) + (3.5 - j));	// centred four symbols back
+				for (int j = 0; j < 8; j++) f += hist[j] * pulse((s / sps) + (3.5 - j));	// centred four symbols back
 				ph += 2 * M_PI * f / fs;
 				double re = cos(ph), im = sin(ph);
 				if (doppler > 0) {
@@ -152,13 +177,15 @@ int main(int argc, char **argv)
 	for (int i = 1; i < argc; i++) {
 		if (!strcmp(argv[i], "-f") && i + 1 < argc) dop = atof(argv[++i]);
 		else if (!strcmp(argv[i], "-s") && i + 1 < argc) secs = atoi(argv[++i]);
+		else if (!strcmp(argv[i], "-r")) plain_rc = 1;
 		else if (n < 32) cn[n++] = atof(argv[i]);
 	}
-	fec_init();
+	fec_init(); c4fm_make();
 	if (argc > 1 && !strcmp(argv[1], "-c")) {	// make test: what the soft decoding, the table and the flywheel give (EA7JRS)
 		run(30, 0, 20, 1); CHECK(r_play > 98 && !r_wrongplay, "a clean signal: every frame after the first plays");
 		run(9, 0, 60, 2); CHECK(r_play > 93 && r_wrongplay * 100 <= r_sent, "C/N 9 dB: over 93 %% plays (79 %% by hard decision), under 1 %% of it wrong");
 		run(8, 0, 60, 3); CHECK(r_play > 80 && r_wrongplay * 100 <= r_sent, "C/N 8 dB: over 80 %% plays (57 %% by hard decision), under 1 %% of it wrong");
+		run(7, 0, 60, 5); CHECK(r_play > 85 && r_wrongplay * 100 <= r_sent, "C/N 7 dB: over 85 %% plays (70 %% sampling the symbol centre), under 1 %% of it wrong");
 		run(12, 10, 60, 4); CHECK(r_play > 75 && r_wrongplay * 100 <= r_sent, "fading at 10 Hz, C/N 12 dB: over 75 %% plays, under 1 %% of it wrong");
 		printf("%d failed\n", fails);
 		return fails != 0;

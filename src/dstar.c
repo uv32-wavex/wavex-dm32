@@ -129,7 +129,7 @@ static void frame(const int8_t *s, int n)
 	chunk = (chunk + 1) % 3;		// counted from the lock (a pattern like the sync can turn up in voice bits)
 	(void)n;
 }
-static fsk4_cfg_t cfg = { 5, sync_syms, 24, 672, frame, 0, 0, 0 };
+static fsk4_cfg_t cfg = { 5, sync_syms, 24, 672, frame, 0, 0, 0, 0 };
 void dstar_start(void)
 {
 	for (int i = 0; i < 24; i++) sync_syms[i] = (int8_t)(gl(SLOW_SYNC, i) ? 3 : -3);

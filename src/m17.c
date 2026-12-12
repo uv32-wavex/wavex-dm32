@@ -224,7 +224,7 @@ static void frame(const int8_t *s, int n)
 	if (fn & 0x8000) m17.active = 0;			// the last frame of the stream
 	(void)n;
 }
-static fsk4_cfg_t cfg = { 5, str_sync, 8, 192, frame, 0, 0, 1 };
+static fsk4_cfg_t cfg = { 5, str_sync, 8, 192, frame, 0, 0, 1, 0 };
 void m17_start(void)
 {
 	memset(&m17, 0, sizeof m17); lich_have = 0; vq_h = vq_t = 0; fn_prev = 0x7FFF; fn_run = 0;
