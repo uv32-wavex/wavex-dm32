@@ -119,9 +119,27 @@ static void writing(void)
 	CHECK(!strcmp(info, "=3638.04N/00609.62W>090/027!W77!x"), "plain out '%s'", info);
 }
 
+static void qsy(void)	// APRS QSY (FREQSPEC), with the APRS LoRa+ tracker's cases
+{
+	aprs_qsy_t q;
+	CHECK(aprs_qsy(0, "146.940MHz T100 -060 R25k Club net", &q) && q.hz == 146940000 && q.tone == 1000 && !q.rtone && q.said_offset && q.offset == -600000 && q.range_km == 25 && !q.narrow, "full: %u %d %d %d", (unsigned)q.hz, q.tone, q.offset, q.range_km);
+	CHECK(aprs_qsy(0, "145.600MHz", &q) && q.offset == -600000 && !q.said_offset && !q.tone, "R1 repeater, usual offset %d", q.offset);
+	CHECK(aprs_qsy(0, "438.625MHz c088 -760", &q) && q.tone == 885 && q.rtone == 885 && q.narrow && q.offset == -7600000, "TSQL narrow: %d %d", q.tone, q.offset);
+	CHECK(aprs_qsy(0, "145.500MHz Toff", &q) && q.said_offset && q.offset == 0 && !q.tone, "simplex, no tone");
+	CHECK(aprs_qsy(0, "443.025MHz D023 +500", &q) && q.tone == (0x8000 | 023) && q.rtone == q.tone && q.offset == 5000000, "DCS 023: %04X", q.tone);
+	CHECK(aprs_qsy(0, "147.120MHz T100", &q) && q.offset == 600000 && aprs_qsy(0, "439.100MHz", &q) && q.offset == -7600000, "usual offsets: 147.12 +, 439.1 -7.6");
+	CHECK(aprs_qsy(0, "146.52 MHz", &q) && q.hz == 146520000 && !q.offset, "two decimals and a space");
+	CHECK(aprs_qsy("146.94-R", "", &q) && q.hz == 146940000 && q.offset == -600000, "object name");
+	CHECK(aprs_qsy("443.225NY", "443.225MHz C141 +500 R40m", &q) && q.hz == 443225000 && q.tone == 1413 && q.rtone == 1413 && q.offset == 5000000 && q.range_km == 64, "object that says it again: %d %d %d", q.tone, q.offset, q.range_km);
+	CHECK(aprs_qsy(0, "145.662MHz 1750 R10m", &q) && q.burst && q.range_km == 16, "1750 burst, 10 miles");
+	CHECK(!aprs_qsy(0, "Hello 145.600MHz", &q) && !aprs_qsy(0, "145.600", &q), "only at the start, with MHz");
+	CHECK(aprs_qsy(0, "145.600MHz T099", &q) && !q.tone, "not a CTCSS tone: stops there");
+}
+
 void aprs_fmt_tests(int *checks, int *fails)
 {
 	C = checks; F = fails;
 	reading();
 	writing();
+	qsy();
 }

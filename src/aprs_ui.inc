@@ -153,6 +153,37 @@ static void aprs_info_line(int *y, const char *a, const char *b)
 	text_fit(&f_small, 74, *y - 2, b, C_TEXT, C_CARD, 208);
 	*y += 22;
 }
+// APRS QSY (EA7JRS): the voice frequency a station or object announces ("146.940MHz T100 -060"); 0 on its card tunes
+// the VFO there in FM, with the offset and tones as Settings rows (so they stay and show), as the APRS LoRa+ tracker does
+static int aprs_qsy_of(const station_t *st, aprs_qsy_t *q) { return aprs_qsy(st->flags & ST_OBJ ? st->call : 0, st->text, q); }
+static char *aprs_put_qsy(char *p, const aprs_qsy_t *q)	// "146.940 -0.6 T100.0"
+{
+	p = put_freq(p, q->hz, 3);
+	if (q->offset) { int32_t o = q->offset < 0 ? -q->offset : q->offset; p = put_s(p, q->offset < 0 ? " -" : " +"); p = put_u(p, (uint32_t)o / 1000000u, 1, ' '); if (o % 1000000) { *p++ = '.'; p = put_u(p, (uint32_t)o / 100000u % 10, 1, ' '); } }
+	if (q->tone & 0x8000) { p = put_s(p, " D"); p = put_u(p, (uint32_t)((q->tone >> 6 & 7) * 100 + (q->tone >> 3 & 7) * 10 + (q->tone & 7)), 3, '0'); }
+	else if (q->tone) { p = put_s(p, q->rtone ? " C" : " T"); p = put_u(p, q->tone / 10u, 1, ' '); }	// (as the beacon writes it: T100, C141)
+	if (q->burst) p = put_s(p, " 1750");
+	if (q->narrow) p = put_s(p, " N");
+	*p = 0; return p;
+}
+static void qsy_row(int i, int v) { settings[i].v = (uint8_t)v; *slot(i) = (uint8_t)v; settings_apply(i); }
+static int qsy_dcs_row(uint16_t t) { if (!(t & 0x8000)) return 0; for (int i = 0; i < 104; i++) if (dcs_codes[i] == (t & 0x1FF)) return i + 1 + (t & 0x4000 ? 104 : 0); return 0; }
+static int qsy_ctcss_row(uint16_t t) { if (!t || (t & 0x8000)) return 0; for (int i = 1; i < (int)(sizeof ctcss / sizeof ctcss[0]); i++) if (ctcss[i] == t) return i; return 0; }
+static void aprs_qsy_tune(const aprs_qsy_t *q)
+{
+	if (rv.scan) radio_scan(0);
+	settings[SET_MODE].v = 0; settings_apply(SET_MODE);	// FM
+	radio_vfo(q->hz);
+	int o = OFFS_CUSTOM;
+	for (int i = 0; i < OFFS_CUSTOM; i++) if (offs_hz[i] == q->offset) { o = i; break; }
+	if (o == OFFS_CUSTOM) memcpy(&saved.x[126], &q->offset, 4);	// (the typed offset's bytes)
+	settings[SET_OFFS].v = (uint8_t)o; *slot(SET_OFFS) = (uint8_t)o; radio_set_offset(q->offset);
+	qsy_row(SET_DCS, 0); qsy_row(SET_TONE, qsy_ctcss_row(q->tone)); if (q->tone & 0x8000) qsy_row(SET_DCS, qsy_dcs_row(q->tone));
+	qsy_row(SET_RDCS, 0); qsy_row(SET_RTONE, qsy_ctcss_row(q->rtone)); if (q->rtone & 0x8000) qsy_row(SET_RDCS, qsy_dcs_row(q->rtone));
+	qsy_row(SET_BW, !q->narrow);
+	settings_dirty();
+	char t[40]; aprs_put_qsy(put_s(t, "QSY "), q); toast(t);
+}
 static void aprs_info_draw(void)
 {
 	if (aprs_info_i >= nstations) { aprs_v = AV_LIST; return; }
@@ -209,6 +240,11 @@ static void aprs_info_draw(void)
 		{ int u = ui_units(); p = put_u(p, (uint32_t)(u == 2 ? (km * 621 + 500) / 1000 : u == 1 ? (km * 540 + 500) / 1000 : km), 1, ' '); put_s(p, unit_dist[u]); }
 		aprs_info_line(&y, "Range", t);
 	}
+	{ aprs_qsy_t q;
+	  if (aprs_qsy_of(st, &q)) {
+		aprs_put_qsy(t, &q); aprs_info_line(&y, "QSY", t);
+		if (q.range_km && !st->phg_km) { int u = ui_units(), km = q.range_km; p = put_s(t, "about "); p = put_u(p, (uint32_t)(u == 2 ? (km * 621 + 500) / 1000 : u == 1 ? (km * 540 + 500) / 1000 : km), 1, ' '); put_s(p, unit_dist[u]); aprs_info_line(&y, "Range", t); }
+	  } }
 	p = put_s(t, st->via[0] ? st->via : "direct"); p = put_s(p, "  "); put_s(p, st->kind == RXK_FX25 ? "FX.25" : st->kind == RXK_IL2P ? "IL2P" : "AX.25");
 	aprs_info_line(&y, "Heard", t);
 	p = aprs_put_hm(t, st->hour, st->minute); p = put_s(p, "  x"); put_u(p, st->count, 1, ' ');
@@ -219,7 +255,8 @@ static void aprs_info_draw(void)
 		int n = text_wrap(st->text, ln);
 		for (int l = 0; l < n && y < 262; l++) { gfx_text(&f_tiny, 14, y, ln[l], C_TEXT, C_CARD); y += 16; }
 	}
-	gfx_text_c(&f_tiny, SAFE_W / 2, 288, st->flags & ST_OBJ ? "#: GO TO   Up Dn: next   Back" : "OK: message  #: GO TO  Up Dn", C_DIM, C_BG);
+	aprs_qsy_t qq; int qsy = aprs_qsy_of(st, &qq);
+	gfx_text_c(&f_tiny, SAFE_W / 2, 288, st->flags & ST_OBJ ? (qsy ? "0: QSY  #: GO TO  Up Dn: next" : "#: GO TO   Up Dn: next   Back") : qsy ? "OK: msg  0: QSY  #: GO TO" : "OK: message  #: GO TO  Up Dn", C_DIM, C_BG);
 }
 
 // ---- messages ----
@@ -545,6 +582,13 @@ static void aprs_key(int k)
 		if (k == K_HASH && aprs_info_i < nstations) {		// GO TO: the compass, pointing at this station
 			const station_t *st = &stations[aprs_info_i];
 			if (st->lat_e5 == 0x7FFFFFFF) toast("Station has no position"); else nav_goto(1, st->call, st->lat_e5, st->lon_e5);
+			return;
+		}
+		if (k == K_0 && aprs_info_i < nstations) {		// QSY: to the frequency it announces
+			aprs_qsy_t q;
+			if (!aprs_qsy_of(&stations[aprs_info_i], &q)) toast("No frequency announced");
+			else if (q.hz < 16000000 || q.hz > rf_rx_max()) toast("Out of this radio's range");
+			else aprs_qsy_tune(&q);
 			return;
 		}
 		if ((k == K_OK || k == K_1) && aprs_info_i < nstations && !(stations[aprs_info_i].flags & ST_OBJ)) {

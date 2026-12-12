@@ -3,6 +3,9 @@
 [x] works on the radio  [b] built and checked in the simulator, not yet on the radio  [ ] to do
 
 
+## APRS QSY (EA7JRS, on 1.4)
+- [b] A station's or object's card shows the voice frequency it announces (APRS 1.2 FREQSPEC: "146.940MHz T100 -060 R25k", or an object named "146.94-R"): frequency, offset (the band's usual one when not said), tone (T to send, C both ways, D a DCS code, lower case narrow, Toff), range; 0 tunes the VFO there in FM with those as Settings rows (as the APRS LoRa+ tracker's QSY)
+
 ## 1.4
 - [x] P25 receive: damaged voice frames repeated or muted (TIA-102.BABA), no squawks; receive audio collected by a timer interrupt, no drop-outs while the screen updates; same repeat and mute on NXDN, YSF, dPMR
 - [x] Digital transmit (P25, NXDN, YSF, M17, D-STAR) keeps up when the main loop is slow; P25 voice unit built in the slot interrupt when the queue runs low; PTT again while an over ends starts a new one
