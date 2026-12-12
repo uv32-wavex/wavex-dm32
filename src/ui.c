@@ -946,20 +946,28 @@ static void tile(int i)
 {
 	int sel = i == app_i;
 	if (i >= NV) {
-		int k = i - NV, cx = 34 + k * 50, y = 266;
-		gfx_round(cx - 20, y - 2, 40, 40, 11, sel ? C_TEXT : C_GROUP, C_GROUP);
-		gfx_round(cx - 18, y, 36, 36, 9, dock[k].color, sel ? C_TEXT : C_GROUP);
-		gfx_icon(cx - 10, y + 8, icons_small[dock[k].icon], ICON_SMALL, C_WHITE, dock[k].color);
+		int k = i - NV, cx = 30 + k * 160 / 3, y = 266;	// 5px in from the dock's sides, as top and bottom
+		color_t c = dock[k].color;
+		if (sel) gfx_round_ring(cx - 19, y - 1, 38, 38, 10, 3, C_TEXT, c, C_GROUP);
+		else gfx_round(cx - 18, y, 36, 36, 9, c, C_GROUP);
+		gfx_icon(cx - 10, y + 8, icons_small[dock[k].icon], ICON_SMALL, C_WHITE, c);
 		return;
 	}
 	int page = i / PAGE, k = i - page * PAGE;
 	int cx = 37 + (k % 3) * 73, y = 27 + (k / 3) * 73;	// rows 73 apart: the page dots get their own line
-	color_t under = C_BG;
-	gfx_round(cx - 29, y - 3, 58, 58, 16, sel ? C_TEXT : under, under);
-	gfx_round(cx - 26, y, 52, 52, 13, APP(i).color, sel ? C_TEXT : under);
-	gfx_icon(cx - 15, y + 11, icons[APP(i).icon], ICON_SIZE, C_WHITE, APP(i).color);
+	color_t under = C_BG, c = APP(i).color;
+	gfx_round(cx - 29, y - 3, 58, 58, 16, under, under);
+	if (sel) gfx_round_ring(cx - 27, y - 1, 54, 54, 14, 3, C_TEXT, c, under);
+	else gfx_round(cx - 26, y, 52, 52, 13, c, under);
+	gfx_icon(cx - 15, y + 11, icons[APP(i).icon], ICON_SIZE, C_WHITE, c);
 	gfx_fill(cx - 36, y + 56, 72, 15, under);
-	gfx_text_c(&f_tiny, cx, y + 57, APP(i).name, sel ? C_TEXT : C_DIM, under);
+	gfx_text_c(&f_tiny, cx, y + 54, APP(i).name, sel ? C_TEXT : C_DIM, under);
+}
+
+static void dock_draw(void)
+{
+	gfx_round(7, 261, 206, 46, 14, C_GROUP, C_BG);	// tile radius 9 + the 5px gap
+	for (int k = 0; k < 4; k++) tile(NV + k);
 }
 
 static void apps_draw(void)
@@ -970,8 +978,7 @@ static void apps_draw(void)
 	for (int i = page * PAGE; i < NV && i < page * PAGE + PAGE; i++) tile(i);
 	for (int p = 0; p < NPAGES; p++)
 		gfx_round(SAFE_W / 2 - NPAGES * 6 + p * 12 + 3, 250, 6, 6, 3, p == page ? C_TEXT : C_SEP, C_BG);
-	gfx_round(8, 262, 204, 44, 16, C_GROUP, C_BG);
-	for (int k = 0; k < 4; k++) tile(NV + k);
+	dock_draw();
 }
 
 static void open_app(int id);
@@ -1035,7 +1042,11 @@ static void apps_key(int k)
 	int npage = app_i < NV ? app_i / PAGE : page;
 	if (app_i < NV) page_last = npage;
 	if (npage != page && app_i < NV) { apps_draw(); return; }
-	if (old != app_i) { tile(old); tile(app_i); }
+	if (old != app_i) {
+		if (old < NV) tile(old);
+		if (app_i < NV) tile(app_i);
+		if (old >= NV || app_i >= NV) dock_draw();
+	}
 }
 
 // ---- an app's page: the status bar, a title, a body ----
