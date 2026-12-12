@@ -7,6 +7,8 @@
 #include "../src/gfx.h"
 #include "../src/ui.h"
 #include "../src/gps.h"
+#include "../src/tonefind.h"
+#include "../src/fmath.h"
 #include "../src/radio.h"
 #include "../src/settings.h"
 #include "../src/p25.h"
@@ -118,6 +120,14 @@ int main(int argc, char **argv)
 			if (!strncmp(t, "gpslost:", 8)) {	// APRS+: the fix lost so many seconds ago
 				const char *l = "$GNRMC,083016.00,V,,,,,,,061226,,,N*6E\r\n"; for (const char *q = l; *q; q++) gps_byte(*q);
 				gps_tick((uint32_t)atoi(t + 8) * 1000u); ui_tick(1000); ui_redraw(); continue;
+			}
+			if (!strncmp(t, "tone:", 5) || !strncmp(t, "dcs:", 4)) {	// what the Tone app would hear: tone:885 (0.1 Hz), dcs:023
+				static int16_t b[256]; int c = t[0] == 't'; double hz = atoi(t + 5) / 10.0; uint32_t w = tonefind_dcs_word((uint16_t)strtol(t + 4, 0, 8));
+				for (int i = 0; i < 8000 * 5 / 2; i++) {
+					b[i & 255] = (int16_t)(c ? 1200 * m_sin(6.283185307 * hz * i / 8000.0) + rand() % 4000 - 2000 : ((w >> ((int)(i * 134.4 / 8000.0) % 23) & 1) ? 1200 : -1200) + rand() % 800 - 400);
+					if ((i & 255) == 255) tonefind_samples(b, 256);
+				}
+				ui_tick(300); ui_redraw(); continue;
 			}
 			if (!strcmp(t, "logo")) { void boot_logo(void); void boot_jingle(int, int); boot_logo(); boot_jingle(0, 1); continue; }
 			if (!strncmp(t, "sig:", 4)) { void sim_sig(char k); sim_sig(t[4]); continue; }
