@@ -655,7 +655,7 @@ static void aprs_emerg_banner(const char *call)	// an emergency heard: a red ban
 }
 static void aprs_ui_tick(void)		// every 100 ms
 {
-	{ char ec[10]; if (aprs_emerg_new(ec)) aprs_emerg_banner(ec); }
+	{ char ec[10]; if (aprs_emerg_new(ec)) { aprs_emerg_banner(ec); led_emerg_rx = 1; } }
 	emerg_arm = emerg_arm > 100 ? emerg_arm - 100 : 0;
 	int nm = aprs_msg_new(), ch = aprs_new();
 	int here = screen == S_APP && app_id == A_APRS && !call_edit;
@@ -665,6 +665,7 @@ static void aprs_ui_tick(void)		// every 100 ms
 		else if (aprs_v == AV_MSGS) aprs_msgs_draw(0);
 	}
 	if (nm) {
+		if (!(here && aprs_v == AV_MSGS)) led_unread |= 1;
 		if (here && aprs_v == AV_MSGS) { if (aprs_cfg.alert) chime(); }
 		else { if (!aprs_to[0] && aprs_nmsgs) strcpy(aprs_to, aprs_msgs[aprs_nmsgs - 1].call); aprs_banner(); }
 	}

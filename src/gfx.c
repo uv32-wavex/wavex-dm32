@@ -58,6 +58,24 @@ void gfx_round(int x, int y, int w, int h, int r, color_t c, color_t bg)
 }
 
 static void round_any(int x, int y, int w, int h, int r, color_t c, color_t bg_top, color_t bg_bot, int top, int bot);
+// Row i (from the edge) of a w-wide rectangle with corners of radius r: c, the corners' pixels blended into bg by
+// 4 x 4 sampling of the circle
+void gfx_round_row(color_t *row, int ww, int r, int i, color_t c, color_t bg)
+{
+	for (int k = 0; k < ww; k++) row[k] = c;
+	if (i >= r) return;			// between the corners
+	for (int k = 0; k < r; k++) {
+		int in = 0;
+		for (int sy = 0; sy < 4; sy++)
+			for (int sx = 0; sx < 4; sx++) {
+				int dx = 8 * r - (8 * k + 2 * sx + 1), dy = 8 * r - (8 * i + 2 * sy + 1);	// 1/8 px from centre
+				if (dx * dx + dy * dy <= 64 * r * r) in++;
+			}
+		color_t p = gfx_blend(c, bg, (unsigned)(in * 15 + 8) / 16);
+		row[k] = p;
+		row[ww - 1 - k] = p;
+	}
+}
 void gfx_round2(int x, int y, int w, int h, int r, color_t c, color_t bg_top, color_t bg_bot)
 {
 	round_any(x, y, w, h, r, c, bg_top, bg_bot, 1, 1);
@@ -76,18 +94,7 @@ static void round_any(int x, int y, int w, int h, int r, color_t c, color_t bg_t
 		color_t bg = pass ? bg_bot : bg_top;
 		// coverage of each pixel of row i in the corner, by 4x4 sampling of the circle
 		int ww = w > LCD_W ? LCD_W : w;
-		for (int k = 0; k < ww; k++) row[k] = c;
-		for (int k = 0; k < r; k++) {
-			int in = 0;
-			for (int sy = 0; sy < 4; sy++)
-				for (int sx = 0; sx < 4; sx++) {
-					int dx = 8 * r - (8 * k + 2 * sx + 1), dy = 8 * r - (8 * i + 2 * sy + 1);	// 1/8 px from centre
-					if (dx * dx + dy * dy <= 64 * r * r) in++;
-				}
-			color_t p = gfx_blend(c, bg, (unsigned)(in * 15 + 8) / 16);
-			row[k] = p;
-			row[ww - 1 - k] = p;
-		}
+		gfx_round_row(row, ww, r, i, c, bg);
 		{
 			int xx = x, cw = ww, cy = pass ? y + h - 1 - i : y + i, ch = 1, skip = 0;
 			if (xx < 0) skip = -xx;
@@ -142,6 +149,62 @@ int gfx_text(const font_t *f, int x, int y, const char *s, color_t fg, color_t b
 		x += g->adv;
 	}
 	return x;
+}
+
+// Copyright (C) 2026 Manuel - EA7JRS: text drawn without clearing first (issue #74). The panel has no frame buffer and
+// is written while it refreshes, so a clear followed by the text shows as a blink: each row here is made in RAM with its
+// background and the glyphs over it, and the rectangle goes to the panel in one window
+void gfx_text_round(int x, int y, int w, int h, int r, color_t c, color_t bg, const gfx_item_t *it, int n)
+{
+	if (2 * r > h) r = h / 2;
+	if (2 * r > w) r = w / 2;
+	if (w > SAFE_W) w = SAFE_W;
+	int x0 = x, y0 = y, cw = w, ch = h;
+	if (!clip(&x0, &y0, &cw, &ch)) return;
+	color_t row[SAFE_W];
+	disp_window(SAFE_X + x0, SAFE_Y + y0, cw, ch);
+	for (int yy = y0; yy < y0 + ch; yy++) {
+		int i = yy - y, j = y + h - 1 - yy;		// rows from the top and from the bottom
+		if (i < r) gfx_round_row(row, w, r, i, c, bg);
+		else if (j < r) gfx_round_row(row, w, r, j, c, bg);
+		else for (int k = 0; k < w; k++) row[k] = c;
+		for (int m = 0; m < n; m++) {
+			const font_t *f = it[m].f;
+			int fr = yy - it[m].y;
+			if (!f || !it[m].s || fr < 0 || fr >= f->h) continue;
+			int gx0 = it[m].x;
+			for (const char *s = it[m].s; *s && gx0 < x + w; s++) {
+				const glyph_t *g = find(f, *s);
+				if (!g) continue;
+				int gx = gx0 + g->x0, stride = (g->w + 1) / 2;
+				const uint8_t *b = f->bits + g->off + fr * stride;
+				for (int k = 0; k < g->w; k++) {
+					int px = gx + k - x;
+					if (px < 0 || px >= w) continue;
+					uint8_t v = b[k / 2], a = (k & 1) ? (v & 15) : (v >> 4);
+					if (a) row[px] = gfx_blend(it[m].fg, row[px], a);
+				}
+				gx0 += g->adv;
+			}
+		}
+		disp_push(row + (x0 - x), (uint32_t)cw);
+	}
+}
+void gfx_row(int x, int y, const color_t *px, int w)	// one row of pixels made by the caller
+{
+	int x0 = x, y0 = y, h = 1;
+	if (!clip(&x0, &y0, &w, &h)) return;
+	disp_window(SAFE_X + x0, SAFE_Y + y0, w, 1);
+	disp_push(px + (x0 - x), (uint32_t)w);
+}
+void gfx_text_panel(int x, int y, int w, int h, color_t bg, const gfx_item_t *it, int n)
+{
+	gfx_text_round(x, y, w, h, 0, bg, bg, it, n);
+}
+void gfx_text_box(const font_t *f, int x, int y, int w, int h, int tx, int ty, const char *s, color_t fg, color_t bg)
+{
+	gfx_item_t it = { f, (int16_t)(x + tx), (int16_t)(y + ty), fg, s };
+	gfx_text_panel(x, y, w, h, bg, &it, 1);
 }
 
 int gfx_text_c(const font_t *f, int cx, int y, const char *s, color_t fg, color_t bg)
