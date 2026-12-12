@@ -127,7 +127,7 @@ static const char *const v_onoff[] = { "Off", "On" };
 static const char *const v_onrev[] = { "On", "Off" };
 static const char *const v_theme[] = { "WaveX", "Night red", "Black/orange", "Light", "Deep sea", "Graphite", "Contrast", "Pink", "Auto", "Green" };	// 1.2: Green (Discord)
 static const char *const v_apath[] = { "WIDE1,2", "WIDE2-1", "WIDE2-2", "WIDE1-1", "None" };	// 1.2: the APRS path (GitHub #15)
-static const char *const v_led[] = { "Off", "RX / TX", "RX/TX + blink" };	// 1.2: the top LED (GitHub #24)
+static const char *const v_led[] = { "Off", "RX / TX", "RX/TX + blink", "All" };	// (All: led.h, Copyright (C) 2026 Manuel - EA7JRS)	// 1.2: the top LED (GitHub #24)
 static const char *const v_alock[] = { "Off", "1 min", "2 min", "5 min", "10 min" };
 static const char *const v_pin[] = { "Off", "On" };
 static const char *const v_dlevel[] = { "Off", "Auto" };
@@ -289,7 +289,7 @@ static setting_t settings[NSET] = {
 	[SET_CBREG] = { "CB band", IC_RADIO, C_ORANGE, 5, v_cbreg, 0 },
 	[SET_ZWX] = { "WaveX zone", IC_ZONES, C_TEAL, 2, v_showhide, 0 },
 	[SET_ZOLD] = { "Old zones", IC_ZONES, C_GRAY, 2, v_showhide, 0 },
-	[SET_LED] = { "LED", IC_WEATHER, C_GREEN, 3, v_led, 1 },
+	[SET_LED] = { "LED", IC_WEATHER, C_GREEN, 4, v_led, 1 },
 	[SET_APATH] = { "APRS path", IC_APRS, C_GREEN, 5, v_apath, 0 },
 	[SET_ABOUT] = { "About", IC_RADIO, C_GRAY, 0, 0, 0 },
 };
@@ -413,7 +413,11 @@ static void settings_restore(void)	// at power-on: the saved values (if any) to 
 	restoring = 0;
 }
 int ui_wake_on_signal(void) { return settings[SET_DIM].v == 1; }
-int ui_led_mode(void) { return settings[SET_LED].v; }	// 1.2: 0 off, 1 receive green / transmit red, 2 and a blink every 5 s while the screen is dim
+int ui_led_mode(void) { return settings[SET_LED].v; }
+// What the LED's All setting shows (led.h): bit 1 an emergency (yours, one received until a key, a weather alert), bit 2
+// something unread (an APRS message, a text, a page: until its app is opened)
+static uint8_t led_unread, led_emerg_rx;	// led_unread: 1 APRS, 2 text, 4 page
+int ui_led_flags(void) { return (aprs_emergency_on() || led_emerg_rx || radio_wx_alert() ? 1 : 0) | (led_unread ? 2 : 0); }	// 1.2: 0 off, 1 receive green / transmit red, 2 and a blink every 5 s while the screen is dim
 uint32_t ui_backlight_ms(void) { static const uint32_t ms[] = { 10000, 30000, 60000, 300000, 0 }; return ms[settings[SET_LIGHT].v]; }
 int ui_watchdog_on(void) { return settings[SET_WDOG].v; }
 uint32_t ui_apo_ms(void) { static const uint32_t a[] = { 0, 1800000, 3600000, 7200000, 14400000 }; return a[settings[SET_APO].v % 5]; }
@@ -2749,15 +2753,15 @@ static void open_app(int id)
 	if (id == A_ZONES) { zmap_build(); zdel_z = -1; zones_list_set(zmap_pos(radio_zone())); }
 	if (id == A_SCOPE) { scope_seen = 0; scope_start(rv.hz, spans[span_i]); }
 	if (id == A_HUNT) { if (hunt_mode) fox_peak = -200; else hunt_start(); }
-	if (id == A_TEXT) radio_text_listen(1);
+	if (id == A_TEXT) { radio_text_listen(1); led_unread &= (uint8_t)~2; }
 	if (id == A_GAME) games_open();
 	if (id == A_TOOLS) tools_list();
 	if (id == A_CB) cb_open();
 	if (id == A_TONE) tone_open();
 	if (id == A_WEATHER) weather_open();
 	if (id == A_REPEAT) repeaters_open();
-	if (id == A_APRS) aprs_open();
-	if (id == A_PAGER) pager_open();
+	if (id == A_APRS) { aprs_open(); led_unread &= (uint8_t)~1; }
+	if (id == A_PAGER) { pager_open(); led_unread &= (uint8_t)~4; }
 	if (id == A_SSTV) sstv_open();
 	if (id == A_CONTACTS) { id_edit = 0; list_set(NTGS + C_IDS, 0, contact_row); }
 	if (id == A_SAT) { sat_view = -1; sat_tuned = 0; list_set(NSATS, 0, sat_row); lst_small = 1; }
@@ -3660,7 +3664,7 @@ void ui_crash_screen(uint32_t vec, uint32_t pc)
 
 void ui_key(int k)
 {
-	idle_key_ms = 0;
+	idle_key_ms = 0; led_emerg_rx = 0;
 	radio_wake();
 	if (screen == S_PIN) { pin_key(k); return; }
 	if (screen == S_PC) { if (pc_fin) pc_leave(); return; }	// 1.3.1: a key while the PC works does nothing; after, back
@@ -3902,7 +3906,7 @@ void ui_tick(uint32_t ms)
 		}
 		tap_ms += 100;
 		aprs_ui_tick();		// APRS+: stations, messages and the message banner (aprs_ui.inc)
-		if (pocsag_new() && screen == S_APP && app_id == A_PAGER && page_view < 0) { list_set(npages, 0, pager_row); pager_draw(); }
+		{ int pn = pocsag_new(); if (pn && !(screen == S_APP && app_id == A_PAGER)) led_unread |= 4; if (pn && screen == S_APP && app_id == A_PAGER && page_view < 0) { list_set(npages, 0, pager_row); pager_draw(); } }
 		if (sstv_new() && screen == S_APP && app_id == A_SSTV) sstv_status();
 		if (screen == S_APP && app_id == A_SCOPE && scope_pass() != scope_seen) { scope_seen = scope_pass(); scope_draw_part(0); }
 		if (screen == S_APP && app_id == A_HUNT && !hunt_mode) hunt_tick();
@@ -3917,7 +3921,7 @@ void ui_tick(uint32_t ms)
 			if (wxt.n > seen_n) {
 				const wx_msg_t *m = &wxt.log[wxt.n - 1];
 				if (m->st == WX_GOT && !(screen == S_APP && app_id == A_TEXT)) {
-					text_banner(m->t, m->from);
+					text_banner(m->t, m->from); led_unread |= 2;
 				}
 				seen_n = wxt.n;
 			}
