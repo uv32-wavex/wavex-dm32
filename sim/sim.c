@@ -19,9 +19,28 @@ static int wx, wy, ww, wh, cx, cy;
 
 void disp_init(void) { memset(fb, 0, sizeof fb); }
 void disp_window(int x, int y, int w, int h) { wx = x; wy = y; ww = w; wh = h; cx = x; cy = y; }
+// Tests (SIM_FLICKER, issue #74): a pixel that a redraw sets to a colour it had neither before nor after (a clear
+// before the text) is one the real panel shows blinking
+static color_t fl_before[LCD_H][LCD_W], fl_first[LCD_H][LCD_W];
+static uint8_t fl_n[LCD_H][LCD_W];
+static int fl_on; static long fl_px, fl_ticks;
+static void fl_begin(void) { if (fl_on) { memcpy(fl_before, fb, sizeof fb); memset(fl_n, 0, sizeof fl_n); } }
+static void fl_end(void)
+{
+	if (!fl_on) return;
+	long n = 0; int x0 = LCD_W, y0 = LCD_H, x1 = -1, y1 = -1;
+	for (int y = 0; y < LCD_H; y++) for (int x = 0; x < LCD_W; x++)
+		if (fl_n[y][x] > 1 && fl_first[y][x] != fl_before[y][x] && fl_first[y][x] != fb[y][x]) {
+			n++; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+		}
+	if (n) { fl_px += n; fl_ticks++; if (fl_on > 1) printf("flicker at x %d-%d y %d-%d: %ld\n", x0 - SAFE_X, x1 - SAFE_X, y0 - SAFE_Y, y1 - SAFE_Y, n); }
+}
 static void put(color_t c)
 {
-	if (cx >= 0 && cx < LCD_W && cy >= 0 && cy < LCD_H) fb[cy][cx] = c;
+	if (cx >= 0 && cx < LCD_W && cy >= 0 && cy < LCD_H) {
+		if (fl_on) { if (!fl_n[cy][cx]) fl_first[cy][cx] = c; if (fl_n[cy][cx] < 2 && (fl_n[cy][cx] == 0 || c != fl_first[cy][cx])) fl_n[cy][cx]++; }
+		fb[cy][cx] = c;
+	}
 	if (++cx >= wx + ww) { cx = wx; cy++; }
 }
 void disp_color(color_t c, uint32_t n) { while (n--) put(c); }
@@ -40,6 +59,7 @@ int main(int argc, char **argv)
 	disp_init();
 	settings_load();
 #ifndef WASM
+	fl_on = getenv("SIM_FLICKER") ? atoi(getenv("SIM_FLICKER")) : 0;
 	if (getenv("SIM_POKE")) {	// tests: saved bytes before the first screen, "v0=0,x254=1,x230=3,f=1"
 		char pk[512]; strncpy(pk, getenv("SIM_POKE"), sizeof pk - 1); pk[sizeof pk - 1] = 0;
 		for (char *t = strtok(pk, ","); t; t = strtok(0, ",")) {
@@ -187,7 +207,7 @@ int main(int argc, char **argv)
 			if (!strcmp(t, "PTT")) { ui_ptt(1); continue; }
 			if (!strcmp(t, "PTTUP")) { ui_ptt(0); continue; }
 			if (!strncmp(t, "t:", 2)) {	// let time pass: t:500 = half a second
-				for (int ms = atoi(t + 2); ms > 0; ms -= 10) { radio_tick(10); ui_tick(10); }
+				for (int ms = atoi(t + 2); ms > 0; ms -= 10) { fl_begin(); radio_tick(10); ui_tick(10); fl_end(); }
 				continue;
 			}
 			if (!strncmp(t, "rx:", 3)) { rv.rx = 1; rv.level = (uint8_t)atoi(t + 3); ui_redraw(); continue; }
@@ -243,6 +263,7 @@ int main(int argc, char **argv)
 			if (t[0] == 'x' && i >= 0 && i < 255) printf("x%d=%d\n", i, saved.x[i]);
 		}
 	}
+	if (fl_on) printf("flicker: %ld pixels in %ld redraws\n", fl_px, fl_ticks);
 #endif
 	return 0;
 }

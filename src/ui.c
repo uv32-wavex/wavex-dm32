@@ -438,20 +438,46 @@ static void status_bar(void)
 {
 	char t[80];
 	time_text(t);
-	gfx_fill(0, 0, SAFE_W, 22, C_BG);
-	gfx_text(&f_med, 10, 0, t, C_TEXT, C_BG);
-	if (key_lock) gfx_text(&f_tiny, 74, 4, "LOCKED", C_ORANGE, C_BG);
-	if (ui_gps_on())	// a small pin: green with a fix
-		gfx_icon(134, 3, icons_small[IC_GPS], ICON_SMALL, gps.fix ? C_GREEN : C_DIM, C_BG);
-	for (int i = 0; i < 4; i++)
-		gfx_round(156 + i * 6, 15 - i * 3, 4, 4 + i * 3, 1, rv.level > i * 3 ? C_TEXT : C_SEP, C_BG);
-	int bx = 184, by = 5;
-	gfx_round(bx, by, 26, 13, 4, C_DIM, C_BG);
-	gfx_round(bx + 1, by + 1, 24, 11, 3, C_BG, C_DIM);
-	gfx_fill(bx + 26, by + 4, 2, 5, C_DIM);
-	if (!rv.battery_mv) return;		// no reading yet: an empty outline
-	int w = rv.battery * 20 / 100;
-	gfx_round(bx + 3, by + 3, w < 3 ? 3 : w, 7, 2, rv.battery > 20 ? C_TEXT : C_RED, C_BG);
+	// issue #74: the clock (and LOCKED) in one go, not cleared first: it changes every minute
+	gfx_item_t it[2] = { { &f_med, 10, 0, C_TEXT, t }, { &f_tiny, 74, 4, C_ORANGE, "LOCKED" } };
+	gfx_text_panel(0, 0, 134, 22, C_BG, it, key_lock ? 2 : 1);
+	// the GPS pin, the signal bars and the battery: made a row at a time and written once (a battery drawn as an outline
+	// and then its inside blinked each minute)
+	int gps_on = ui_gps_on(), w = rv.battery * 20 / 100, bx = 184 - 134, by = 5;
+	if (w < 3) w = 3;
+	color_t pin = gps.fix ? C_GREEN : C_DIM, lev = rv.battery > 20 ? C_TEXT : C_RED;
+	for (int y = 0; y < 22; y++) {
+		color_t row[SAFE_W - 134], tmp[26];
+		for (int k = 0; k < SAFE_W - 134; k++) row[k] = C_BG;
+		if (gps_on && y >= 3 && y < 3 + ICON_SMALL) {
+			const uint8_t *m = icons_small[IC_GPS] + (y - 3) * ((ICON_SMALL + 1) / 2);
+			for (int k = 0; k < ICON_SMALL; k++) { uint8_t v = m[k / 2]; row[k] = gfx_blend(pin, C_BG, (k & 1) ? (v & 15) : (v >> 4)); }
+		}
+		for (int i = 0; i < 4; i++) {		// the signal: four bars, round by a pixel
+			int top = 15 - i * 3, hh = 4 + i * 3;
+			if (y < top || y >= top + hh) continue;
+			int e = y - top < hh - 1 - (y - top) ? y - top : hh - 1 - (y - top);
+			gfx_round_row(tmp, 4, 1, e < 1 ? e : 1, rv.level > i * 3 ? C_TEXT : C_SEP, C_BG);
+			for (int k = 0; k < 4; k++) row[22 + i * 6 + k] = tmp[k];
+		}
+		if (y >= by && y < by + 13) {	// the battery: outline, inside, level
+			int e = y - by < by + 12 - y ? y - by : by + 12 - y;
+			gfx_round_row(tmp, 26, 4, e, C_DIM, C_BG);
+			for (int k = 0; k < 26; k++) row[bx + k] = tmp[k];
+			if (y >= by + 1 && y < by + 12) {
+				int ei = y - by - 1 < by + 11 - y ? y - by - 1 : by + 11 - y;
+				gfx_round_row(tmp, 24, 3, ei, C_BG, C_DIM);
+				for (int k = 0; k < 24; k++) row[bx + 1 + k] = tmp[k];
+			}
+			if (rv.battery_mv && y >= by + 3 && y < by + 10) {	// no reading yet: an empty outline
+				int el = y - by - 3 < by + 9 - y ? y - by - 3 : by + 9 - y;
+				gfx_round_row(tmp, w, 2, el, lev, C_BG);
+				for (int k = 0; k < w; k++) row[bx + 3 + k] = tmp[k];
+			}
+			if (y >= by + 4 && y < by + 9) row[bx + 26] = row[bx + 27] = C_DIM;
+		}
+		gfx_row(134, y, row, SAFE_W - 134);
+	}
 }
 
 static void toast_c(const char *s, color_t c)	// a toast in a colour (the mode button: the mode's own)
@@ -583,14 +609,16 @@ static void pc_tick(void)			// from ui_tick: back to the screen it was on
 #define B_Y	(HOME_Y + CARD_H + 8)
 #define G_Y	(B_Y + 72)
 
+// issue #74: the home screen's parts are drawn in place, never cleared first (a clear and then the text shows on the
+// panel as a blink). The cards themselves only on a full drawing
+static int home_full;
 static void home_name(void)
 {
-	gfx_fill(14, NAME_Y, 180, 22, C_CARD);
 	char t[80];
 	if (rv.dual == 2) { char *p = put_s(t, "B: "); put_s(p, rv.b_name); }
 	else if (fm_on) put_s(t, "FM RADIO ON");
 	else put_s(t, rv.tx ? (rv.vox ? "VOX TX" : "TX") : rv.ch ? rv.name : "VFO");	// 1.2: VOX says it keyed (Discord)
-	gfx_text(&f_med, 14, NAME_Y, t, rv.tx ? C_RED : rv.dual == 2 ? C_ORANGE : fm_on ? C_PINK : C_TEXT, C_CARD);
+	gfx_text_box(&f_med, 14, NAME_Y, 180, 22, 0, 0, t, rv.tx ? C_RED : rv.dual == 2 ? C_ORANGE : fm_on ? C_PINK : C_TEXT, C_CARD);
 	gfx_round(194, NAME_Y + 5, 12, 12, 6, rv.tx ? C_RED : rv.rx ? C_GREEN : C_CARD, C_CARD);
 }
 
@@ -598,10 +626,9 @@ static void home_freq(void)
 {
 	char t[80];
 	if (chn_entry[0]) {		// 1.1.3: typing a channel number: "CH" small, the digits big (the frequency font is digits only)
-		gfx_fill(10, FREQ_Y, 206, 46, C_CARD);
-		gfx_text(&f_small, 12, FREQ_Y + 19, "CH", C_DIM, C_CARD);
-		int x = gfx_text(&f_freq, 44, FREQ_Y, chn_entry, C_CYAN, C_CARD);
-		gfx_text(&f_tiny, x + 8, FREQ_Y + 24, "OK: go  *: MHz", C_DIM, C_CARD);
+		int x = 44 + gfx_text_w(&f_freq, chn_entry);
+		gfx_item_t it[3] = { { &f_small, 12, FREQ_Y + 19, C_DIM, "CH" }, { &f_freq, 44, FREQ_Y, C_CYAN, chn_entry }, { &f_tiny, (int16_t)(x + 8), FREQ_Y + 24, C_DIM, "OK: go  *: MHz" } };
+		gfx_text_panel(10, FREQ_Y, 206, 46, C_CARD, it, 3);
 		return;
 	} else if (entry[0]) {		// typing: "146.5--" with dashes for the digits still to come
 		char *p = t;
@@ -609,9 +636,9 @@ static void home_freq(void)
 		for (int i = 0; i < 7; i++) { if (i == (entry_big ? 4 : 3)) *p++ = '.'; *p++ = i < n ? entry[i] : '-'; }
 		*p = 0;
 	} else put_freq(t, rv.tx ? rv.tx_hz : rv.dual == 2 ? rv.b_hz : rv.hz, 4);
-	gfx_fill(10, FREQ_Y, 206, 46, C_CARD);
-	int x = gfx_text(&f_freq, 12, FREQ_Y, t, rv.tx ? C_RED : entry[0] ? C_CYAN : C_TEXT, C_CARD);
-	if (x + 5 + gfx_text_w(&f_small, "MHz") <= 214) gfx_text(&f_small, x + 5, FREQ_Y + 19, "MHz", C_DIM, C_CARD);	// (typing: the dashes are wide)
+	int x = 12 + gfx_text_w(&f_freq, t);
+	gfx_item_t it[2] = { { &f_freq, 12, FREQ_Y, rv.tx ? C_RED : entry[0] ? C_CYAN : C_TEXT, t }, { &f_small, (int16_t)(x + 5), FREQ_Y + 19, C_DIM, "MHz" } };
+	gfx_text_panel(10, FREQ_Y, 206, 46, C_CARD, it, x + 5 + gfx_text_w(&f_small, "MHz") <= 214 ? 2 : 1);	// (typing: the dashes are wide)
 }
 
 static int side_b_now(void) { return saved.x[150] == 1; }	// 1.1.2: side B in use (A/B, see ab_swap)
@@ -623,14 +650,13 @@ static int pill_w(const font_t *f, const char *s, int pad) { int w = gfx_text_w(
 static int pill_at(int x, const char *s, color_t c, const font_t *f, int pad)
 {
 	int w = pill_w(f, s, pad);
-	gfx_round(x, CHIP_Y, w, 28, 14, c, C_CARD);
-	gfx_text(f, x + (w - gfx_text_w(f, s)) / 2, CHIP_Y + (f == &f_pill ? 4 : 5), s, C_WHITE, c);
+	gfx_item_t it = { f, (int16_t)(x + (w - gfx_text_w(f, s)) / 2), (int16_t)(CHIP_Y + (f == &f_pill ? 4 : 5)), C_WHITE, s };
+	gfx_text_round(x, CHIP_Y, w, 28, 14, c, C_CARD, &it, 1);	// the pill and its word in one go (issue #74)
 	return x + w;
 }
 static void home_pills(void)
 {
 	char ch[80], sq[80], sq2[80], *p;
-	gfx_fill(10, CHIP_Y, 204, 28, C_CARD);
 	// 1.1.3: the side in use always shows, in a red pill of its own ("A" from the start, not "CH" until * was used)
 	if (rv.scan) put_s(ch, "SCAN");
 	else if (rv.ch) put_u(ch, rv.ch, 3, '0'); else put_s(ch, "VFO");
@@ -651,9 +677,11 @@ static void home_pills(void)
 	}
 	if (k == NLAY) k = NLAY - 1;
 	int x = 12;
-	for (int i = 0; i < 4; i++) x = pill_at(x, t[i], col[i], lay[k].small || (i == 3 && lay[k].mode_small) ? &f_small : &f_pill, lay[k].pad) + lay[k].gap;
+	gfx_fill(10, CHIP_Y, 2, 28, C_CARD);		// issue #74: only the gaps between the pills are filled, not the whole row
+	for (int i = 0; i < 4; i++) { x = pill_at(x, t[i], col[i], lay[k].small || (i == 3 && lay[k].mode_small) ? &f_small : &f_pill, lay[k].pad); gfx_fill(x, CHIP_Y, lay[k].gap, 28, C_CARD); x += lay[k].gap; }
 	const font_t *fd = lay[k].small ? &f_small : &f_pill;
-	if (rv.dual && x + pill_w(fd, "DW", lay[k].pad) <= RIGHT) pill_at(x, "DW", C_TEAL, fd, lay[k].pad);
+	if (rv.dual && x + pill_w(fd, "DW", lay[k].pad) <= RIGHT) x = pill_at(x, "DW", C_TEAL, fd, lay[k].pad);
+	if (x < 214) gfx_fill(x, CHIP_Y, 214 - x, 28, C_CARD);
 }
 
 // APRS+: the S-meter of the APRS LoRa+ project: nine S segments and six above S9 (+10 to +60 dB, taller), each in its own
@@ -676,13 +704,14 @@ static void tiny_num(int x, int y, const char *s, color_t c)	// 3 x 5 pixel digi
 static void home_meter(void)
 {
 	int lv = rv.tx ? 5 + 5 * settings[SET_POWER].v : rv.level;	// transmitting: the power level in red
-	gfx_fill(10, METER_Y - 2, 204, 21, C_CARD);
+	if (home_full) gfx_fill(10, METER_Y - 2, 204, 21, C_CARD);	// the segments are drawn over what they were
 	for (int i = 0; i < 15; i++) {
 		color_t c = rv.tx ? C_RED : rv.blocked ? C_DIM : s_col[i];	// 1.3: grey: a signal the tone or code keeps muted
 		if (i >= lv) c = gfx_blend(c, C_CARD, 2);
 		int h = i < 9 ? 9 : 12;
 		gfx_round(s_seg_x(i), METER_Y + 10 - h, 10, h, 2, c, C_CARD);
 	}
+	if (!home_full) return;			// the scale does not change
 	gfx_fill(s_seg_x(9) - 6, METER_Y - 2, 2, 12, C_TEXT);		// the step from S9 to the dB above it
 	static const char *const lab[8] = { "1", "3", "5", "7", "9", "+20", "+40", "+60" };
 	static const uint8_t at[8] = { 0, 2, 4, 6, 8, 10, 12, 14 };
@@ -691,15 +720,15 @@ static void home_meter(void)
 
 static void home_info(void)
 {
-	char t[80], *p;		// 1.3: room for the longest line (24 was 2 short for "FM W  RX only  tx  T103.5": the radio crashed)
-	gfx_fill(10, INFO_Y, 204, 18, C_CARD);
+	char t[80], l[24], *p;		// 1.3: room for the longest line (24 was 2 short for "FM W  RX only  tx  T103.5": the radio crashed)
 	int s = rv.level > 9 ? 9 : rv.level;
 	if (rv.tx) { p = put_s(t, "TX "); p = put_s(p, v_pow[settings[SET_POWER].v]); p = put_s(p, "  "); p = put_u(p, radio_tx_seconds(), 1, ' '); put_s(p, " s"); }
 	else {
 		p = put_s(t, "S"); p = put_u(p, (uint32_t)s, 1, '0');
 		if (rv.level > 9) { p = put_s(p, "+"); p = put_u(p, (uint32_t)(rv.level - 9) * 10, 2, '0'); }
 	}
-	gfx_text(&f_small, 14, INFO_Y, t, rv.tx ? C_RED : rv.blocked ? C_ORANGE : rv.level ? s_col[(rv.level > 15 ? 15 : rv.level) - 1] : C_DIM, C_CARD);	// APRS+: the reading in its segment's colour
+	strncpy(l, t, sizeof l - 1); l[sizeof l - 1] = 0;
+	color_t lc = rv.tx ? C_RED : rv.blocked ? C_ORANGE : rv.level ? s_col[(rv.level > 15 ? 15 : rv.level) - 1] : C_DIM;	// APRS+: the reading in its segment's colour
 	p = t;
 	if (rv.mode == 1) { p = put_s(p, "TS"); p = put_u(p, rv.ts, 1, '0'); p = put_s(p, " CC"); put_u(p, rv.cc, 1, '0'); }
 	else if (rv.mode == 2) { static const char hx[] = "0123456789ABCDEF"; p = put_s(p, "NAC ");
@@ -725,7 +754,8 @@ static void home_info(void)
 		if (tn & 0x8000) { p = put_s(p, "  D"); *p++ = (char)('0' + ((tn >> 6) & 7)); *p++ = (char)('0' + ((tn >> 3) & 7)); *p++ = (char)('0' + (tn & 7)); *p++ = tn & 0x4000 ? 'I' : 'N'; *p = 0; }
 		else if (tn) { p = put_s(p, "  T"); p = put_fix(p, tn, 1); }
 	}
-	gfx_text_r(&f_small, 206, INFO_Y, t, C_DIM, C_CARD);
+	gfx_item_t it[2] = { { &f_small, 14, INFO_Y, lc, l }, { &f_small, (int16_t)(206 - gfx_text_w(&f_small, t)), INFO_Y, C_DIM, t } };
+	gfx_text_panel(10, INFO_Y, 204, 18, C_CARD, it, 2);	// both in one go (issue #74)
 }
 
 // Well-known talkgroups (Brandmeister and common local numbers)
@@ -795,6 +825,19 @@ static char *put_tg(char *p, int kind, uint32_t tg)	// "1234  Name" (the name if
 }
 
 // text that must stay inside a card: a smaller font first (medium -> small), then cut with ".." at the right edge
+// the same as an item for gfx_text_panel (issue #74): buf holds the text (64 bytes)
+static void fit_item(gfx_item_t *it, char *buf, const font_t *f, int x, int y, const char *s, color_t fg, int right)
+{
+	if (f == &f_med && x + gfx_text_w(f, s) > right) { f = &f_small; y += 3; }
+	int n = (int)strlen(s); if (n > 60) n = 60;
+	memcpy(buf, s, (size_t)n); buf[n] = 0;
+	if (x + gfx_text_w(f, buf) > right) {
+		while (n > 0 && x + gfx_text_w(f, buf) + gfx_text_w(f, "..") > right) buf[--n] = 0;
+		while (n > 0 && buf[n - 1] == ' ') buf[--n] = 0;
+		buf[n] = '.'; buf[n + 1] = '.'; buf[n + 2] = 0;
+	}
+	*it = (gfx_item_t){ f, (int16_t)x, (int16_t)y, fg, buf };
+}
 static int text_fit(const font_t *f, int x, int y, const char *s, color_t fg, color_t bg, int right)
 {
 	char t[64];
@@ -812,97 +855,101 @@ static int text_fit(const font_t *f, int x, int y, const char *s, color_t fg, co
 static void home_side_b(void)
 {
 	char t[80], *p;
-	gfx_round(CARD_X, B_Y, CARD_W, 66, 14, C_CARD, C_BG);
+	if (home_full) gfx_round(CARD_X, B_Y, CARD_W, 66, 14, C_CARD, C_BG);
+	gfx_item_t it[3]; char bf[3][64]; int ni = 0;	// issue #74: the three lines are drawn in one go at the end
+#define SB_FIT(f_, x_, y_, s_, c_) do { if (ni < 3) { fit_item(&it[ni], bf[ni], f_, x_, y_, s_, c_, 206); ni++; } } while (0)
 	if (rv.mode == 2) {				// P25: the call from the link control (the vocoder is built in)
 		static const char hx[] = "0123456789ABCDEF";
 		p = put_s(t, rv.rx ? "P25 CALL   NAC " : "P25   NAC ");
 		for (int i = 8; i >= 0; i -= 4) *p++ = hx[(p25.nac >> i) & 15];
 		*p = 0;
-		text_fit(&f_small, 14, B_Y + 6, t, rv.rx ? C_GREEN : C_DIM, C_CARD, 206);
+		SB_FIT(&f_small, 14, B_Y + 6, t, rv.rx ? C_GREEN : C_DIM);
 		if (!p25.lc_ok) put_s(t, rv.rx ? "Voice" : "Listening");
 		else if (p25.group) { p = put_s(t, "TG "); put_tg(p, TGN_P25, p25.tg); }
 		else { p = put_s(t, "Private "); put_u(p, p25.dst, 1, ' '); }
-		text_fit(&f_med, 14, B_Y + 24, t, rv.rx ? C_CYAN : C_TEXT, C_CARD, 206);
+		SB_FIT(&f_med, 14, B_Y + 24, t, rv.rx ? C_CYAN : C_TEXT);
 		if (p25.es_ok && p25.alg != 0x80) { p = put_s(t, "Encrypted, algorithm "); *p++ = hx[p25.alg >> 4]; *p++ = hx[p25.alg & 15]; *p = 0; }
 		else if (p25.lc_ok && p25.src) { p = put_s(t, "From "); put_u(p, p25.src, 1, ' '); }
 		else put_s(t, "P25 app: calls and details");
-		text_fit(&f_small, 14, B_Y + 46, t, p25.es_ok && p25.alg != 0x80 ? C_ORANGE : rv.rx ? C_TEXT : C_DIM, C_CARD, 206);
+		SB_FIT(&f_small, 14, B_Y + 46, t, p25.es_ok && p25.alg != 0x80 ? C_ORANGE : rv.rx ? C_TEXT : C_DIM);
 	} else if (rv.mode == 6) {			// YSF: callsigns from the header / DN data channel
-		text_fit(&f_small, 14, B_Y + 6, rv.rx ? (ysf.dt == 3 ? "YSF CALL  VW" : "YSF CALL  DN") : "YSF", rv.rx ? C_GREEN : C_DIM, C_CARD, 206);
-		text_fit(&f_med, 14, B_Y + 24, ysf.src[0] ? ysf.src : rv.rx ? "Voice" : "Listening", rv.rx ? C_CYAN : C_TEXT, C_CARD, 206);
+		SB_FIT(&f_small, 14, B_Y + 6, rv.rx ? (ysf.dt == 3 ? "YSF CALL  VW" : "YSF CALL  DN") : "YSF", rv.rx ? C_GREEN : C_DIM);
+		SB_FIT(&f_med, 14, B_Y + 24, ysf.src[0] ? ysf.src : rv.rx ? "Voice" : "Listening", rv.rx ? C_CYAN : C_TEXT);
 		if (ysf.dst[0]) { p = put_s(t, "To "); put_s(p, ysf.dst); } else if (!codec_ready()) put_s(t, "DN needs the voice codec"); else put_s(t, "DN and VW voice");
-		text_fit(&f_small, 14, B_Y + 46, t, rv.rx ? C_TEXT : C_DIM, C_CARD, 206);
+		SB_FIT(&f_small, 14, B_Y + 46, t, rv.rx ? C_TEXT : C_DIM);
 	} else if (rv.mode == 7) {			// M17: callsigns from the LSF (by the LICH)
 		p = put_s(t, rv.rx ? "M17 CALL   CAN " : "M17   CAN "); put_u(p, m17.can, 1, ' ');
-		text_fit(&f_small, 14, B_Y + 6, t, rv.rx ? C_GREEN : C_DIM, C_CARD, 206);
-		text_fit(&f_med, 14, B_Y + 24, m17.src[0] ? m17.src : rv.rx ? "Voice" : "Listening", rv.rx ? C_CYAN : C_TEXT, C_CARD, 206);
+		SB_FIT(&f_small, 14, B_Y + 6, t, rv.rx ? C_GREEN : C_DIM);
+		SB_FIT(&f_med, 14, B_Y + 24, m17.src[0] ? m17.src : rv.rx ? "Voice" : "Listening", rv.rx ? C_CYAN : C_TEXT);
 		if (m17.dst[0]) { p = put_s(t, "To "); put_s(p, m17.dst); } else { p = put_s(t, "Codec 2, my call "); put_s(p, saved.call[0] ? saved.call : "not set"); }
-		text_fit(&f_small, 14, B_Y + 46, t, rv.rx ? C_TEXT : C_DIM, C_CARD, 206);
+		SB_FIT(&f_small, 14, B_Y + 46, t, rv.rx ? C_TEXT : C_DIM);
 	} else if (rv.mode == 8) {			// D-STAR: MY / UR from the slow data, the text message
-		text_fit(&f_small, 14, B_Y + 6, rv.rx ? "D-STAR CALL" : "D-STAR", rv.rx ? C_GREEN : C_DIM, C_CARD, 206);
-		text_fit(&f_med, 14, B_Y + 24, dstar.my[0] ? dstar.my : rv.rx ? "Voice" : "Listening", rv.rx ? C_CYAN : C_TEXT, C_CARD, 206);
+		SB_FIT(&f_small, 14, B_Y + 6, rv.rx ? "D-STAR CALL" : "D-STAR", rv.rx ? C_GREEN : C_DIM);
+		SB_FIT(&f_med, 14, B_Y + 24, dstar.my[0] ? dstar.my : rv.rx ? "Voice" : "Listening", rv.rx ? C_CYAN : C_TEXT);
 		if (dstar.text[0]) put_s(t, dstar.text); else if (dstar.ur[0]) { p = put_s(t, "UR "); put_s(p, dstar.ur); } else { p = put_s(t, "My call "); put_s(p, saved.call[0] ? saved.call : "not set"); }
-		text_fit(&f_small, 14, B_Y + 46, t, rv.rx ? C_TEXT : C_DIM, C_CARD, 206);
+		SB_FIT(&f_small, 14, B_Y + 46, t, rv.rx ? C_TEXT : C_DIM);
 	} else if (rv.mode == 5) {			// dPMR (receive only): the caller's ID from the header
-		text_fit(&f_small, 14, B_Y + 6, rv.rx ? "dPMR CALL" : "dPMR", rv.rx ? C_GREEN : C_DIM, C_CARD, 206);
+		SB_FIT(&f_small, 14, B_Y + 6, rv.rx ? "dPMR CALL" : "dPMR", rv.rx ? C_GREEN : C_DIM);
 		if (dpmr.id) { p = put_s(t, "From "); put_u(p, dpmr.id, 1, ' '); } else put_s(t, rv.rx ? "Voice" : "Listening");
-		text_fit(&f_med, 14, B_Y + 24, t, rv.rx ? C_CYAN : C_TEXT, C_CARD, 206);
-		text_fit(&f_small, 14, B_Y + 46, codec_ready() ? "Receive only" : "No voice codec installed", C_DIM, C_CARD, 206);
+		SB_FIT(&f_med, 14, B_Y + 24, t, rv.rx ? C_CYAN : C_TEXT);
+		SB_FIT(&f_small, 14, B_Y + 46, codec_ready() ? "Receive only" : "No voice codec installed", C_DIM);
 	} else if (rv.mode == 3 || rv.mode == 4) {	// NXDN: the caller from the VCALL
 		p = put_s(t, rv.rx ? "NXDN CALL   RAN " : "NXDN   RAN "); put_u(p, nxdn.ran, 1, ' ');
-		text_fit(&f_small, 14, B_Y + 6, t, rv.rx ? C_GREEN : C_DIM, C_CARD, 206);
+		SB_FIT(&f_small, 14, B_Y + 6, t, rv.rx ? C_GREEN : C_DIM);
 		if (nxdn.ids) { p = put_s(t, nxdn.group ? "TG " : "To "); if (nxdn.group) put_tg(p, TGN_NXDN, nxdn.dst); else put_u(p, nxdn.dst, 1, ' '); }
 		else put_s(t, rv.rx ? "Voice" : "Listening");
-		text_fit(&f_med, 14, B_Y + 24, t, rv.rx ? C_CYAN : C_TEXT, C_CARD, 206);
+		SB_FIT(&f_med, 14, B_Y + 24, t, rv.rx ? C_CYAN : C_TEXT);
 		if (nxdn.ids) { p = put_s(t, "From "); put_u(p, nxdn.src, 1, ' '); }
 		else if (!codec_ready()) put_s(t, "No voice codec installed");
 		else { p = put_s(t, "My NXDN ID "); put_u(p, saved.nxdn_id ? saved.nxdn_id : 1, 1, ' '); }
-		text_fit(&f_small, 14, B_Y + 46, t, rv.rx ? C_TEXT : C_DIM, C_CARD, 206);
+		SB_FIT(&f_small, 14, B_Y + 46, t, rv.rx ? C_TEXT : C_DIM);
 	} else if (rv.mode == 1) {
 		if (t3.state != T3_OFF && !rv.rx) {
 			char tt[80], *q = put_s(tt, t3.state == T3_FOLLOW ? "TIER III  CALL" : t3.state == T3_CAMPED ? "TIER III  CONTROL" : "TIER III  SEARCHING");
 			if (t3.unmapped_n) { q = put_s(q, "  ch "); put_u(q, t3.unmapped, 1, ' '); q = put_s(q + strlen(q), "?"); }
-			text_fit(&f_small, 14, B_Y + 6, tt, C_ORANGE, C_CARD, 206);
+			SB_FIT(&f_small, 14, B_Y + 6, tt, C_ORANGE);
 		} else
 		{ int cs = rv.rx ? crypt_rx_state() : 0;
-		  gfx_text(&f_small, 14, B_Y + 6, cs == 2 ? "ENCRYPTED  (no key)" : cs == 1 ? "IN CALL  (decrypting)" : rv.rx ? "IN CALL" : crypt_tx_on() ? "TALKGROUP  (TX encrypted)" : "TALKGROUP",
-			   cs == 2 ? C_RED : rv.rx ? C_GREEN : C_DIM, C_CARD); }
+		  SB_FIT(&f_small, 14, B_Y + 6, cs == 2 ? "ENCRYPTED  (no key)" : cs == 1 ? "IN CALL  (decrypting)" : rv.rx ? "IN CALL" : crypt_tx_on() ? "TALKGROUP  (TX encrypted)" : "TALKGROUP",
+			   cs == 2 ? C_RED : rv.rx ? C_GREEN : C_DIM); }
 		p = put_s(t, rv.group || !rv.rx ? "TG " : "Private "); p = put_u(p, rv.tg, 1, ' ');
 		const char *nm = tg_name(rv.tg);
 		if (nm) { p = put_s(p, "  "); put_s(p, nm); }
-		text_fit(&f_med, 14, B_Y + 24, t, C_CYAN, C_CARD, 206);
+		SB_FIT(&f_med, 14, B_Y + 24, t, C_CYAN);
 		if (rv.rx && dmr_call.emergency) { p = put_s(t, "EMERGENCY  "); put_u(p, rv.src, 1, ' '); }
 		else if (rv.rx && dmr_call.alias[0] && !iddb_has(rv.src)) { p = put_s(t, dmr_call.alias); const dmr_pos_t *ps = dmr_pos_of(rv.src); if (ps) { char w[80]; char *q = put_caller(w, rv.src, 1); (void)q; char *d = w; while (*d && !(d[0] == ' ' && d[1] == ' ' && d[2] >= '0' && d[2] <= '9')) d++; if (*d) put_s(p, d); } }
 		else if (rv.rx && rv.src) { p = put_s(t, "From "); put_caller(p, rv.src, 1); }
 		else if (!codec_ready()) put_s(t, "No voice codec installed");
 		else { p = put_s(t, "My ID "); if (radio_dmr_id()) put_u(p, radio_dmr_id(), 1, ' '); else put_s(p, "not set"); }
-		text_fit(&f_small, 14, B_Y + 46, t, rv.rx && dmr_call.emergency ? C_RED : rv.rx ? C_TEXT : C_DIM, C_CARD, 206);
+		SB_FIT(&f_small, 14, B_Y + 46, t, rv.rx && dmr_call.emergency ? C_RED : rv.rx ? C_TEXT : C_DIM);
 	} else {
 		{ const char *sd = side_b_now() ? "SIDE A" : "SIDE B";
 		  char lb[80], *q = put_s(lb, sd); if (rv.dual) put_s(q, "  (dual watch on)"); else put_s(q, "  (* swaps)");
-		  text_fit(&f_small, 14, B_Y + 6, lb, rv.dual ? C_TEAL : C_DIM, C_CARD, 206); }
+		  SB_FIT(&f_small, 14, B_Y + 6, lb, rv.dual ? C_TEAL : C_DIM); }
 		p = put_freq(t, rv.b_hz, 3); p = put_s(p, "  "); put_s(p, rv.b_name);
-		text_fit(&f_med, 14, B_Y + 24, t, C_TEXT, C_CARD, 206);
-		text_fit(&f_small, 14, B_Y + 46, mode_name(rv.b_mode), C_DIM, C_CARD, 206);
+		SB_FIT(&f_med, 14, B_Y + 24, t, C_TEXT);
+		SB_FIT(&f_small, 14, B_Y + 46, mode_name(rv.b_mode), C_DIM);
 	}
+	gfx_text_panel(13, B_Y + 5, 194, 60, C_CARD, it, ni);
+#undef SB_FIT
 }
 
 static void home_gps(void)		// the small card at the bottom: GPS and battery
 {
 	char t[80], b[24], *p = b;
-	gfx_round(CARD_X, G_Y, CARD_W, 32, 12, C_CARD, C_BG);
+	if (home_full) gfx_round(CARD_X, G_Y, CARD_W, 32, 12, C_CARD, C_BG);
 	gfx_icon(14, G_Y + 6, icons_small[IC_GPS], ICON_SMALL, gps.fix ? C_GREEN : C_DIM, C_CARD);
 	// the battery on the right first; the GPS words get the room that is left (shorter words if they don't fit)
 	if (rv.battery_mv) { p = put_fix(p, rv.battery_mv / 10, 2); p = put_s(p, " V  "); p = put_u(p, rv.battery, 1, ' '); put_s(p, "%"); }
 	else put_s(p, "--");
 	int room = 206 - gfx_text_w(&f_small, b) - 10 - 40;
-	gfx_text_r(&f_small, 206, G_Y + 7, b, !rv.battery_mv || rv.battery > 20 ? C_DIM : C_RED, C_CARD);
 	p = t;
 	if (!ui_gps_on()) put_s(p, "GPS off");
 	else if (gps.fix) { p = put_u(p, gps.used, 1, ' '); put_s(p, " sats, fix"); if (gfx_text_w(&f_small, t) > room) { p = put_u(t, gps.used, 1, ' '); put_s(p, " sats"); } }
 	else if (gps.sentences) { p = put_s(t, "No fix, "); p = put_u(p, gps.in_view, 1, ' '); put_s(p, " sats"); if (gfx_text_w(&f_small, t) > room) put_s(t, "No fix"); }
 	else { put_s(p, "GPS starting"); if (gfx_text_w(&f_small, t) > room) put_s(t, "GPS..."); }
-	gfx_text(&f_small, 40, G_Y + 7, t, gps.fix ? C_TEXT : C_DIM, C_CARD);
+	gfx_item_t it[2] = { { &f_small, 40, G_Y + 7, gps.fix ? C_TEXT : C_DIM, t }, { &f_small, (int16_t)(206 - gfx_text_w(&f_small, b)), G_Y + 7, !rv.battery_mv || rv.battery > 20 ? C_DIM : C_RED, b } };
+	gfx_text_panel(36, G_Y + 7, 171, 19, C_CARD, it, 2);	// in one go: the card is not cleared each second (issue #74)
 }
 
 static void home_draw(void)
@@ -910,9 +957,11 @@ static void home_draw(void)
 	gfx_fill(0, 0, SAFE_W, SAFE_H, C_BG);
 	status_bar();
 	gfx_round2(CARD_X, HOME_Y, CARD_W, CARD_H, 16, C_CARD, C_BG, C_BG);
+	home_full = 1;
 	home_name(); home_freq(); home_pills(); home_meter(); home_info();
 	home_side_b();
 	home_gps();
+	home_full = 0;
 }
 
 // ---- apps: pages of 3 x 3 tiles and a dock of four ----
@@ -1084,8 +1133,12 @@ static void p25_draw(int full)
 		gfx_text_c(&f_tiny, SAFE_W / 2, 278, on ? "*TG  #NAC  0 trunk  1 filter  2/3 sys" : "OK: listen to P25 here", C_DIM, C_BG);
 		if (on) gfx_text_c(&f_tiny, SAFE_W / 2, 293, "Trunk call: 4 skip this TG  5 hold it", C_DIM, C_BG);
 	}
+	// issue #74: each part is drawn in one go (gfx_text_panel), the cards only on a full drawing: this runs each second
+	gfx_item_t it[6]; char bf[6][96]; int ni;
+#define P_ADD(f_, x_, y_, s_, c_) do { strncpy(bf[ni], s_, 95); bf[ni][95] = 0; it[ni] = (gfx_item_t){ f_, (int16_t)(x_), (int16_t)(y_), c_, bf[ni] }; ni++; } while (0)
+#define P_ADDC(f_, y_, s_, c_) P_ADD(f_, SAFE_W / 2 - gfx_text_w(f_, s_) / 2, y_, s_, c_)
 	// what PTT sends
-	gfx_fill(0, 260, SAFE_W, 16, C_BG);
+	ni = 0;
 	p = put_s(t, radio_p25_tx() ? "SENDING  NAC " : "TX  NAC ");
 	for (int i = 8; i >= 0; i -= 4) *p++ = hx[(radio_p25_nac() >> i) & 15];
 	p = put_s(p, "  TG ");
@@ -1093,10 +1146,12 @@ static void p25_draw(int full)
 	else p = put_u(p, radio_p25_tg(), 1, ' ');
 	p = put_s(p, "  ID ");
 	if (saved.dmr_id) put_u(p, saved.dmr_id, 1, ' '); else put_s(p, "not set");
-	gfx_text_c(&f_tiny, SAFE_W / 2, 262, t, radio_p25_tx() ? C_RED : p25_editing ? C_ORANGE : C_TEXT, C_BG);
-	gfx_round(CARD_X, 46, CARD_W, 92, 14, C_CARD, C_BG);
+	P_ADDC(&f_tiny, 262, t, radio_p25_tx() ? C_RED : p25_editing ? C_ORANGE : C_TEXT);
+	gfx_text_panel(0, 260, SAFE_W, 16, C_BG, it, ni);
+	if (full) gfx_round(CARD_X, 46, CARD_W, 92, 14, C_CARD, C_BG);
+	ni = 0;
 	p = put_freq(t, rv.hz, 4); put_s(p, " MHz");
-	gfx_text(&f_med, 14, 52, t, C_TEXT, C_CARD);
+	P_ADD(&f_med, 14, 52, t, C_TEXT);
 	uint32_t thz; uint16_t ttg;
 	int tvoice = radio_trunk_voice(&thz, &ttg);
 	if (!on) { p = put_s(t, "Off: the radio is on "); put_s(p, mode_name(rv.mode)); }
@@ -1109,24 +1164,25 @@ static void p25_draw(int full)
 	}
 	else if (rv.rx) put_s(t, "IN CALL");
 	else put_s(t, "Listening");
-	gfx_fill(14, 76, 200, 18, C_CARD);
-	gfx_text(&f_small, 14, 76, t, !on ? C_DIM : rv.rx ? C_GREEN : radio_trunking() ? C_PURPLE : C_TEXT, C_CARD);
+	P_ADD(&f_small, 14, 76, t, !on ? C_DIM : rv.rx ? C_GREEN : radio_trunking() ? C_PURPLE : C_TEXT);
 	if (on) {
 		p = put_s(t, "NAC "); for (int i = 8; i >= 0; i -= 4) *p++ = hx[(p25.nac >> i) & 15];
 		p = put_s(p, "   ");
 		if (p25.lc_ok) { if (p25.group) { p = put_s(p, "TG "); p = put_tg(p, TGN_P25, p25.tg); } else { p = put_s(p, "to "); p = put_u(p, p25.dst, 1, ' '); } }
 		*p = 0;
-		gfx_fill(14, 96, 200, 18, C_CARD); text_fit(&f_small, 14, 96, t, C_CYAN, C_CARD, 200);
+		fit_item(&it[ni], bf[ni], &f_small, 14, 96, t, C_CYAN, 200); ni++;
 		if (p25.es_ok && p25.alg != 0x80) { p = put_s(t, "Encrypted (alg "); *p++ = hx[p25.alg >> 4]; *p++ = hx[p25.alg & 15]; put_s(p, ")"); }
 		else if (p25.lc_ok && p25.src) { p = put_s(t, "From "); put_u(p, p25.src, 1, ' '); }
 		else put_s(t, p25.ldus ? "Clear voice" : "No P25 heard yet");
-		gfx_text(&f_small, 14, 116, t, p25.es_ok && p25.alg != 0x80 ? C_ORANGE : C_TEXT, C_CARD);
+		P_ADD(&f_small, 14, 116, t, p25.es_ok && p25.alg != 0x80 ? C_ORANGE : C_TEXT);
 	}
+	gfx_text_panel(12, 50, 198, 85, C_CARD, it, ni);
 	// the log
-	gfx_round(CARD_X, 144, CARD_W, 86, 14, C_CARD, C_BG);
-	gfx_text(&f_tiny, 14, 148, "RECENT CALLS", C_DIM, C_CARD);
-	if (!p25_nlog) gfx_text(&f_small, 14, 168, "None yet", C_DIM, C_CARD);
-	for (int i = 0; i < p25_nlog; i++) {
+	if (full) gfx_round(CARD_X, 144, CARD_W, 86, 14, C_CARD, C_BG);
+	ni = 0;
+	P_ADD(&f_tiny, 14, 148, "RECENT CALLS", C_DIM);
+	if (!p25_nlog) P_ADD(&f_small, 14, 168, "None yet", C_DIM);
+	for (int i = 0; i < p25_nlog && ni < 6; i++) {
 		p = t;
 		if (p25_log[i].h < 24) { p = put_u(p, p25_log[i].h, 2, '0'); *p++ = ':'; p = put_u(p, p25_log[i].m, 2, '0'); *p++ = ' '; }
 		const char *lnm = p25_log[i].group ? chans_tg_name(TGN_P25, p25_log[i].tg) : 0;
@@ -1135,10 +1191,11 @@ static void p25_draw(int full)
 		if (!lnm && p25_log[i].src) { p = put_s(p, "  "); p = put_u(p, p25_log[i].src, 1, ' '); }
 		if (p25_log[i].enc) p = put_s(p, "  enc");
 		*p = 0;
-		gfx_text(&f_small, 14, 166 + i * 20, t, i ? C_DIM : C_TEXT, C_CARD);
+		P_ADD(&f_small, 14, 166 + i * 20, t, i ? C_DIM : C_TEXT);
 	}
+	gfx_text_panel(12, 146, 197, 79, C_CARD, it, ni);
 	// the receiver's numbers
-	gfx_fill(0, 236, SAFE_W, 20, C_BG);
+	ni = 0;
 	if (on) {
 		if (radio_trunking()) {
 			if (p25t.oob && (p25t.grants <= p25t.oob + p25t.phase2 + p25t.enc)) { p = put_s(t, "Calls on "); p = put_freq(p, p25t.oob_hz, 3); put_s(p, ": out of range"); }
@@ -1154,8 +1211,11 @@ static void p25_draw(int full)
 		p = put_s(t, "Frames "); p = put_u(p, p25.ldus, 1, ' '); p = put_s(p, "  errors "); p = put_u(p, p25.bad, 1, ' ');
 		p = put_s(p, "  LC "); p = put_u(p, p25.lc_ok, 1, ' '); p = put_s(p, "  DSP "); p = put_u(p, dsp_load, 1, ' '); put_s(p, "%");
 		}
-		gfx_text_c(&f_tiny, SAFE_W / 2, 240, t, radio_trunking() && p25t.phase2 ? C_ORANGE : C_DIM, C_BG);
+		P_ADDC(&f_tiny, 240, t, radio_trunking() && p25t.phase2 ? C_ORANGE : C_DIM);
 	}
+	gfx_text_panel(0, 236, SAFE_W, 20, C_BG, it, ni);
+#undef P_ADD
+#undef P_ADDC
 }
 // ---- signals: what the FM decoders heard (Settings > Decoders) ----
 static void signals_draw(int full)
@@ -1450,15 +1510,27 @@ static void gps_draw_part(int full)
 	char t[80], *p;
 	if (gps_page) { nav_draw(full); return; }
 	if (full) app_title("GPS");
-	// sky: rings for 0, 30 and 60 degrees of elevation, north up
+	// sky: rings for 0, 30 and 60 degrees of elevation, north up. Issue #74: drawn again only when a satellite moves, comes
+	// or goes (it is made of filled circles, so each drawing blinks); the same for the signal bars and the legend below
+	static uint32_t sky_seen, bars_seen; static int16_t legend_seen = -1;
+	uint32_t sky = 2166136261u, bars = 2166136261u;
+	for (int i = 0; i < gps.nsat; i++) {
+		const gps_sat_t *s = &gps.sat[i];
+		sky = (sky ^ (uint32_t)(s->elev | s->az << 8 | (s->snr ? 1u : 0u) << 17 | (uint32_t)(s->sys & GPS_SAT_USED ? 1 : 0) << 18 | (uint32_t)s->sys << 19)) * 16777619u;
+		bars = (bars ^ (uint32_t)(s->snr | s->prn << 8 | (uint32_t)s->sys << 16)) * 16777619u;
+	}
+	sky ^= (uint32_t)gps.nsat << 24; bars ^= (uint32_t)gps.nsat << 24;
+	static uint16_t prn_at[32];		// the numbers under the bars: drawn again only when they change
+	if (full) { sky_seen = ~sky; bars_seen = ~bars; legend_seen = -1; for (int i = 0; i < 32; i++) prn_at[i] = 0xFFFF; }
+	int told = 0;				// the module says which satellites it uses (GSA)? if not, all drawn solid
+	for (int i = 0; i < gps.nsat; i++) if (gps.sat[i].sys & GPS_SAT_USED) told = 1;
 	int cx = 50, cy = 98, r = 44;
+	if (sky != sky_seen) { sky_seen = sky;
 	gfx_round(cx - r, cy - r, 2 * r, 2 * r, r, C_CARD, C_BG);
 	gfx_round(cx - r * 2 / 3, cy - r * 2 / 3, r * 4 / 3, r * 4 / 3, r * 2 / 3, C_GROUP, C_CARD);
 	gfx_round(cx - r / 3, cy - r / 3, r * 2 / 3, r * 2 / 3, r / 3, C_SEP, C_GROUP);
 	gfx_text_c(&f_tiny, cx, cy - r + 1, "N", C_DIM, C_CARD);
 	static const int16_t sn[16] = { 0, 383, 707, 924, 1000, 924, 707, 383, 0, -383, -707, -924, -1000, -924, -707, -383 };
-	int told = 0;				// the module says which satellites it uses (GSA)? if not, all drawn solid
-	for (int i = 0; i < gps.nsat; i++) if (gps.sat[i].sys & GPS_SAT_USED) told = 1;
 	for (int pass = 0; pass < 2; pass++)	// the ones in the fix on top
 	for (int i = 0; i < gps.nsat; i++) {
 		const gps_sat_t *s = &gps.sat[i];
@@ -1472,19 +1544,21 @@ static void gps_draw_part(int full)
 		gfx_round(x - 4, y - 4, 8, 8, 4, c, under);
 		if (!in) gfx_round(x - 2, y - 2, 4, 4, 2, under, c);	// seen but not in the fix: a ring
 	}
-	// facts on the right
+	}
+	// facts on the right, drawn in one go (issue #74)
 	int x = 104, y = 52;
-	gfx_fill(x, y, SAFE_W - x, 96, C_BG);
+	gfx_item_t it[5]; char bf[5][32]; int ni = 0;
+#define GP_ADD(y_, s_, c_) do { strncpy(bf[ni], s_, 31); bf[ni][31] = 0; it[ni] = (gfx_item_t){ &f_small, (int16_t)x, (int16_t)(y_), c_, bf[ni] }; ni++; } while (0)
 	const char *st = !ui_gps_on() ? "GPS off" : !gps.fix ? (gps.sentences ? "Searching" : "No data") : gps.mode == 2 ? "2D fix" : gps.mode == 3 ? (gps.quality == 2 ? "3D fix +SBAS" : "3D fix") : "Fix";
-	gfx_text(&f_small, x, y, st, gps.fix ? (gps.mode == 2 || !gps_good() ? C_ORANGE : C_GREEN) : C_ORANGE, C_BG);
+	GP_ADD(y, st, gps.fix ? (gps.mode == 2 || !gps_good() ? C_ORANGE : C_GREEN) : C_ORANGE);
 	p = put_u(t, gps.used, 1, ' '); p = put_s(p, " of "); p = put_u(p, gps.in_view, 1, ' '); put_s(p, " sats");
-	gfx_text(&f_small, x, y + 19, t, C_TEXT, C_BG);
+	GP_ADD(y + 19, t, C_TEXT);
 	if (gps.hdop10 && gps.hdop10 < 990) {
 		p = put_s(t, "HDOP "); p = put_u(p, gps.hdop10 / 10, 1, ' '); *p++ = '.'; p = put_u(p, gps.hdop10 % 10, 1, '0');
-		gfx_text(&f_small, x, y + 38, t, gps.hdop10 <= 20 ? C_TEXT : gps.hdop10 <= 50 ? C_ORANGE : C_RED, C_BG);
+		GP_ADD(y + 38, t, gps.hdop10 <= 20 ? C_TEXT : gps.hdop10 <= 50 ? C_ORANGE : C_RED);
 		if (gps.fix) {			// a rough figure: HDOP x 5 m
 			p = put_s(t, "about "); p = put_u(p, ui_units() == 2 ? (uint32_t)gps.hdop10 * 164 / 100 : (uint32_t)(gps.hdop10 + 1) / 2, 1, ' '); put_s(p, ui_units() == 2 ? " ft" : " m");
-			gfx_text(&f_small, x, y + 57, t, C_DIM, C_BG);
+			GP_ADD(y + 57, t, C_DIM);
 		}
 	}
 	if (!gps.fix && gps.had_fix) {		// the last position and how old it is
@@ -1492,40 +1566,54 @@ static void gps_draw_part(int full)
 		if (gps.age_s < 60) { p = put_u(p, gps.age_s, 1, ' '); put_s(p, " s ago"); }
 		else if (gps.age_s < 3600) { p = put_u(p, gps.age_s / 60, 1, ' '); put_s(p, " min ago"); }
 		else { p = put_u(p, gps.age_s / 3600, 1, ' '); put_s(p, " h ago"); }
-		gfx_text(&f_small, x, y + 57, t, C_ORANGE, C_BG);
+		GP_ADD(y + 57, t, C_ORANGE);
 	}
 	if (gps.have_time) {
 		p = put_u(t, gps.hour, 2, '0'); *p++ = ':'; p = put_u(p, gps.minute, 2, '0'); *p++ = ':';
 		p = put_u(p, gps.second, 2, '0'); put_s(p, " UTC");
-		gfx_text(&f_small, x, y + 76, t, C_DIM, C_BG);
+		GP_ADD(y + 76, t, C_DIM);
 	}
-	// signals: a bar for each satellite, by constellation
-	gfx_fill(0, 145, SAFE_W, 33, C_BG);
-	if (gps.nsat) {
-		int n = gps.nsat, pitch = 212 / (n < 12 ? 12 : n), k = 0;
-		if (pitch > 14) pitch = 14;
-		for (int sys = 0; sys < 5; sys++)
-		for (int i = 0; i < n; i++) {
-			const gps_sat_t *s = &gps.sat[i];
-			if ((GPS_SYS(s) > 4 ? 4 : GPS_SYS(s)) != sys) continue;
-			int bx = 4 + k++ * pitch, h = s->snr * 22 / 50;
-			if (h > 22) h = 22;
-			color_t c = gps_sys_color(s);
-			if (told && !(s->sys & GPS_SAT_USED)) c = gfx_blend(c, C_BG, 6);
-			gfx_fill(bx, 167, pitch - 2, 1, C_SEP);
-			if (h) gfx_fill(bx, 167 - h, pitch - 2, h, c);
+#undef GP_ADD
+	gfx_text_panel(x, y, SAFE_W - x, 96, C_BG, it, ni);
+	// signals: a bar for each satellite, by constellation; a column at a time, the bar and the space over it, so the
+	// row is never cleared (issue #74)
+	if (bars != bars_seen) { bars_seen = bars;
+	int n = gps.nsat, pitch = 212 / (n < 12 ? 12 : n), k = 0;
+	if (pitch > 14) pitch = 14;
+	static int pitch_was;
+	if (pitch != pitch_was) { pitch_was = pitch; for (int i = 0; i < 32; i++) prn_at[i] = 0xFFFF; }
+	if (!n) gfx_fill(0, 145, SAFE_W, 33, C_BG);
+	for (int sys = 0; sys < 5 && n; sys++)
+	for (int i = 0; i < n; i++) {
+		const gps_sat_t *s = &gps.sat[i];
+		if ((GPS_SYS(s) > 4 ? 4 : GPS_SYS(s)) != sys) continue;
+		int bx = 4 + k++ * pitch, h = s->snr * 22 / 50;
+		if (h > 22) h = 22;
+		color_t c = gps_sys_color(s);
+		if (told && !(s->sys & GPS_SAT_USED)) c = gfx_blend(c, C_BG, 6);
+		gfx_fill(bx, 145, pitch, 167 - 145 - h, C_BG);
+		if (h) gfx_fill(bx, 167 - h, pitch - 2, h, c);
+		gfx_fill(bx + pitch - 2, 167 - h, 2, h, C_BG);
+		gfx_fill(bx, 167, pitch - 2, 1, C_SEP);
+		gfx_fill(bx + pitch - 2, 167, 2, 1, C_BG);
+		if (k - 1 >= 32 || prn_at[k - 1] != s->prn) {
+			if (k - 1 < 32) prn_at[k - 1] = (uint16_t)s->prn;
+			gfx_fill(bx, 168, pitch, 10, C_BG);
 			if (pitch >= 10) { char d[3] = { (char)('0' + s->prn % 100 / 10), (char)('0' + s->prn % 10), 0 }; tiny_num(bx + (pitch - 9) / 2, 170, d, C_DIM); }
 		}
+	}
+	if (n) gfx_fill(4 + k * pitch, 145, SAFE_W - 4 - k * pitch, 33, C_BG);
+	for (int i = k; i < 32; i++) prn_at[i] = 0xFFFF;
 	}
 	// position card
 	if (full) gfx_round(CARD_X, 178, CARD_W, 112, 14, C_CARD, C_BG);
 	const char *lab[6] = { "Latitude", "Longitude", "Grid", "Altitude", "Speed", "Course" };
 	int have = gps.fix || gps.had_fix;
 	color_t vc = gps.fix ? C_TEXT : C_DIM;
+	gfx_item_t pv[12]; char pb[6][32];	// the labels and the values, drawn in one go (issue #74)
 	for (int i = 0; i < 6; i++) {
 		int yy = 180 + i * 18;
-		gfx_text(&f_small, 16, yy, lab[i], C_DIM, C_CARD);
-		gfx_fill(88, yy, 122, 18, C_CARD);
+		pv[i] = (gfx_item_t){ &f_small, 16, (int16_t)yy, C_DIM, lab[i] };
 		p = t;
 		if (!have) put_s(p, "--");
 		else if (i == 0) put_coord(p, gps.lat_e5, 0);
@@ -1544,9 +1632,13 @@ static void gps_draw_part(int full)
 			int c = (gps.course10 + 5) / 10 % 360;
 			p = put_u(p, (uint32_t)c, 3, '0'); p = put_s(p, " T  "); put_s(p, pt[(c * 2 + 45) / 90 % 8]);
 		}
-		gfx_text_r(&f_small, 204, yy, t, i == 5 && !gps.speed_kmh10 ? C_DIM : vc, C_CARD);
+		strncpy(pb[i], t, 31); pb[i][31] = 0;
+		pv[6 + i] = (gfx_item_t){ &f_small, (int16_t)(204 - gfx_text_w(&f_small, pb[i])), (int16_t)yy, i == 5 && !gps.speed_kmh10 ? C_DIM : vc, pb[i] };
 	}
+	gfx_text_panel(16, 180, 190, 6 * 18, C_CARD, pv, 12);
 	// the constellations and the keys
+	if (legend_seen == (gps.sentences != 0)) return;
+	legend_seen = gps.sentences != 0;
 	gfx_fill(0, 290, SAFE_W, 18, C_BG);
 	if (!gps.sentences) gfx_text_c(&f_tiny, SAFE_W / 2, 291, "No data from the GPS yet", C_DIM, C_BG);
 	else {
@@ -1573,8 +1665,8 @@ static void clock_part(int full)
 	char t[80], *p;
 	if (full) app_title("Clock");
 	time_text(t);
-	gfx_fill(0, 70, SAFE_W, 44, C_BG);
-	gfx_text_c(&f_freq, SAFE_W / 2, 70, t, C_TEXT, C_BG);
+	{ gfx_item_t it = { &f_freq, (int16_t)(SAFE_W / 2 - gfx_text_w(&f_freq, t) / 2), 70, C_TEXT, t };	// issue #74: not cleared first
+	  gfx_text_panel(0, 70, SAFE_W, 44, C_BG, &it, 1); }
 	if (gps.have_time) {
 		static const char *mon[] = { "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" };
 		static const char *const std[] = { "HST", "AKST", "PST", "MST", "MST", "CST", "EST", "AST", "UTC", "GMT", "CET",
@@ -1591,16 +1683,17 @@ static void clock_part(int full)
 		gfx_text(&f_small, 16, 158, tm_mode ? "TIMER" : "STOPWATCH", C_DIM, C_CARD);
 		gfx_text_c(&f_tiny, SAFE_W / 2, 262, tm_mode ? "0-9 minutes  OK start/stop  # stopwatch" : "OK: start/stop  *: reset  #: timer", C_DIM, C_BG);
 	}
-	gfx_fill(16, 180, 190, 46, C_CARD);
+	gfx_item_t sw = { &f_freq, 16, 180, C_TEXT, t };
 	if (tm_mode) {
 		uint32_t s = (tm_run || tm_ms) ? (tm_ms + 999) / 1000 : tm_set * 60;
 		p = put_u(t, s / 60, 2, '0'); *p++ = ':'; put_u(p, s % 60, 2, '0');
-		gfx_text(&f_freq, 16, 180, t, tm_alarm ? C_RED : tm_run ? C_GREEN : C_TEXT, C_CARD);
-		return;
+		sw.fg = tm_alarm ? C_RED : tm_run ? C_GREEN : C_TEXT;
+	} else {
+		uint32_t s = sw_ms / 1000;
+		p = put_u(t, s / 60, 2, '0'); *p++ = ':'; p = put_u(p, s % 60, 2, '0'); *p++ = '.'; put_u(p, (sw_ms % 1000) / 100, 1, '0');
+		sw.fg = sw_run ? C_GREEN : C_TEXT;
 	}
-	uint32_t s = sw_ms / 1000;
-	p = put_u(t, s / 60, 2, '0'); *p++ = ':'; p = put_u(p, s % 60, 2, '0'); *p++ = '.'; put_u(p, (sw_ms % 1000) / 100, 1, '0');
-	gfx_text(&f_freq, 16, 180, t, sw_run ? C_GREEN : C_TEXT, C_CARD);
+	gfx_text_panel(16, 180, 190, 46, C_CARD, &sw, 1);
 }
 static void clock_draw(void) { clock_part(1); }
 
@@ -2413,8 +2506,11 @@ static int dcs_decode(uint32_t w, int own, int *inv)
 static void radiochk_draw(int full)
 {
 	char t[96], *p;		// 1.3: 32 was too short for several of these lines (the last one with "Stack", a weak signal, big cable counts)
-	if (full) app_title("Radio check");
-	gfx_round(CARD_X, 48, CARD_W, 262, 14, C_CARD, C_BG);
+	if (full) { app_title("Radio check"); gfx_round(CARD_X, 48, CARD_W, 262, 14, C_CARD, C_BG); }
+	// issue #74: the lines are gathered and the card's inside is drawn once (gfx_text_panel): no clear, no blink each second
+	gfx_item_t it[12]; char bf[12][96]; int ni = 0;
+#define RC_ADD(f_, x_, y_, s_, c_) do { strncpy(bf[ni], s_, 95); bf[ni][95] = 0; it[ni] = (gfx_item_t){ f_, (int16_t)(x_), (int16_t)(y_), c_, bf[ni] }; ni++; } while (0)
+#define RC_FIT(f_, x_, y_, s_, c_, r_) do { fit_item(&it[ni], bf[ni], f_, x_, y_, s_, c_, r_); ni++; } while (0)
 	int y = 52;
 	p = put_s(t, "RF section ");
 	put_s(p, rf.section == 'A' ? "A  FD6818" : rf.section == 'B' ? "B  FD6818B" : "- (no lock: no TX)");
@@ -2422,11 +2518,11 @@ static void radiochk_draw(int full)
 		static const char hx[] = "0123456789ABCDEF"; char *q = t + strlen(t);
 		q = put_s(q, "  ID "); for (int k = 12; k >= 0; k -= 4) *q++ = hx[(rf.chip_id >> k) & 15]; *q = 0;
 	}
-	gfx_text(&f_small, 16, y, t, rf.section == '-' ? C_RED : C_TEXT, C_CARD); y += 24;
+	RC_ADD(&f_small, 16, y, t, rf.section == '-' ? C_RED : C_TEXT); y += 24;
 	p = put_s(t, "Signal "); p = put_s(p, rf.dbm < 0 ? "-" : ""); p = put_u(p, (uint32_t)(rf.dbm < 0 ? -rf.dbm : rf.dbm), 1, ' ');
 	p = put_s(p, "  quiet "); p = put_s(p, rf.quiet < 0 ? "-" : ""); p = put_u(p, (uint32_t)(rf.quiet < 0 ? -rf.quiet : rf.quiet), 1, ' ');	// 1.1.3
 	p = put_s(p, "  raw "); put_u(p, rf.rssi_raw, 1, ' ');
-	text_fit(&f_small, 16, y, t, C_TEXT, C_CARD, 206); y += 24;
+	RC_FIT(&f_small, 16, y, t, C_TEXT, 206); y += 24;
 	static const char hx[] = "0123456789ABCDEF";
 	if (radio_tone() && !rv.am) {		// 1.2.1: a receive tone or code: the chip's status word, and of the looks with a
 		// carrier since the channel was tuned, how many had "found" (F) and the other station's "tail" (T)
@@ -2436,18 +2532,17 @@ static void radiochk_draw(int full)
 		p = put_s(p, " T"); p = put_u(p, rf.sub_tail, 1, ' '); *p = 0;
 	} else { p = put_s(t, "Noise "); p = put_u(p, rf.noise, 1, ' '); p = put_s(p, rf.open ? "  open" : "  closed"); }
 	{ int sm = radio_tone() && !rv.am;	// (the longer line in the small type)
-	  gfx_fill(10, y, 204, 22, C_CARD);
-	  text_fit(sm ? &f_tiny : &f_small, sm ? 10 : 16, y + (sm ? 3 : 0), t, rf.open ? C_GREEN : C_TEXT, C_CARD, 214); y += 24; }
+	  RC_FIT(sm ? &f_tiny : &f_small, sm ? 10 : 16, y + (sm ? 3 : 0), t, rf.open ? C_GREEN : C_TEXT, 214); y += 24; }
 	uint32_t id = flash_id();
 	p = put_s(t, "Flash ");
 	for (int i = 20; i >= 0; i -= 4) *p++ = hx[(id >> i) & 15];
 	p = put_s(p, "  IDs "); p = put_u(p, iddb_count(), 1, ' ');	// the DMR ID database
 	*p = 0;
-	gfx_text(&f_small, 16, y, t, id ? C_TEXT : C_RED, C_CARD); y += 24;
+	RC_ADD(&f_small, 16, y, t, id ? C_TEXT : C_RED); y += 24;
 	p = put_s(t, "Z"); p = put_u(p, (uint32_t)codeplug_found(), 1, ' ');
 	if (cal_page()) { static const char hx[] = "0123456789ABCDEF"; p = put_s(p, " Cal "); for (int i = 16; i >= 0; i -= 4) *p++ = hx[(cal_page() >> i) & 15]; p = put_s(p, " rx"); p = put_u(p, cal_rx_adjust(), 1, ' '); *p++ = '/'; put_u(p, cal_tx_center() + 384u, 1, ' '); }	// 1.1.2: stored / old guess
 	else put_s(p, "  Cal: none");
-	text_fit(&f_small, 16, y, t, cal_page() ? C_TEXT : C_RED, C_CARD, 206); y += 24;
+	RC_FIT(&f_small, 16, y, t, cal_page() ? C_TEXT : C_RED, 206); y += 24;
 	if (radio_tone() && !rv.am && !rv.tx) {	// 1.2.1: with a receive tone or code, what the chip measures on the
 		// signal: the tone's frequency word (0x68, bit 15 = none) and the code word it reads (0x69 high, 0x6A low; bit 15 of 0x69 = none)
 		uint16_t v[3] = { rf_reg(0x68), rf_reg(0x69), rf_reg(0x6A) };
@@ -2461,8 +2556,7 @@ static void radiochk_draw(int full)
 		p = put_s(t, "PA L/M/H "); p = put_u(p, cal_drive(rf.hz, 0), 1, ' '); *p++ = '/'; p = put_u(p, cal_drive(rf.hz, 1), 1, ' '); *p++ = '/';
 		put_u(p, cal_drive(rf.hz, 2), 1, ' ');
 	}
-	gfx_fill(10, y, 204, 18, C_CARD);
-	gfx_text(&f_tiny, 16, y + 2, t, C_TEXT, C_CARD); y += 20;
+	RC_ADD(&f_tiny, 16, y + 2, t, C_TEXT); y += 20;
 	p = put_s(t, "FM ");
 	p = put_s(p, fm_chip < 0 ? "-" : fm_chip ? "ok" : "none");
 	p = put_s(p, "  Cable "); p = put_u(p, port_rx_count(), 1, ' ');	// 1.1.1: bytes heard on the cable
@@ -2470,16 +2564,14 @@ static void radiochk_draw(int full)
 	if (port_errors()) { p = put_s(p, " err"); p = put_u(p, port_errors(), 1, ' '); }	// overruns, framing, breaks)
 	if (board_uart_div != 45) { p = put_s(p, " "); p = put_u(p, board_sys_mhz, 1, ' '); p = put_s(p, "/"); p = put_u(p, board_uart_div, 1, ' '); }	// the clock / divisor, when odd
 	*p = 0;
-	gfx_fill(16, y, 206, 22, C_CARD);
-	text_fit(&f_small, 16, y, t, fm_chip == 0 ? C_RED : board_uart_div != 45 || port_errors() ? C_ORANGE : C_TEXT, C_CARD, 206); y += 24;
+	RC_FIT(&f_small, 16, y, t, fm_chip == 0 ? C_RED : board_uart_div != 45 || port_errors() ? C_ORANGE : C_TEXT, 206); y += 24;
 	p = put_s(t, "Battery ADC "); p = put_u(p, (uint32_t)(rv.battery_raw < 0 ? 0 : rv.battery_raw), 1, ' ');
 	p = put_s(p, "  DSP "); p = put_u(p, dsp_load, 1, ' '); put_s(p, "%  ");
-	gfx_text(&f_small, 16, y, t, C_TEXT, C_CARD); y += 24;
+	RC_ADD(&f_small, 16, y, t, C_TEXT); y += 24;
 	p = put_s(t, "Freq "); p = put_freq(p, rf.hz, 4); p = put_s(p, "  no-lock "); put_u(p, rf.pll_fail, 1, ' ');
-	gfx_text(&f_small, 16, y, t, C_TEXT, C_CARD); y += 24;
-	gfx_fill(10, y, 200, 20, C_CARD);
+	RC_ADD(&f_small, 16, y, t, C_TEXT); y += 24;
 	{ char ct[80]; p = put_s(ct, "Codec: "); strncpy(p, codec_status(), 50); p[50] = 0;
-	  text_fit(&f_tiny, 16, y + 2, ct, codec_ready() ? C_GREEN : C_ORANGE, C_CARD, 206); }
+	  RC_FIT(&f_tiny, 16, y + 2, ct, codec_ready() ? C_GREEN : C_ORANGE, 206); }
 	uint32_t ns; int st = settings_state(&ns);
 	p = put_s(t, "Settings: ");
 	if (crash_log.magic == CRASH_MAGIC && crash_log.count) {	// 1.1: the last crash, for a report
@@ -2492,8 +2584,10 @@ static void radiochk_draw(int full)
 	if (!(crash_log.magic == CRASH_MAGIC && crash_log.count) && board_stack_free()) {	// 1.3: the spare stack, for a report
 		p = t + strlen(t); p = put_s(p, "  Stack "); p = put_u(p, board_stack_free() / 1024, 1, ' '); *p++ = '.'; p = put_u(p, board_stack_free() % 1024 * 10 / 1024, 1, '0'); put_s(p, "k");
 	}
-	gfx_fill(16, y + 22, 200, 16, C_CARD);
-	gfx_text(&f_tiny, 16, y + 22, t, st == 0 ? C_RED : C_DIM, C_CARD);
+	RC_ADD(&f_tiny, 16, y + 22, t, st == 0 ? C_RED : C_DIM);
+	gfx_text_panel(10, 52, 204, y + 22 + f_tiny.h - 52, C_CARD, it, ni);
+#undef RC_ADD
+#undef RC_FIT
 }
 
 // ---- tools > DMR check (1.3 test5): what this radio's DMR modem received and sent, for photos. Radios side by side,
@@ -2530,9 +2624,10 @@ static char *put_phase(char *p, uint32_t ph)	// PHASE_OUT: the AF phase's larges
 static char *put_hex(char *p, uint32_t v, int digits) { static const char hx[] = "0123456789ABCDEF"; for (int i = 4 * (digits - 1); i >= 0; i -= 4) *p++ = hx[(v >> i) & 15]; *p = 0; return p; }
 static void dck_line(int *y, const char *t, color_t c, int tiny)
 {
-	gfx_fill(8, *y, 204, tiny ? 18 : 22, C_CARD);
-	if (tiny || 16 + gfx_text_w(&f_small, t) > 210) text_fit(&f_tiny, 12, *y + (tiny ? 1 : 3), t, c, C_CARD, 212);
-	else gfx_text(&f_small, 16, *y, t, c, C_CARD);
+	gfx_item_t it; char b[64];		// the line and its background in one go (issue #74)
+	if (tiny || 16 + gfx_text_w(&f_small, t) > 210) fit_item(&it, b, &f_tiny, 12, *y + (tiny ? 1 : 3), t, c, 212);
+	else fit_item(&it, b, &f_small, 16, *y, t, c, 999);
+	gfx_text_panel(8, *y, 204, tiny ? 18 : 22, C_CARD, &it, 1);
 	*y += tiny ? 19 : 23;
 }
 static void dmrchk_draw(int full)
