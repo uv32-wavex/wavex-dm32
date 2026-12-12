@@ -62,6 +62,10 @@
 
 ## Apps
 - [b] APRS (decode, distances, beacons, callsign), Pager (POCSAG), Satellites (own SGP4, passes, Doppler tuning), Recent, Contacts, Tools (key test, radio check, save VFO)
+- [b] Satellites, the list: sorted by the next pass (the ones up first), a countdown under 100 min, passes under 10 degrees dimmed; a warning when the orbit data is over 14 days old
+- [b] Satellites, the pass: rise and set to 2 s and the peak to 30 s (it was 2-minute steps), azimuth at the rise, the peak and the set, the length, the two passes after it, the age of the orbit data; the GPS altitude in the look angles
+- [b] Satellites, pages (Up / Down): figures; sky (north up, rings at 30 and 60 degrees, the path from green to red, the satellite in amber); pointing (the APRS LoRa+ dial, course up while moving, "47 right", an elevation bar with the peak marked)
+- [b] Satellites, Doppler: either link 400 Hz off tunes the radio again (it looked at the downlink only), on every page; the shift beside RX and TX; * # trim the downlink in 500 Hz steps to +-5 kHz; 0: the 74.4 Hz tone (arms SO-50)
 
 ## Compared with stock DM32_NRF_049 (FD6818)
 - Receive set-up on section A matches stock, including the 0x09 table

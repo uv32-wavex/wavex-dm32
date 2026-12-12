@@ -119,6 +119,12 @@ int main(int argc, char **argv)
 				const char *l = "$GNRMC,083016.00,V,,,,,,,061226,,,N*6E\r\n"; for (const char *q = l; *q; q++) gps_byte(*q);
 				gps_tick((uint32_t)atoi(t + 8) * 1000u); ui_tick(1000); ui_redraw(); continue;
 			}
+			if (!strncmp(t, "utc:", 4) && strlen(t) == 16) {	// utc:YYMMDDhhmmss, the clock set (satellites)
+				int v[6]; for (int i = 0; i < 6; i++) v[i] = (t[4 + 2 * i] - '0') * 10 + t[5 + 2 * i] - '0';
+				gps.year = (uint8_t)v[0]; gps.month = (uint8_t)v[1]; gps.day = (uint8_t)v[2]; gps.hour = (uint8_t)v[3]; gps.minute = (uint8_t)v[4]; gps.second = (uint8_t)v[5];
+				gps.have_time = 1; ui_tick(1000); ui_redraw(); continue;
+			}
+			if (!strncmp(t, "ticks:", 6)) { for (int n = atoi(t + 6); n > 0; n--) ui_tick(1); ui_tick(1000); ui_redraw(); continue; }	// so many turns of the main loop (the pass search)
 			if (!strcmp(t, "logo")) { void boot_logo(void); void boot_jingle(int, int); boot_logo(); boot_jingle(0, 1); continue; }
 			if (!strncmp(t, "sig:", 4)) { void sim_sig(char k); sim_sig(t[4]); continue; }
 			if (!strncmp(t, "open:", 5)) { void ui_demo_open(int); ui_demo_open(atoi(t + 5)); continue; }	// an app by its tile

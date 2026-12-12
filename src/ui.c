@@ -1636,6 +1636,7 @@ void ui_key_raw(int k)
 #define LIST_Y 52
 typedef void (*row_fn)(int i, char *left, char *right);
 static int lst_i, lst_top, lst_n, lst_small;
+static uint32_t lst_dim;		// rows whose name is drawn dimmed (a bit each)
 static row_fn lst_row;
 static void (*lst_icon)(int i, int x, int y, color_t bg);	// APRS+: a picture at the left of each row (0 none)
 static int lst_icon_w;
@@ -1650,10 +1651,11 @@ static void list_row(int i)
 	lst_row(i, a, b);
 	gfx_round_tb(6, y, 208, LROW_H, 14, C_CARD, C_BG, r == 0, last);
 	if (sel) gfx_round(8, y + 2, 204, LROW_H - 4, 12, C_SEP, C_CARD);
+	color_t nc = i < 32 && (lst_dim >> i & 1) ? C_DIM : C_TEXT;
 	int wb = gfx_text_w(&f_small, b), tx = 16;
 	if (lst_icon) { lst_icon(i, 14, y + (LROW_H - lst_icon_w) / 2, bg); tx = 14 + lst_icon_w + 6; }
-	if (!lst_small && gfx_text_w(&f_med, a) + wb + 14 <= 204 - tx) gfx_text(&f_med, tx, y + 10, a, C_TEXT, bg);
-	else gfx_text(&f_small, tx, y + 12, a, C_TEXT, bg);	// long: the smaller font so the two never meet
+	if (!lst_small && gfx_text_w(&f_med, a) + wb + 14 <= 204 - tx) gfx_text(&f_med, tx, y + 10, a, nc, bg);
+	else gfx_text(&f_small, tx, y + 12, a, nc, bg);	// long: the smaller font so the two never meet
 	gfx_text_r(&f_small, 204, y + 12, b, sel ? C_TEXT : C_DIM, bg);
 	if (!sel && !last && i + 1 != lst_i) gfx_fill(16, y + LROW_H - 1, 190, 1, C_SEP);
 }
@@ -1679,7 +1681,7 @@ static int list_key(int k)		// 1 when the whole list needs drawing again
 }
 static void list_set(int n, int sel, row_fn f)
 {
-	lst_n = n; lst_row = f; lst_small = 0; lst_icon = 0;
+	lst_n = n; lst_row = f; lst_small = 0; lst_icon = 0; lst_dim = 0;
 	lst_i = sel < n ? sel : 0;
 	lst_top = lst_i >= LROWS ? lst_i - LROWS + 1 : 0;
 }
@@ -2258,7 +2260,6 @@ static void pager_open(void)
 }
 
 // ---- satellites: next passes, live look angles, Doppler-corrected tuning ----
-static int sat_view = -1, sat_tuned;
 static double jd_now(void)
 {
 	return jd_of(2000 + gps.year, gps.month, gps.day, gps.hour, gps.minute, gps.second);
@@ -2276,60 +2277,7 @@ static char *put_local(char *p, double jd)	// a time as local h:mm
 	p = put_u(p, (uint32_t)h, 1, ' '); *p++ = ':';
 	return put_u(p, (uint32_t)(m % 60), 2, '0');
 }
-static void sat_row(int i, char *a, char *b)
-{
-	strcpy(a, satdefs[i].name);
-	if (!gps.have_time || !have_pos()) { put_s(b, "needs GPS"); return; }
-	look_t L;
-	look(&sats[i], jd_now(), obs_lat(), obs_lon(), 0.05, &L);
-	char *p = b;
-	if (L.el > 0) { p = put_s(p, "UP "); p = put_u(p, (uint32_t)L.el, 1, ' '); put_s(p, " deg"); return; }
-	const pass_t *ps = &passes[i];
-	if (ps->state == 2) { p = put_local(p, ps->rise_jd); p = put_s(p, "  "); p = put_u(p, (uint32_t)ps->max_el, 1, ' '); put_s(p, " deg"); }
-	else put_s(p, ps->state == 3 ? "none today" : "...");
-}
-static void sat_detail(int full)
-{
-	char t[80], *p;
-	const satdef_t *d = &satdefs[sat_view];
-	if (full) {
-		app_title(d->name);
-		gfx_round(CARD_X, 52, CARD_W, 214, 14, C_CARD, C_BG);
-	}
-	if (!gps.have_time || !have_pos()) { gfx_text_c(&f_small, SAFE_W / 2, 120, "Needs a GPS fix once", C_DIM, C_CARD); return; }
-	look_t L;
-	look(&sats[sat_view], jd_now(), obs_lat(), obs_lon(), 0.05, &L);
-	gfx_fill(10, 58, 200, 204, C_CARD);
-	p = put_s(t, "Az "); p = put_u(p, (uint32_t)L.az, 1, ' '); p = put_s(p, "   El ");
-	if (L.el < 0) { *p++ = '-'; p = put_u(p, (uint32_t)(-L.el), 1, ' '); } else p = put_u(p, (uint32_t)L.el, 1, ' ');
-	gfx_text(&f_big, 16, 60, t, L.el > 0 ? C_GREEN : C_TEXT, C_CARD);
-	p = put_u(t, (uint32_t)L.range_km, 1, ' '); p = put_s(p, " km   ");
-	int rr = (int)(L.rate_kms * 1000); p = put_s(p, rr < 0 ? "-" : "+"); p = put_u(p, (uint32_t)(rr < 0 ? -rr : rr), 1, ' '); put_s(p, " m/s");
-	gfx_text(&f_small, 16, 96, t, C_DIM, C_CARD);
-	uint32_t dn = doppler(d->down, L.rate_kms, 0), up = doppler(d->up, L.rate_kms, 1);
-	p = put_s(t, "RX "); put_freq(p, dn, 4);
-	gfx_text(&f_med, 16, 124, t, C_TEXT, C_CARD);
-	p = put_s(t, "TX "); p = put_freq(p, up, 4);
-	if (d->tone) { p = put_s(p, " T"); put_fix(p, d->tone, 1); }
-	gfx_text(&f_med, 16, 150, t, C_TEXT, C_CARD);
-	const pass_t *ps = &passes[sat_view];
-	if (ps->state == 2) {
-		p = put_s(t, "Pass "); p = put_local(p, ps->rise_jd); p = put_s(p, " - "); p = put_local(p, ps->set_jd);
-		p = put_s(p, "  "); p = put_u(p, (uint32_t)ps->max_el, 1, ' '); put_s(p, " deg");
-		gfx_text(&f_small, 16, 182, t, C_CYAN, C_CARD);
-	}
-	gfx_text(&f_small, 16, 206, d->note, C_DIM, C_CARD);
-	gfx_text(&f_small, 16, 232, sat_tuned ? "Tuned: follows Doppler" : "OK: tune the radio", sat_tuned ? C_GREEN : C_ORANGE, C_CARD);
-	if (sat_tuned && !rv.tx) {		// keep the radio on the corrected frequencies
-		static uint32_t last_dn;
-		if (dn > last_dn + 400 || dn + 400 < last_dn) { radio_split(dn, up, d->tone); last_dn = dn; }
-	}
-}
-static void sats_draw(void)
-{
-	if (sat_view >= 0) { sat_detail(1); return; }
-	list_draw("Satellites", "OK: pass details and tuning");
-}
+#include "sat_ui.inc"
 
 // ---- contacts: your DMR ID, then the talkgroups (OK calls one on the VFO in DMR) ----
 static int id_edit;
@@ -2759,7 +2707,7 @@ static void open_app(int id)
 	if (id == A_PAGER) pager_open();
 	if (id == A_SSTV) sstv_open();
 	if (id == A_CONTACTS) { id_edit = 0; list_set(NTGS + C_IDS, 0, contact_row); }
-	if (id == A_SAT) { sat_view = -1; sat_tuned = 0; list_set(NSATS, 0, sat_row); lst_small = 1; }
+	if (id == A_SAT) { sat_view = -1; sat_tuned = 0; lst_row = 0; sats_open(0); }
 	if (id == A_RECENT) { list_set(recent_n, 0, recent_row); lst_small = 1; }
 	if (id == A_FIND) find_open();
 	if (id == A_VOR) { an_clear(); radio_decoders(DEC_SIG); }
@@ -2831,7 +2779,7 @@ static void app_key(int k)
 	if (k == K_BACK && app_id == A_FM && fm_from_key) { fm_from_key = 0; screen = S_HOME; home_draw(); return; }
 	if (k == K_BACK && app_id == A_CHANNELS && ch_edit) { int n = (int)strlen(ch_name); if (n) ch_name[n - 1] = 0; else ch_edit = 0; ch_tap = -1; channels_draw(); return; }
 	if (k == K_BACK && app_id == A_CONTACTS && id_edit) { id_val /= 10; contacts_draw(); return; }
-	if (k == K_BACK && app_id == A_SAT && sat_view >= 0) { sat_view = -1; sat_tuned = 0; list_set(NSATS, lst_i, sat_row); lst_small = 1; sats_draw(); return; }
+	if (k == K_BACK && app_id == A_SAT && sat_view >= 0) { int was = sat_view; sat_view = -1; sat_tuned = 0; sats_open(0); for (int i = 0; i < NSATS; i++) if (sat_ord[i] == was) sats_open(i); sats_draw(); return; }
 	if (k == K_BACK && app_id == A_PAGER && page_view >= 0) { page_view = -1; pager_draw(); return; }
 	if (app_id == A_SSTV && sstv_key(k)) return;	// typing its frequency
 	if (k == K_BACK && app_id == A_APRS && aprs_back_key()) return;	// APRS+: inside the APRS app (aprs_ui.inc)
@@ -3207,11 +3155,7 @@ static void app_key(int k)
 		}
 		if (list_key(k)) contacts_draw();
 		break;
-	case A_SAT:
-		if (sat_view >= 0) { if (k == K_OK) { sat_tuned = 1; sat_detail(0); } return; }
-		if (k == K_OK) { sat_view = lst_i; sat_tuned = 0; sats_draw(); return; }
-		list_key(k);
-		break;
+	case A_SAT: sats_key(k); break;
 	case A_PAGER:
 		if (page_view >= 0) { if (k == K_BACK) { page_view = -1; pager_draw(); } return; }
 		if (k == K_P1 || k == K_P2) { pager_i = (pager_i + (k == K_P2 ? 1 : NPAGER - 1)) % NPAGER; radio_vfo(pager_freq(pager_i)); pager_draw(); return; }
@@ -3847,7 +3791,7 @@ void ui_tick(uint32_t ms)
 			if (d >= 100) { d = 0; clock_part(0); }
 		}
 	}
-	if (gps.have_time && have_pos() && screen == S_APP && app_id == A_SAT) sats_step(jd_now(), obs_lat(), obs_lon(), 1);	// pass search, bit by bit
+	if (screen == S_APP && app_id == A_SAT) sat_work();	// pass search, bit by bit (sat_ui.inc)
 	if (gps.fix) {
 		int32_t dla = gps.lat_e5 - saved.last_lat, dlo = gps.lon_e5 - saved.last_lon;
 		if (saved.last_lat == 0x7FFFFFFF || dla > 2000 || dla < -2000 || dlo > 3000 || dlo < -3000) {
@@ -3922,7 +3866,7 @@ void ui_tick(uint32_t ms)
 			}
 		}
 		if (screen == S_APP && app_id == A_RADIOCHK) radiochk_draw(0);
-		if (screen == S_APP && app_id == A_SAT) { if (sat_view >= 0) sat_detail(0); else { for (int i = lst_top; i < lst_top + LROWS && i < NSATS; i++) list_row(i); } }
+		if (screen == S_APP && app_id == A_SAT) sats_refresh();
 		p25_track();
 		if (screen == S_APP && app_id == A_P25) p25_draw(0);
 		{ static uint32_t ts1, ts2; if (screen == S_APP && app_id == A_TEXT && (wxt.seq != ts1 || dmr_msg_seq != ts2)) { ts1 = wxt.seq; ts2 = dmr_msg_seq; text_draw(0); } }

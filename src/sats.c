@@ -30,20 +30,22 @@ sat_t sats[MAXSATS];
 pass_t passes[MAXSATS];
 int nsats;
 static int web;
+static int s_cur, s_busy;		// the pass search of sats_step
+static psearch_t s_q;
 int sats_from_web(void) { return web; }
 // The website's list (FLASH_TLE): "WXTL", count (u16), record size 176 at byte 8, records from byte 16. A record: name 0-15,
 // TLE line 1 16-85, line 2 86-155, down 156, up 160 (u32 Hz), tone 164 (u16, 0.1 Hz), note 166-175. Lines are parsed, then dropped.
 static char names[MAXSATS][16], notes[MAXSATS][12];
 void sats_init(void)
 {
-	uint8_t h[12]; static uint8_t r[176]; static char l1[71], l2[71];
-	nsats = 0; web = 0;
+	uint8_t h[12]; static uint8_t r[176];
+	const char *l1 = (const char *)r + 16, *l2 = (const char *)r + 86;	// (the lines are read by column: no copies)
+	nsats = 0; web = 0; s_busy = 0;
 	if (flash_read(FLASH_TLE, h, sizeof h) && !memcmp(h, "WXTL", 4) && h[8] == 176) {
 		int n = h[4] | h[5] << 8; if (n > MAXSATS) n = MAXSATS;
 		for (int i = 0; i < n; i++) {
 			if (!flash_read(FLASH_TLE + 16 + 176u * (uint32_t)i, r, sizeof r)) break;
 			memcpy(names[nsats], r, 15); names[nsats][15] = 0;
-			memcpy(l1, r + 16, 70); l1[70] = 0; memcpy(l2, r + 86, 70); l2[70] = 0;
 			memcpy(notes[nsats], r + 166, 10); notes[nsats][10] = 0;
 			satdef_t *d = &satdefs[nsats];
 			d->name = names[nsats]; d->note = notes[nsats]; d->l1 = d->l2 = 0;
@@ -58,34 +60,80 @@ void sats_init(void)
 	if (!nsats) for (int i = 0; i < NBUILT; i++) { satdefs[i] = builtin[i]; sgp4_init(&sats[i], builtin[i].l1, builtin[i].l2); passes[i].state = 0; nsats++; }
 }
 
-// Next pass search, a little at a time: one-minute steps forward from now (up to a day), then the rise, peak and set
-// found to the minute. state 0 = start, 1 = searching, 2 = found, 3 = none in a day
+// Next pass search, a little at a time: 2-minute steps forward (up to a day), then the rise and the set by halving
+// (to 2 s) and the peak every 30 s around the best step. state 0 = start, 1 = searching, 2 = found, 3 = none in a day
+#define PSTEP (2.0 / 1440.0)
+static int16_t az_of(const look_t *L) { int a = (int)(L->az + 0.5); return (int16_t)(a >= 360 ? a - 360 : a < 0 ? a + 360 : a); }
+void pass_begin(psearch_t *q, const sat_t *s, pass_t *p, double from_jd)
+{
+	q->s = s; q->p = p; q->t = from_jd; q->limit = from_jd + 1.0; q->phase = 0; q->above = 0; q->first = 1;
+	p->state = 1; p->rise_jd = 0;
+}
+int pass_step(psearch_t *q, double lat, double lon)
+{
+	pass_t *p = q->p;
+	look_t L;
+	if (q->phase == 0) {
+		look(q->s, q->t, lat, lon, 0.05, &L);
+		if (L.el > 0) {
+			if (!q->above) {
+				q->above = 1; q->best = -90; p->rise_jd = q->t; p->rise_az = az_of(&L);
+				q->lo = q->first ? q->t : q->t - PSTEP;		// (first: already up, the rise is now)
+			}
+			if (L.el > q->best) { q->best = L.el; p->max_el = L.el; p->max_jd = q->t; p->max_az = az_of(&L); }
+			q->az = az_of(&L);
+		} else if (q->above) {
+			p->set_jd = q->t; p->set_az = q->az;
+			q->hi = p->rise_jd; q->phase = 1; q->it = 0;
+			if (q->lo == q->hi) { q->phase = 2; q->lo = p->set_jd - PSTEP; q->hi = p->set_jd; }
+			q->first = 0;
+			return 0;
+		}
+		q->first = 0;
+		q->t += PSTEP;
+		if (!q->above && q->t > q->limit) { p->state = 3; return 1; }
+		return 0;
+	}
+	if (q->phase == 1 || q->phase == 2) {		// lo .. hi holds the horizon crossing
+		double mid = (q->lo + q->hi) / 2;
+		look(q->s, mid, lat, lon, 0.05, &L);
+		int up = L.el > 0;
+		if (q->phase == 1) { if (up) { q->hi = mid; p->rise_az = az_of(&L); } else q->lo = mid; }
+		else { if (up) { q->lo = mid; p->set_az = az_of(&L); } else q->hi = mid; }
+		if (++q->it < 6) return 0;
+		if (q->phase == 1) { p->rise_jd = q->hi; q->phase = 2; q->it = 0; q->lo = p->set_jd - PSTEP; q->hi = p->set_jd; return 0; }
+		p->set_jd = q->lo; q->phase = 3; q->it = 0; q->t = p->max_jd;
+		return 0;
+	}
+	// the peak: 30 s apart, from a step before the best one to a step after it
+	static const int8_t off[6] = { -3, -2, -1, 1, 2, 3 };
+	double t = q->t + off[q->it] * (PSTEP / 4);
+	if (t > p->rise_jd && t < p->set_jd) {
+		look(q->s, t, lat, lon, 0.05, &L);
+		if (L.el > p->max_el) { p->max_el = L.el; p->max_jd = t; p->max_az = az_of(&L); }
+	}
+	if (++q->it < 6) return 0;
+	p->state = 2;
+	return 1;
+}
 void sats_step(double jd_now, double lat, double lon, int budget)
 {
-	static int cur;
-	static double t;
-	static int above;
-	static double best_el;
-	if (cur >= NSATS) cur = 0;
-	while (budget-- > 0) {
-		pass_t *p = &passes[cur];
-		if (p->state == 2 && p->set_jd > jd_now) { cur = (cur + 1) % NSATS; continue; }
-		if (p->state != 1) { p->state = 1; t = jd_now; above = 0; best_el = -90; p->rise_jd = 0; }
-		look_t L;
-		look(&sats[cur], t, lat, lon, 0.05, &L);
-		if (L.el > 0) {
-			if (!above) { above = 1; p->rise_jd = t; best_el = -90; }
-			if (L.el > best_el) { best_el = L.el; p->max_el = L.el; p->max_jd = t; }
-		} else if (above) {
-			p->set_jd = t; p->state = 2; above = 0;
-			cur = (cur + 1) % NSATS;
-			continue;
+	while (budget-- > 0 && NSATS) {
+		if (s_cur >= NSATS) { s_cur = 0; s_busy = 0; }
+		pass_t *p = &passes[s_cur];
+		if (!s_busy) {
+			if (p->state == 2 && p->set_jd > jd_now) { s_cur = (s_cur + 1) % NSATS; continue; }
+			pass_begin(&s_q, &sats[s_cur], p, jd_now); s_busy = 1;
 		}
-		t += 2.0 / 1440.0;		// 2-minute steps: every pass is longer
-		if (t > jd_now + 1.0) { p->state = 3; cur = (cur + 1) % NSATS; }
+		if (pass_step(&s_q, lat, lon)) { s_busy = 0; s_cur = (s_cur + 1) % NSATS; }
 	}
 }
-void sats_reset(void) { for (int i = 0; i < NSATS; i++) passes[i].state = 0; }
+int sats_age_days(int i, double jd_now)
+{
+	double d = jd_now - sats[i].epoch_jd;
+	return d < 0 ? 0 : d > 9999 ? 9999 : (int)d;
+}
+void sats_reset(void) { for (int i = 0; i < NSATS; i++) passes[i].state = 0; s_busy = 0; }
 
 uint32_t doppler(uint32_t hz, double rate_kms, int uplink)	// what to tune: down = f(1 - v/c), up = f(1 + v/c)
 {
