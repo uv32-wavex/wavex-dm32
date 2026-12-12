@@ -1693,7 +1693,8 @@ static void ch_row(int i, char *a, char *b)
 	const chan_t *c = zone_chan(ch_zone, i);
 	strncpy(a, c->name, 11); a[11] = 0;
 	char *p = put_freq(b, c->rx, 3);
-	if (c->digital) p = put_s(p, " D");
+	static const char *const dtag[9] = { "", " DMR", " NXDN", " P25", " NXDN", " D", " YSF", " M17", " DS" };	// EA7JRS: which mode (it showed " D")
+	if (c->digital) p = put_s(p, dtag[c->digital <= 8 ? c->digital : 5]);
 	if (radio_chan_skip(ch_zone, i)) put_s(p, "  skip");	// 1.3: left out of scans (4 changes it)
 }
 // 1.1.3: the zones the list shows (zmap): WaveX's own unless Settings hides it, Memories and Repeaters only with

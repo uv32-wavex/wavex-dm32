@@ -56,6 +56,17 @@ int flash_read(uint32_t addr, void *buf, uint32_t len)
 	{ int demo_flash(uint32_t, void *, uint32_t); if (demo_flash(addr, buf, len)) return 1; }
 #endif
 	{ int sim_ch_hit(uint32_t, uint32_t); extern unsigned char *sim_ch_mem(void); if (sim_ch_hit(addr, len)) { memcpy(buf, sim_ch_mem() + (addr - 0xF80000u), len); return 1; } }
+#ifndef WASM
+	{	// EA7JRS: pictures and tests: a repeater list (SIM_RPT, a file as the website or tools/repeaters.html writes it)
+		static unsigned char *rp; static long rn = -1;
+		if (rn < 0) { rn = 0; extern void *sim_load(const char *, long *); if (getenv("SIM_RPT")) rp = sim_load(getenv("SIM_RPT"), &rn); }
+		if (rp && addr >= 0xFC0000u && addr + len <= 0xFF0000u) {
+			uint32_t o = addr - 0xFC0000u;
+			for (uint32_t i = 0; i < len; i++) ((unsigned char *)buf)[i] = o + i < (uint32_t)rn ? rp[o + i] : 0xFF;
+			return 1;
+		}
+	}
+#endif
 	if (n < 0) { n = 0; extern void *sim_load(const char *, long *); img = sim_load(
 #ifndef WASM
 		getenv("SIM_FLASH") ? getenv("SIM_FLASH") :

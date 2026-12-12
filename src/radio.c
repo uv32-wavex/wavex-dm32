@@ -180,6 +180,9 @@ static const chan_t empty_mem = { "(empty)", 146520000, 146520000, 0, 0, 0, 1, 0
 // Zone 2: the repeaters, nearest first once GPS has a fix. From the website's list in the data flash (FLASH_RPT: "WXRP",
 // count, record size 32; records: rx, tx (u32 Hz), tone (u16, CTCSS 0.1 Hz or DCS 0x8000|octal), lat, lon (i32, 1e-5 deg),
 // name 13, wide) when there is one, else the built-in list (empty in the public build). The NRPT nearest are kept here.
+// EA7JRS: record size 48 as well: a channel record as your own channels' (chans.h: name 14, rx, tx, receive and transmit
+// tones, flags, the mode (FM, DMR, NXDN, P25, YSF, M17, D-STAR), DMR color code, timeslot and talk group), then lat, lon
+// (i32, 1e-5 deg). A DMR, D-STAR or C4FM repeater then opens in its mode, with its own tones each way.
 // 1.2: 250 of them (32 before: a user who loaded his 300 nearest saw 32), kept as list positions and distances; a
 // channel is read from the list when it's asked for, into a small ring of copies
 #define NRPT 250
@@ -198,15 +201,16 @@ static const chan_t *rnear_chan(int k)	// the k-th nearest
 	rnear_ci[j] = (uint16_t)(li + 1u);
 	return &rnear_c[j].c;
 }
-static int rnear_n, rdb_n = -1;
+static int rnear_n, rdb_n = -1, rdb_size = 32;
 static int32_t isq(int64_t v) { int64_t r = 0, b = (int64_t)1 << 40; while (b > v) b >>= 2; while (b) { if (v >= r + b) { v -= r + b; r = (r >> 1) + b; } else r >>= 1; b >>= 2; } return (int32_t)r; }
 int radio_repeaters_web(void)		// repeaters loaded from the website (0: WaveX's own list)
 {
 	if (rdb_n < 0) {
 		uint8_t h[12]; rdb_n = 0;
-		if (flash_read(FLASH_RPT, h, sizeof h) && !memcmp(h, "WXRP", 4) && h[8] == 32) {
+		if (flash_read(FLASH_RPT, h, sizeof h) && !memcmp(h, "WXRP", 4) && (h[8] == 32 || h[8] == 48)) {
 			uint32_t n = (uint32_t)(h[4] | h[5] << 8 | h[6] << 16);
-			if (n <= (FLASH_RPT_END - FLASH_RPT - 4096u) / 32u) rdb_n = (int)n;
+			rdb_size = h[8];
+			if (n <= (FLASH_RPT_END - FLASH_RPT - 4096u) / (uint32_t)rdb_size) rdb_n = (int)n;
 		}
 	}
 	return rdb_n;
@@ -214,6 +218,14 @@ int radio_repeaters_web(void)		// repeaters loaded from the website (0: WaveX's 
 void radio_repeaters_reload(void) { rdb_n = -1; radio_sort_repeaters(saved.last_lat != 0x7FFFFFFF ? saved.last_lat : 0, saved.last_lon != 0x7FFFFFFF ? saved.last_lon : 0); }
 static int rpt_get(int i, rpt_t *o)
 {
+	if (rdb_n > 0 && rdb_size == 48) {			// EA7JRS: a channel record and the position
+		uint8_t r[48];
+		if (!flash_read(FLASH_RPT + 4096u + 48u * (uint32_t)i, r, sizeof r)) return 0;
+		memset(o, 0, sizeof *o);
+		chans_decode(r, &o->c); o->c.skip = 0;
+		memcpy(&o->lat_e5, r + 40, 4); memcpy(&o->lon_e5, r + 44, 4);
+		return o->c.rx >= 16000000;
+	}
 	if (rdb_n > 0) {
 		uint8_t r[32];
 		if (!flash_read(FLASH_RPT + 4096u + 32u * (uint32_t)i, r, sizeof r)) return 0;

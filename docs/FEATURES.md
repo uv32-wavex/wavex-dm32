@@ -3,6 +3,11 @@
 [x] works on the radio  [b] built and checked in the simulator, not yet on the radio  [ ] to do
 
 
+## Repeaters with their mode (EA7JRS, on 1.4)
+- [b] The Repeaters zone takes 48-byte records too: a channel record as your own channels' (mode FM / DMR / NXDN / P25 / YSF / M17 / D-STAR, receive and transmit tones, DMR color code, slot and talk group) and the position; the 32-byte list still works
+- [b] tools/repeaters.html: your own RepeaterBook export (CSV or JSON), or a CHIRP or Anytone CSV, read in the browser, nearest first from a position, sent over the cable (PC link, 'Q'); tools/test_repeaters.mjs checks it (node)
+- [b] The channel list says which digital mode (DMR, DS, YSF, P25, NXDN, M17) where it showed "D"
+
 ## 1.4
 - [x] P25 receive: damaged voice frames repeated or muted (TIA-102.BABA), no squawks; receive audio collected by a timer interrupt, no drop-outs while the screen updates; same repeat and mute on NXDN, YSF, dPMR
 - [x] Digital transmit (P25, NXDN, YSF, M17, D-STAR) keeps up when the main loop is slow; P25 voice unit built in the slot interrupt when the queue runs low; PTT again while an over ends starts a new one

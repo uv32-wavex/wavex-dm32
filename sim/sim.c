@@ -170,6 +170,18 @@ int main(int argc, char **argv)
 				rv.rx = 1; ui_redraw(); for (int ms = 0; ms < 300; ms += 10) ui_tick(10);
 				continue;
 			}
+			if (!strncmp(t, "zone:", 5)) { radio_select(atoi(t + 5), 0); ui_redraw(); continue; }	// EA7JRS: tests: a zone, its first channel
+			if (!strncmp(t, "gpsat:", 6)) {	// EA7JRS: a fix at lat,lon (degrees): gpsat:36.53,-6.29
+				double la = atof(t + 6), lo = atof(strchr(t, ',') ? strchr(t, ',') + 1 : "0"); char g[120], b[130]; unsigned char x = 0;
+				double ala = la < 0 ? -la : la, alo = lo < 0 ? -lo : lo;
+				sprintf(g, "GNRMC,083016.00,A,%02d%07.4f,%c,%03d%07.4f,%c,0.0,0.0,061226,,,A", (int)ala, (ala - (int)ala) * 60, la < 0 ? 'S' : 'N', (int)alo, (alo - (int)alo) * 60, lo < 0 ? 'W' : 'E');
+				for (char *q = g; *q; q++) x ^= (unsigned char)*q;
+				sprintf(b, "$%s*%02X\r\n", g, x); for (char *q = b; *q; q++) gps_byte(*q);
+				x = 0; sprintf(g, "GNGGA,083016.00,%02d%07.4f,%c,%03d%07.4f,%c,1,10,0.9,20.0,M,,,,", (int)ala, (ala - (int)ala) * 60, la < 0 ? 'S' : 'N', (int)alo, (alo - (int)alo) * 60, lo < 0 ? 'W' : 'E');
+				for (char *q = g; *q; q++) x ^= (unsigned char)*q;
+				sprintf(b, "$%s*%02X\r\n", g, x); for (char *q = b; *q; q++) gps_byte(*q);
+				ui_tick(1000); radio_tick(10); ui_redraw(); continue;
+			}
 			if (!strncmp(t, "tz:", 3)) { void ui_demo_tz(int); ui_demo_tz(atoi(t + 3)); continue; }	// pictures: a time zone by its number (6 Eastern)
 			if (!strcmp(t, "crash")) { void ui_crash_screen(uint32_t, uint32_t); ui_crash_screen(2, 0x0301ABCDu); continue; }	// what a crash shows
 			if (!strcmp(t, "quiet")) { void sim_stations(int n); sim_stations(0); continue; }	// tests: nothing on the air

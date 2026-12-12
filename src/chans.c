@@ -83,6 +83,7 @@ static void decode(const uint8_t *r, chan_t *c)
 	c->rxg = r[34] <= CH_RXG ? r[34] : 0;
 	if (!c->name[0]) strcpy(c->name, "Channel");
 }
+void chans_decode(const uint8_t *r, chan_t *c) { decode(r, c); }	// EA7JRS: the repeater list's 48-byte records start with one
 static void encode(const chan_t *c, uint8_t *r)
 {
 	memset(r, 0, CH_REC);

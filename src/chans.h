@@ -28,7 +28,8 @@
 #define CH_RXG_N 12
 #define CH_RXG_AT 0xC20u
 
-void chans_load(void);				// read the zone list again (after the website wrote it)
+void chans_load(void);
+void chans_decode(const uint8_t *r, chan_t *c);	// a 40-byte record (as above) into a channel (the repeater list uses it too)				// read the zone list again (after the website wrote it)
 int chans_zones(void);
 const char *chans_zone_name(int z);
 int chans_zone_len(int z);
