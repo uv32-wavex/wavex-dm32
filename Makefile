@@ -66,6 +66,8 @@ test: sim
 	sh tests/rows_test.sh
 	sh tests/scan_test.sh
 	sh tests/chmode_test.sh
+	gcc -O2 -w -Isrc -o build/sstv_test tests/sstv_test.c src/sstv.c -lm
+	./build/sstv_test
 	python3 tests/asan_ui.py quick
 
 build:
