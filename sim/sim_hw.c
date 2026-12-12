@@ -56,6 +56,7 @@ int flash_read(uint32_t addr, void *buf, uint32_t len)
 	{ int demo_flash(uint32_t, void *, uint32_t); if (demo_flash(addr, buf, len)) return 1; }
 #endif
 	{ int sim_ch_hit(uint32_t, uint32_t); extern unsigned char *sim_ch_mem(void); if (sim_ch_hit(addr, len)) { memcpy(buf, sim_ch_mem() + (addr - 0xF80000u), len); return 1; } }
+	{ int sim_ssdv_read(uint32_t, void *, uint32_t); if (sim_ssdv_read(addr, buf, len)) return 1; }	// APRS+ (EA7JRS)
 	if (n < 0) { n = 0; extern void *sim_load(const char *, long *); img = sim_load(
 #ifndef WASM
 		getenv("SIM_FLASH") ? getenv("SIM_FLASH") :
@@ -270,7 +271,12 @@ uint8_t port_sect[4096];
 uint32_t board_stack_free(void) { return 0; } crash_t crash_log; void wd_start(void) {} void wd_stop(void) {} void wd_feed(void) {} void wd_up_10s(void) {}
 void rf_counter(int on) { (void)on; } int rf_counter_read(uint32_t *a, uint32_t *b) { *a = 0x8000; *b = 0; return 0; }
 static int sim_nap; void rf_sleep(int on) { sim_nap = on; } int rf_napping(void) { return sim_nap; }
-int flash_erase(uint32_t a) { (void)a; return 1; } int flash_program(uint32_t a, const void *b, uint32_t n) { (void)a; (void)b; (void)n; return 1; }
+// APRS+ (EA7JRS): the SSDV picture's sectors (FLASH_SSDV) kept in memory, so the app finds its packets again
+static unsigned char sim_ssdv[0x7000]; static int sim_ssdv_init;
+static int sim_ssdv_hit(uint32_t a, uint32_t n) { if (!sim_ssdv_init) { memset(sim_ssdv, 0xFF, sizeof sim_ssdv); sim_ssdv_init = 1; } return a >= 0xFB1000u && a + n <= 0xFB8000u; }
+int flash_erase(uint32_t a) { if (sim_ssdv_hit(a, 4096)) memset(sim_ssdv + (a - 0xFB1000u), 0xFF, 4096); return 1; }
+int flash_program(uint32_t a, const void *b, uint32_t n) { if (sim_ssdv_hit(a, n)) memcpy(sim_ssdv + (a - 0xFB1000u), b, n); return 1; }
+int sim_ssdv_read(uint32_t a, void *b, uint32_t n) { if (!sim_ssdv_hit(a, n)) return 0; memcpy(b, sim_ssdv + (a - 0xFB1000u), n); return 1; }
 uint32_t board_sys_mhz = 168, board_uart_div = 45;
 uint32_t port_rx_count(void) { return 0; }
 uint8_t cal_tx_center(void) { return 0x80; }

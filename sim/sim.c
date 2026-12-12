@@ -171,6 +171,11 @@ int main(int argc, char **argv)
 				rv.rx = 1; ui_redraw(); for (int ms = 0; ms < 300; ms += 10) ui_tick(10);
 				continue;
 			}
+			if (!strncmp(t, "ssdvair:", 8)) {	// APRS+ (EA7JRS): SSDV packets (a file of 256-byte ones) sent as the APRS LoRa+
+				// tracker sends them in FSK (preamble, 2D D4, the packet without its 0x55; 4800 Bd, ramps of about a bit),
+				// as the discriminator's 8 kHz audio into the receiver, the app taking them as they come
+				void sim_ssdv_air(const char *f); sim_ssdv_air(t + 8); continue;
+			}
 			if (!strncmp(t, "tz:", 3)) { void ui_demo_tz(int); ui_demo_tz(atoi(t + 3)); continue; }	// pictures: a time zone by its number (6 Eastern)
 			if (!strcmp(t, "crash")) { void ui_crash_screen(uint32_t, uint32_t); ui_crash_screen(2, 0x0301ABCDu); continue; }	// what a crash shows
 			if (!strcmp(t, "quiet")) { void sim_stations(int n); sim_stations(0); continue; }	// tests: nothing on the air
@@ -245,4 +250,35 @@ int main(int argc, char **argv)
 	}
 #endif
 	return 0;
+}
+
+// APRS+ (EA7JRS): the FSK of the ssdvair: token. 96 kHz NRZ, three one-bit moving averages (close to the Gaussian
+// BT 0.5 shaping), every 12th sample (8 kHz) into the receiver; the UI runs every 10 ms of audio
+#include "../src/ssdv.h"
+void sim_ssdv_air(const char *fn)
+{
+	FILE *f = fopen(fn, "rb"); if (!f) return;
+	static uint8_t pk[112 * 256]; int np = (int)(fread(pk, 256, 112, f)); fclose(f);
+	static uint8_t bits[112 * 300 * 8]; int nb = 0;
+	for (int i = 0; i < 200; i++) bits[nb++] = (uint8_t)(i & 1);
+	for (int k = 0; k < np; k++) {
+		uint8_t fr[5 + 2 + 255]; memset(fr, 0xAA, 5); fr[5] = 0x2D; fr[6] = 0xD4; memcpy(fr + 7, pk + 256 * k + 1, 255);
+		for (int i = 0; i < (int)sizeof fr; i++) for (int b = 7; b >= 0; b--) bits[nb++] = (fr[i] >> b) & 1;
+		for (int i = 0; i < 40; i++) bits[nb++] = (uint8_t)(i & 1);
+	}
+	int up = 20, n96 = nb * up;
+	static float a[112 * 300 * 8 * 20], c[112 * 300 * 8 * 20];
+	for (int i = 0; i < n96; i++) a[i] = bits[i / up] ? 4000.0f : -4000.0f;
+	for (int pass = 0; pass < 3; pass++) {
+		float acc = 0;
+		for (int i = 0; i < n96; i++) { acc += a[i]; if (i >= up) acc -= a[i - up]; c[i] = acc / up; }
+		memcpy(a, c, sizeof(float) * (size_t)n96);
+	}
+	int16_t blk[80]; int nblk = 0;
+	for (int i = 0; i < n96; i += 12) {
+		blk[nblk++] = (int16_t)a[i];
+		if (nblk == 80) { ssdvrx_samples(blk, nblk); nblk = 0; ui_tick(10); }
+	}
+	if (nblk) ssdvrx_samples(blk, nblk);
+	ui_tick(10); ui_redraw();
 }

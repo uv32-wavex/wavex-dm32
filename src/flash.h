@@ -13,6 +13,8 @@ uint32_t flash_id(void);
 #define FLASH_CH       0xF80000u	// your channels and zones (1.1): header, two sectors of zone member lists, 40-byte records
 #define FLASH_CH_END   0xFB0000u
 #define FLASH_TLE      0xFB0000u	// satellites from the website: "WXTL", count, then 176-byte records (one sector)
+#define FLASH_SSDV     0xFB1000u	// APRS+ (EA7JRS): the last SSDV image, its 256-byte packets by number (7 sectors, 112)
+#define FLASH_SSDV_END 0xFB8000u
 #define FLASH_APRS     0xFB8000u	// APRS+: the APRS settings (aprs.c), two sectors used in turn (unused before)
 #define FLASH_APRS2    0xFB9000u
 #define FLASH_APMSG    0xFBA000u	// APRS+: the APRS messages, two sectors used in turn
