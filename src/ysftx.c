@@ -72,13 +72,13 @@ static volatile uint32_t q_head, q_tail, q_last;
 static void push(const uint8_t *fr)
 {
 	for (int k = 0; k < 480; k++) q[(q_head + (uint32_t)k) % QN] = (uint8_t)((fr[k >> 2] >> (6 - 2 * (k & 3))) & 3);
-	q_head += 480;
+	WX_SYNC(); q_head += 480;
 	ysftx_stats.frames++;
 }
 static void preamble(void)	// 240 symbols, alternating -3 +3: the lead-in tone a commercial radio sends so the far end locks before the header
 {
 	for (int k = 0; k < 240; k++) q[(q_head + (uint32_t)k) % QN] = (uint8_t)(k & 1 ? 1 : 3);	// code 1 = +3, code 3 = -3
-	q_head += 240;
+	WX_SYNC(); q_head += 240;
 }
 static const uint8_t sync[5] = { 0xD4, 0x71, 0xC9, 0x63, 0x4D };
 static void csd(char *o, const char *s) { int n = 0; while (s[n] && n < 10) { o[n] = s[n]; n++; } while (n < 10) o[n++] = ' '; }
@@ -102,7 +102,7 @@ static volatile uint32_t p_head, p_tail;
 void ysftx_pcm(const int16_t *x, int n)
 {
 	for (int i = 0; i < n; i++) pend[(p_head + (uint32_t)i) & 1023] = x[i];
-	p_head += (uint32_t)n;
+	WX_SYNC(); p_head += (uint32_t)n;
 	if (p_head - p_tail > 1024) p_tail = p_head - 1024;
 }
 static int fn, state, want_end;			// state: 0 voice frames, 1 the terminator queued
@@ -117,7 +117,7 @@ static void voice_frame(void)
 		memcpy(fr + 30 + 18 * b, d2 + 5 * b, 5);
 		static const uint8_t silence[49] = { 0 };
 		const uint8_t *p = silence;
-		if (f_head != f_tail) { p = fq[f_tail % FQ]; f_tail++; ysftx_stats.voice++; } else ysftx_stats.silence++;
+		if (f_head != f_tail) { p = fq[f_tail % FQ]; WX_SYNC(); f_tail++; ysftx_stats.voice++; } else ysftx_stats.silence++;
 		dn_field(p, fr + 30 + 18 * b + 5);
 	}
 	push(fr);
@@ -142,16 +142,16 @@ void ysftx_poll(void)
 	for (int ne = 0; ne < 3 && state == 0 && !want_end && p_head - p_tail >= CODEC_FRAME && f_head - f_tail < FQ; ne++) {	// 1.4: up to three a call when behind
 		static int16_t pcm[CODEC_FRAME];
 		for (int i = 0; i < CODEC_FRAME; i++) pcm[i] = pend[(p_tail + (uint32_t)i) & 1023];
-		p_tail += CODEC_FRAME;
+		WX_SYNC(); p_tail += CODEC_FRAME;
 		codec_encode(pcm, fq[f_head % FQ]);
-		f_head++;
+		WX_SYNC(); f_head++;
 	}
 	if (state) return;
 	uint32_t queued = q_head - q_tail;
 	if (QN - queued > 480 && (f_head - f_tail >= 5 || queued < 2 * 144 || want_end)) {
 		if (want_end && f_head == f_tail) {
 			head_or_term(2);
-			while (q_head % 144) { q[q_head % QN] = (uint8_t)((q_head & 2) ? 3 : 1); q_head++; }
+			while (q_head % 144) { q[q_head % QN] = (uint8_t)((q_head & 2) ? 3 : 1); WX_SYNC(); q_head++; }
 			q_last = q_head;
 			state = 1;
 		} else voice_frame();
@@ -180,7 +180,7 @@ void ysftx_wx(const ysftx_cfg_t *cfg, const uint8_t unit[20])
 	data_frame(1, 0, csd1, csd2);
 	data_frame(1, 1, csd3, unit);
 	data_frame(2, 0, csd1, csd2);
-	while (q_head % 144) { q[q_head % QN] = (uint8_t)((q_head & 2) ? 3 : 1); q_head++; }
+	while (q_head % 144) { q[q_head % QN] = (uint8_t)((q_head & 2) ? 3 : 1); WX_SYNC(); q_head++; }
 	q_last = q_head;
 	state = 1;
 }
@@ -206,7 +206,7 @@ int ysftx_chunk(uint8_t out[36])
 		for (int j = 0; j < 4; j++) b = (uint8_t)(b << 2 | q[(q_tail + (uint32_t)(4 * i + j)) % QN]);
 		out[i] = b;
 	}
-	q_tail += 144;
+	WX_SYNC(); q_tail += 144;
 	return q_last && q_tail >= q_last ? 2 : 1;
 }
 #ifdef YSFTX_TEST

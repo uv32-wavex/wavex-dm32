@@ -109,7 +109,7 @@ static void voice_bits(int from)
 	if (vq_h - vq_t >= VQ3) return;
 	uint8_t *v = vq[vq_h % VQ3]; memset(v, 0, 9);
 	for (int i = 0; i < 72; i++) pl(v, i, gl(sfb, from + i));
-	vq_h++;
+	WX_SYNC(); vq_h++;
 }
 static int confirmed;
 static void frame(const int8_t *s, int n)
@@ -145,7 +145,7 @@ void dstar_poll(void)
 		uint8_t errs;
 		if (mbe2400_dec_frame(&dmem, vq[vq_t % VQ3], &errs, pcm)) dstar.bad_voice++;
 		voice_out(pcm); dstar.voice++;
-		vq_t++;
+		WX_SYNC(); vq_t++;
 	}
 	if (dstar.active && board_ticks() - last_t > 600u * TICK_MS) dstar.active = 0;
 }
@@ -160,7 +160,7 @@ static volatile uint32_t p_head, p_tail;
 static uint8_t aq[8][9]; static volatile uint32_t a_head, a_tail;
 static uint8_t hdr_tx[41]; static char txt_tx[21];
 static int seq, tstate, twant_end, cycle;
-static void bit(int b) { b ^= dstar_tx_invert; q[q_head % QN] = (uint8_t)(b ? 1 : 3); q_head++; }	// 1: +3 (dibit 01), 0: -3
+static void bit(int b) { b ^= dstar_tx_invert; q[q_head % QN] = (uint8_t)(b ? 1 : 3); WX_SYNC(); q_head++; }	// 1: +3 (dibit 01), 0: -3
 static void bytes_lsb(const uint8_t *p, int nbits) { for (int i = 0; i < nbits; i++) bit(gl(p, i)); }
 void dstartx_start(const char *my, const char *ur, const char *text) { dstartx_start_via(my, ur, 0, 0, text); }
 // Through a repeater or a hotspot (Copyright (C) 2026 Manuel - EA7JRS): RPT1 the repeater's callsign and module, RPT2
@@ -184,7 +184,7 @@ void dstartx_start_via(const char *my, const char *ur, const char *rpt1, const c
 void dstartx_pcm(const int16_t *x, int n)
 {
 	for (int i = 0; i < n; i++) pend[(p_head + (uint32_t)i) & 1023] = x[i];
-	p_head += (uint32_t)n;
+	WX_SYNC(); p_head += (uint32_t)n;
 	if (p_head - p_tail > 1024) p_tail = p_head - 1024;
 }
 void dstartx_stop(void) { twant_end = 1; }
@@ -207,9 +207,9 @@ void dstartx_poll(void)
 	for (int ne = 0; ne < 3 && tstate == 0 && !twant_end && p_head - p_tail >= MBE_FRAME_LEN && a_head - a_tail < 8; ne++) {	// 1.1.3: none after PTT up (as ysftx.c)
 		static int16_t pcm[MBE_FRAME_LEN];
 		for (int i = 0; i < MBE_FRAME_LEN; i++) pcm[i] = pend[(p_tail + (uint32_t)i) & 1023];
-		p_tail += MBE_FRAME_LEN;
+		WX_SYNC(); p_tail += MBE_FRAME_LEN;
 		mbe2400_enc_frame(&emem, pcm, aq[a_head % 8]);
-		a_head++;
+		WX_SYNC(); a_head++;
 	}
 	if (tstate) return;
 	uint32_t queued = q_head - q_tail;
@@ -222,7 +222,7 @@ void dstartx_poll(void)
 			return;
 		}
 		uint8_t v[9], sd[3];
-		if (a_head != a_tail) { memcpy(v, aq[a_tail % 8], 9); a_tail++; }
+		if (a_head != a_tail) { memcpy(v, aq[a_tail % 8], 9); WX_SYNC(); a_tail++; }
 		else { static const int16_t z[MBE_FRAME_LEN] = { 0 }; mbe2400_enc_frame(&emem, z, v); }
 		if (seq == 0) memcpy(sd, SLOW_SYNC, 3); else slow_tx(sd);
 		bytes_lsb(v, 72); bytes_lsb(sd, 24);
@@ -237,6 +237,6 @@ int dstartx_chunk(uint8_t out[36])
 		for (int j = 0; j < 4; j++) b = (uint8_t)(b << 2 | q[(q_tail + (uint32_t)(4 * i + j)) % QN]);
 		out[i] = b;
 	}
-	q_tail += 144;
+	WX_SYNC(); q_tail += 144;
 	return q_last && q_tail >= q_last ? 2 : 1;
 }

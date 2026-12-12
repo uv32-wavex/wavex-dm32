@@ -59,7 +59,7 @@ static void frame(const int8_t *s, int n)
 		for (int v = 0; v < 4; v++) {
 			if (vf_head - vf_tail >= NVF) break;
 			memcpy(vf[vf_head % NVF], f + 12 + 9 * v, 9);
-			vf_head++;
+			WX_SYNC(); vf_head++;
 			dpmr.voice++;
 		}
 	}
@@ -76,7 +76,7 @@ void dpmr_poll(void)
 		int e0 = 0, r = ambe_decode_e0(vf[vf_tail % NVF], bits, &e0);
 		if (conceal_ambe(&dpmr_conceal, bits, r, e0) == CONCEAL_MUTE) memset(pcm, 0, sizeof pcm); else codec_decode(bits, pcm);	// 1.4
 		voice_out(pcm);
-		vf_tail++;
+		WX_SYNC(); vf_tail++;
 	}
 	voice_idle_check();
 	if (!fsk4_locked()) dpmr.active = 0;

@@ -116,7 +116,7 @@ static void codeword(const uint8_t *cw)
 	if (vf_head - vf_tail >= NVF) { p25_vf_drop++; return; }	// diag: the decoder fell behind
 	memcpy(vf[vf_head % NVF], t, sizeof t);
 	vf_e0[vf_head % NVF] = (uint8_t)e0; vf_et[vf_head % NVF] = (uint8_t)et;
-	vf_head++;
+	WX_SYNC(); vf_head++;
 	p25.voice++;
 }
 
@@ -350,7 +350,7 @@ void p25_poll(void)
 		if (what == CONCEAL_MUTE) memset(pcm, 0, sizeof pcm); else imbe_decode(f, pcm);
 		{ uint32_t us = (board_ticks() - t0) / 84u; if (us > p25_dec_us) p25_dec_us = us; }
 		voice_out(pcm);
-		vf_tail++;
+		WX_SYNC(); vf_tail++;
 	}
 	voice_idle_check();
 	if (!fsk4_locked()) p25.active = 0;

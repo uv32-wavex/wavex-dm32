@@ -22,7 +22,7 @@ static volatile uint32_t q_head, q_tail, q_last;
 static void push_frame(const uint8_t *f, int n)
 {
 	int rep = c.rate9600 ? 1 : 2;
-	for (int k = 0; k < n; k++) for (int r = 0; r < rep; r++) q[(q_head++) % QN] = f[k];
+	for (int k = 0; k < n; k++) for (int r = 0; r < rep; r++) { q[q_head % QN] = f[k]; WX_SYNC(); q_head++; }	// the symbol before the count that lets the slot take it (EA7JRS)
 	nxdntx_stats.frames++;
 }
 
@@ -35,7 +35,7 @@ static volatile uint32_t p_head, p_tail;
 void nxdntx_pcm(const int16_t *x, int n)
 {
 	for (int i = 0; i < n; i++) pend[(p_head + (uint32_t)i) & 1023] = x[i];
-	p_head += (uint32_t)n;
+	WX_SYNC(); p_head += (uint32_t)n;
 	if (p_head - p_tail > 1024) p_tail = p_head - 1024;
 }
 
@@ -90,7 +90,7 @@ static void build(void)
 		if (facch_frame) { nx_facch1_put(f, 0, vcall); nx_facch1_put(f, 1, vcall); }
 		else for (int v = 0; v < 4; v++) {
 			const uint8_t *src = silence;
-			if (f_head != f_tail) { src = fq[f_tail % FQ]; f_tail++; nxdntx_stats.voice++; }
+			if (f_head != f_tail) { src = fq[f_tail % FQ]; WX_SYNC(); f_tail++; nxdntx_stats.voice++; }
 			else nxdntx_stats.silence++;
 			nx_vch_put(f, v, src);
 		}
@@ -119,10 +119,10 @@ void nxdntx_poll(void)
 		static int16_t pcm[CODEC_FRAME];
 		static uint8_t bits[49];
 		for (int i = 0; i < CODEC_FRAME; i++) pcm[i] = pend[(p_tail + (uint32_t)i) & 1023];
-		p_tail += CODEC_FRAME;
+		WX_SYNC(); p_tail += CODEC_FRAME;
 		codec_encode(pcm, bits);
 		ambe_encode(bits, fq[f_head % FQ]);
-		f_head++;
+		WX_SYNC(); f_head++;
 	}
 	if (state == S_DONE) return;
 	uint32_t queued = q_head - q_tail;
@@ -130,7 +130,7 @@ void nxdntx_poll(void)
 	if (QN - queued > (uint32_t)per && (f_head - f_tail >= (uint32_t)need || queued < 2 * 144 || state != S_SF || want_end))
 		build();
 	if (state == S_DONE && !q_last) {		// pad to a whole slot with the deviation pattern
-		while (q_head % 144) { q[q_head % QN] = (uint8_t)((q_head & 2) ? 3 : 1); q_head++; }
+		while (q_head % 144) { q[q_head % QN] = (uint8_t)((q_head & 2) ? 3 : 1); WX_SYNC(); q_head++; }
 		q_last = q_head;
 	}
 }
@@ -143,6 +143,6 @@ int nxdntx_chunk(uint8_t out[36])
 		for (int j = 0; j < 4; j++) b = (uint8_t)(b << 2 | q[(q_tail + (uint32_t)(4 * i + j)) % QN]);
 		out[i] = b;
 	}
-	q_tail += 144;
+	WX_SYNC(); q_tail += 144;
 	return q_last && q_tail >= q_last ? 2 : 1;
 }

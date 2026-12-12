@@ -69,7 +69,7 @@ static void unit_end(int nsyms)
 {
 	for (int k = 0; k < nsyms; k++) q[(q_head + (uint32_t)k) % QN] = (uint8_t)(bits[2 * k] << 1 | bits[2 * k + 1]);
 	__asm__ volatile ("" ::: "memory");
-	q_head += (uint32_t)nsyms;
+	WX_SYNC(); q_head += (uint32_t)nsyms;
 	p25tx_stats.units++;
 }
 static void hex_of(const uint8_t *bytes, int nhex, uint8_t *hex)	// 6-bit words, first bit first
@@ -131,7 +131,7 @@ static void ldu(void)
 	unit_begin(864, ldu1 ? 0x5 : 0xA);
 	for (int v = 0; v < 9; v++) {
 		const int16_t *u = silence;
-		if (f_head != f_tail) { u = fq[f_tail % FQ]; f_tail++; p25tx_stats.frames++; }
+		if (f_head != f_tail) { u = fq[f_tail % FQ]; WX_SYNC(); f_tail++; p25tx_stats.frames++; }
 		else p25tx_stats.silence++;
 		voice_put(v, u);
 	}
@@ -162,7 +162,7 @@ void p25tx_pcm(const int16_t *x, int n)	// from the PCM interrupt
 {
 	p25tx_mic_n += (uint32_t)n;
 	for (int i = 0; i < n; i++) pend[(p_head + (uint32_t)i) & 1023] = x[i];	// 1.4: the whole shared buffer (128 ms; was 64)
-	p_head += (uint32_t)n;
+	WX_SYNC(); p_head += (uint32_t)n;
 	if (p_head - p_tail > 1024) p_tail = p_head - 1024;
 }
 
@@ -187,10 +187,10 @@ void p25tx_poll(void)
 	// encode the 20 ms blocks that are in: one a call, up to three when behind (1.4: at one a call a slow pass of the
 	// main loop, e.g. a screen redraw, left the encoder behind for good, and the LDUs went out with silence in the voice)
 	for (int ne = 0; ne < 3 && !ended && !want_end; ne++) {	// 1.1.3: no new mic blocks after PTT up (the queue must drain for the terminator, as ysftx.c)
-		while (npcm < 160 && p_tail != p_head) { pcm[npcm++] = pend[p_tail & 1023]; p_tail++; }
+		while (npcm < 160 && p_tail != p_head) { pcm[npcm++] = pend[p_tail & 1023]; WX_SYNC(); p_tail++; }
 		if (npcm < 160) break;
 		npcm = 0;
-		if (f_head - f_tail < FQ) { uint32_t t0 = board_ticks(); encode20(fq[f_head % FQ], pcm); f_head++;
+		if (f_head - f_tail < FQ) { uint32_t t0 = board_ticks(); encode20(fq[f_head % FQ], pcm); WX_SYNC(); f_head++;
 			uint32_t us = (board_ticks() - t0) / 84u; if (us > p25tx_enc_us) p25tx_enc_us = us; }
 	}
 	if (ended) return;
@@ -209,7 +209,7 @@ void p25tx_poll(void)
 		uint32_t end = q_head;
 		uint32_t pad = (144 - end % 144) % 144;	// to a whole slot: the terminator's last symbols repeat as +1
 		for (uint32_t k = 0; k < pad; k++) q[(q_head + k) % QN] = 0;
-		q_head += pad;
+		WX_SYNC(); q_head += pad;
 		q_last = q_head;
 		ended = 1;
 	}
@@ -230,6 +230,6 @@ int p25tx_chunk(uint8_t out[36])
 		for (int j = 0; j < 4; j++) b = (uint8_t)(b << 2 | q[(q_tail + (uint32_t)(4 * i + j)) % QN]);
 		out[i] = b;
 	}
-	q_tail += 144;
+	WX_SYNC(); q_tail += 144;
 	return q_last && q_tail >= q_last ? 2 : 1;
 }

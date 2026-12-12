@@ -345,7 +345,7 @@ static void deframe(void)
 		for (int i = 0; i < 27; i++) q[i] = VRAM[i];
 		vqb[vq_head % VQ] = (uint8_t)burst;
 		if (burst == 1) crypt_rx_burst_a(board_ticks() / TICK_MS);
-		vq_head++;
+		WX_SYNC(); vq_head++;
 		last_voice_t = board_ticks();
 		dmr_stats.bursts++;
 	} else if (dtype == 1 && crc_ok) {
@@ -495,7 +495,7 @@ static void tx_tick(void)
 			uint8_t v27[27];
 			for (int f = 0; f < 3; f++) {		// the 49 bits (privacy onto them), then the FEC
 				uint8_t bits[49];
-				if (tq_head != tq_tail) { const uint8_t *s = tq[tq_tail % TQ]; tq_tail++; for (int i = 0; i < 49; i++) bits[i] = (uint8_t)((s[i >> 3] >> (7 - (i & 7))) & 1); }
+				if (tq_head != tq_tail) { const uint8_t *s = tq[tq_tail % TQ]; WX_SYNC(); tq_tail++; for (int i = 0; i < 49; i++) bits[i] = (uint8_t)((s[i >> 3] >> (7 - (i & 7))) & 1); }
 				else memcpy(bits, silence_bits, 49);
 				crypt_tx_frame(bits, tx_sf, tx_n * 3 + f);
 				ambe_encode(bits, v27 + 9 * f);
@@ -544,7 +544,7 @@ static void tx_tick(void)
 			C7(0x418) = (uint32_t)t << 4;
 		}
 		C7(0x408) = 0x80;
-		rq_t++;
+		WX_SYNC(); rq_t++;
 		dmr_stats.tx_bursts++;
 		return;
 	}
@@ -601,7 +601,7 @@ static void pcm_wr_isr(void)
 	C7(0x3B0) = 0x10;
 	if (!txing) return;
 	for (int i = 0; i < 80; i++) micq[(mic_head + (uint32_t)i) & (MQ - 1)] = MIC[i];
-	mic_head += 80;
+	WX_SYNC(); mic_head += 80;
 	if (mic_head - mic_tail > MQ) mic_tail = mic_head - MQ;
 }
 
@@ -852,7 +852,7 @@ int dmr_raw_push(int type, const uint8_t *d, int len)	// type: data type 0-10, o
 	int i = rq_h % RQ;
 	rq[i].type = (uint8_t)type; rq[i].len = (uint8_t)len;
 	for (int k = 0; k < len; k++) rq[i].d[k] = d[k];
-	rq_h++;
+	WX_SYNC(); rq_h++;
 	return 1;
 }
 int dmr_raw_begin(uint32_t tx_hz, int power)	// key up for the queued bursts; raw_end at the queue's end
@@ -966,17 +966,17 @@ void dmr_poll(void)
 			static int16_t pcm[CODEC_FRAME];
 			static uint8_t bits[49];
 			for (int i = 0; i < CODEC_FRAME; i++) pcm[i] = micq[(mic_tail + (uint32_t)i) & (MQ - 1)];
-			mic_tail += CODEC_FRAME;
+			WX_SYNC(); mic_tail += CODEC_FRAME;
 			codec_encode(pcm, bits);
 			uint8_t *q = tq[tq_head % TQ]; memset(q, 0, 9);
 			for (int i = 0; i < 49; i++) if (bits[i]) q[i >> 3] |= (uint8_t)(0x80 >> (i & 7));
-			tq_head++;
+			WX_SYNC(); tq_head++;
 		}
 		tx_watch();
 		return;
 	}
 	while (vq_head != vq_tail) {			// decode voice bursts: three frames each
-		if (dmr_call.filtered) { vq_tail++; continue; }	// 1.1.3: a group not in the receive list: dropped
+		if (dmr_call.filtered) { WX_SYNC(); vq_tail++; continue; }	// 1.1.3: a group not in the receive list: dropped
 		if (!voice_room()) break;
 		const uint8_t *b = vq[vq_tail % VQ];
 		int burst = vqb[vq_tail % VQ];
@@ -988,7 +988,7 @@ void dmr_poll(void)
 			else codec_decode(bits, pcm);
 			voice_out(pcm);
 		}
-		vq_tail++;
+		WX_SYNC(); vq_tail++;
 		playing = 1;
 	}
 	voice_idle_check();

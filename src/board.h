@@ -6,6 +6,8 @@ void board_init(void);
 typedef struct { uint32_t magic, pc; uint8_t vec, quick, wd_quick, fresh; uint16_t count; } crash_t;
 #define CRASH_MAGIC 0xC4A5410Bu
 extern crash_t crash_log;		// 1.1: the last crash (kept over the restart)
+void board_cpuid(uint32_t w[4]);
+uint32_t board_cpu_ext(void);	// EA7JRS: bit 0 the core runs DSP instructions, bit 1 FPU ones (tried once, see cpuprobe.S)	// EA7JRS: the CPU's ID words (cr<13, 0>, read four times), to see which C-SKY core this is
 uint32_t board_stack_free(void);	// 1.3: bytes of RAM the stack has not reached since power-on (0: not known)
 void wd_start(void);			// 1.1: the watchdog (about 4 s)
 void wd_feed(void);

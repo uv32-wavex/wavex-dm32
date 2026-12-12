@@ -140,7 +140,7 @@ static void dn_voice(const uint8_t *field)
 	for (int k = 27; k < 49; k++) params[k] = (uint8_t)gb(vch, (unsigned)(k + 54));
 	if (aq_h - aq_t >= NQ) return;
 	ambe_encode(params, aq[aq_h % NQ]);
-	aq_h++;
+	WX_SYNC(); aq_h++;
 	ysf.voice++;
 }
 static const uint8_t vw_il[144] = {
@@ -160,7 +160,7 @@ static void vw_voice(const uint8_t *field)
 	for (int k = 0; k < 144; k++) cw[k] = (uint8_t)gb(field, vw_il[k]);
 	if (iq_h - iq_t >= NQ) return;
 	{ int e0 = 0, et = p25_codeword_vector(cw, iq[iq_h % NQ], &e0); iq_e0[iq_h % NQ] = (uint8_t)e0; iq_et[iq_h % NQ] = (uint8_t)et; }
-	iq_h++;
+	WX_SYNC(); iq_h++;
 	ysf.voice++;
 }
 
@@ -243,12 +243,12 @@ void ysf_poll(void)
 			int e0 = 0, r = ambe_decode_e0(aq[aq_t % NQ], bits, &e0);
 			if (conceal_ambe(&ysf_ca, bits, r, e0) == CONCEAL_MUTE) memset(pcm, 0, sizeof pcm); else codec_decode(bits, pcm);
 			voice_out(pcm);
-			aq_t++;
+			WX_SYNC(); aq_t++;
 		} else if (iq_h != iq_t) {
 			int16_t *f = iq[iq_t % NQ];
 			if (conceal_imbe(&ysf_cv, f, iq_e0[iq_t % NQ], iq_et[iq_t % NQ]) == CONCEAL_MUTE) memset(pcm, 0, sizeof pcm); else imbe_decode(f, pcm);
 			voice_out(pcm);
-			iq_t++;
+			WX_SYNC(); iq_t++;
 		} else break;
 	}
 	voice_idle_check();

@@ -220,7 +220,7 @@ static void frame(const int8_t *s, int n)
 	fn_prev = fn & 0x7FFF;
 	if (fn_run < 2 && !m17.active) return;
 	m17.fn = fn; m17.active = 1; last_frame_t = board_ticks();
-	if (vq_h - vq_t < VQ2) { memcpy(vq[vq_h % VQ2], data, 16); vq_h++; }
+	if (vq_h - vq_t < VQ2) { memcpy(vq[vq_h % VQ2], data, 16); WX_SYNC(); vq_h++; }
 	if (fn & 0x8000) m17.active = 0;			// the last frame of the stream
 	(void)n;
 }
@@ -245,7 +245,7 @@ void m17_poll(void)
 			voice_out(pcm);
 			m17.voice++;
 		}
-		vq_t++;
+		WX_SYNC(); vq_t++;
 	}
 	if (m17.active && board_ticks() - last_frame_t > 400u * TICK_MS) { m17.active = 0; fn_run = 0; }
 }
@@ -262,7 +262,7 @@ static volatile uint32_t p_head, p_tail;
 static uint8_t c2q[8][8]; static volatile uint32_t c_head, c_tail;
 static int tfn, tcnt, tstate, twant_end;
 static uint8_t sil[8];			// Codec 2 of silence, for a late microphone
-static void push(const uint8_t *sym, int n) { for (int k = 0; k < n; k++) q[(q_head + (uint32_t)k) % QN] = sym[k]; q_head += (uint32_t)n; }
+static void push(const uint8_t *sym, int n) { for (int k = 0; k < n; k++) q[(q_head + (uint32_t)k) % QN] = sym[k]; WX_SYNC(); q_head += (uint32_t)n; }
 void m17tx_start(const char *src, const char *dst, uint8_t can)
 {
 	m17_lsf(lsf_tx, src, dst, can);
@@ -278,7 +278,7 @@ void m17tx_start(const char *src, const char *dst, uint8_t can)
 void m17tx_pcm(const int16_t *x, int n)
 {
 	for (int i = 0; i < n; i++) pend[(p_head + (uint32_t)i) & 1023] = x[i];
-	p_head += (uint32_t)n;
+	WX_SYNC(); p_head += (uint32_t)n;
 	if (p_head - p_tail > 1024) p_tail = p_head - 1024;
 }
 void m17tx_stop(void) { twant_end = 1; }
@@ -287,18 +287,18 @@ void m17tx_poll(void)
 	for (int ne = 0; ne < 2 && tstate == 0 && !twant_end && p_head - p_tail >= 160 && c_head - c_tail < 8; ne++) {	// 1.1.3: none after PTT up (as ysftx.c); 1.4: two a call when behind (Codec 2 is the slowest)
 		static int16_t pcm[160];
 		for (int i = 0; i < 160; i++) pcm[i] = pend[(p_tail + (uint32_t)i) & 1023];
-		p_tail += 160;
+		WX_SYNC(); p_tail += 160;
 		uint32_t t0 = board_ticks();
 		codec2_fixed_3200_encode(&enc, c2q[c_head % 8], pcm);
 		codec_ms10 = (int)((board_ticks() - t0) / (TICK_MS / 10));
-		c_head++;
+		WX_SYNC(); c_head++;
 	}
 	if (tstate) return;
 	uint32_t queued = q_head - q_tail;
 	if (QN - queued > 2 * 192 && (c_head - c_tail >= 2 || queued < 2 * 144 || twant_end)) {
 		uint8_t data[16], s[192];
 		for (int h = 0; h < 2; h++) {
-			if (c_head != c_tail) { memcpy(data + 8 * h, c2q[c_tail % 8], 8); c_tail++; }
+			if (c_head != c_tail) { memcpy(data + 8 * h, c2q[c_tail % 8], 8); WX_SYNC(); c_tail++; }
 			else memcpy(data + 8 * h, sil, 8);
 		}
 		int last = twant_end && c_head == c_tail;
@@ -308,7 +308,7 @@ void m17tx_poll(void)
 		if (last) {
 			for (int i = 0; i < 24; i++) sync_syms(s + 8 * i, EOT);	// the EOT frame
 			push(s, 192);
-			while (q_head % 144) { q[q_head % QN] = (uint8_t)((q_head & 1) ? 3 : 1); q_head++; }
+			while (q_head % 144) { q[q_head % QN] = (uint8_t)((q_head & 1) ? 3 : 1); WX_SYNC(); q_head++; }
 			q_last = q_head; tstate = 1;
 		}
 	}
@@ -321,7 +321,7 @@ int m17tx_chunk(uint8_t out[36])
 		for (int j = 0; j < 4; j++) b = (uint8_t)(b << 2 | q[(q_tail + (uint32_t)(4 * i + j)) % QN]);
 		out[i] = b;
 	}
-	q_tail += 144;
+	WX_SYNC(); q_tail += 144;
 	return q_last && q_tail >= q_last ? 2 : 1;
 }
 #ifdef M17_TEST

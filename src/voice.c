@@ -6,6 +6,7 @@
 #include "hw.h"
 #include "board.h"
 #include "c7000.h"
+#include "mini.h"
 
 #define C7(o)	REG(0x11000000u + (o))
 #define FIFO	((volatile uint8_t *)0x16000980u)
@@ -27,7 +28,7 @@ static void t2_isr(void)
 		FIFO[2 * i] = (uint8_t)v;
 		FIFO[2 * i + 1] = (uint8_t)(v >> 8);
 	}
-	tail += 32;
+	WX_SYNC(); tail += 32;
 }
 void voice_init(void)
 {
@@ -69,7 +70,7 @@ void voice_out(const int16_t *pcm)
 		pcm = tmp;
 	}
 	for (int i = 0; i < 160; i++) q[(head + (uint32_t)i) & (N - 1)] = pcm[i];
-	head += 160;
+	WX_SYNC(); head += 160;
 	last_t = board_ticks();
 	if (head - tail >= 320) on(1);
 }
