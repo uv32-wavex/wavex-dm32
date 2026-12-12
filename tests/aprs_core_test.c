@@ -11,8 +11,7 @@
 #include "../src/settings.h"
 
 // ---- the radio, stubbed: frames "sent" are kept as TNC2 text ----
-radio_view_t rv; rf_status_t rf; gps_t gps; saved_t saved;
-int gps_good(void) { return gps.fix && gps.mode != 1 && (!gps.hdop10 || gps.hdop10 <= 50); }
+radio_view_t rv; rf_status_t rf; saved_t saved;	// (gps and gps_good: the real gps.c)
 static char sent[16][200]; static int nsent, busy, beacons;
 static uint32_t aprs_hz = 144800000;
 uint32_t radio_aprs_hz(void) { return aprs_hz; }
@@ -198,6 +197,52 @@ int main(void)
 	{ int b1 = beacons; run(130000); CHECK(beacons == b1, "stopped: no more (%d)", beacons - b1); }
 
 
+	// the group watch: IN when heard, OUT after the time set, and not before that time has passed since power on
+	strcpy(saved.call, "EA7JRS"); saved.ssid = 9; gps.fix = 1; gps.lat_e5 = 3653000; gps.lon_e5 = -629000;
+	memset(aprs_cfg.team, 0, sizeof aprs_cfg.team); aprs_cfg.team_out = 1; aprs_cfg.team_km = 0; aprs_cfg.team_poll = 0;	// OUT after 5 min
+	CHECK(aprs_team_toggle("EA7TTA-9") == 1 && aprs_team_toggle("EA7TTB") == 2 && aprs_team_slot("EA7TTB-7") == 1 && aprs_team_slot("EA7TTBX") < 0, "members; one with any SSID");
+	char ev[10];
+	aprs_inject("EA7TTA-9>APRS:!3632.00N/00617.00W>hello", 0);
+	for (int i = 0; i < 20; i++) aprs_tick(100);
+	CHECK(aprs_team_event(ev) == TEAM_IN && !strcmp(ev, "EA7TTA-9") && aprs_team[0].state == TEAM_IN, "a member comes in range");
+	CHECK(aprs_team[1].state != TEAM_IN && !aprs_team_event(ev), "the other, never heard: no alert");
+	for (int i = 0; i < 301; i++) aprs_tick(1000);
+	CHECK(aprs_team_event(ev) == TEAM_OUT && !strcmp(ev, "EA7TTA-9") && aprs_team[0].state == TEAM_OUT, "out of range after 5 min");
+	CHECK(aprs_team[1].state == TEAM_OUT && !aprs_team_event(ev), "never heard: OUT, with no alert");
+	aprs_inject("EA7TTB-7>APRS:!3632.00N/00617.00W>hi", 0);
+	for (int i = 0; i < 20; i++) aprs_tick(100);
+	CHECK(aprs_team_event(ev) == TEAM_IN && !strcmp(ev, "EA7TTB"), "the one with any SSID, in");
+	// too far counts as OUT
+	aprs_cfg.team_km = 1;		// 5 km
+	aprs_inject("EA7TTB-7>APRS:!3700.00N/00617.00W>far", 0);
+	for (int i = 0; i < 20; i++) aprs_tick(100);
+	CHECK(aprs_team_event(ev) == TEAM_OUT && aprs_team[1].state == TEAM_OUT, "heard, but 50 km away with 5 km set");
+	aprs_cfg.team_km = 0;
+	// ping: asked and answered
+	nsent = 0;
+	aprs_inject("EA7TTA-9>APRS::EA7JRS-9 :ping{7", 0);
+	for (int i = 0; i < 100 && !strstr(sent[nsent ? nsent - 1 : 0], "pong"); i++) aprs_tick(100);
+	{ int pong = 0; for (int i = 0; i < nsent; i++) if (strstr(sent[i], ":EA7TTA-9 :pong, 73!")) pong = 1; CHECK(pong, "ping answered with pong (%d frames)", nsent); }
+	// EAI by message: only from a member, only with the code
+	aprs_cfg.eai = 1; strcpy(aprs_cfg.eai_code, "MAYDAY7"); aprs_cfg.eai_min = 3;	// 5 min
+	aprs_emergency(0);
+	aprs_inject("EA7ZZZ-1>APRS::EA7JRS-9 :EAI MAYDAY7", 0);
+	CHECK(!aprs_emergency_on(), "EAI from a stranger: nothing");
+	aprs_inject("EA7TTA-9>APRS::EA7JRS-9 :EAI WRONG", 0);
+	CHECK(!aprs_emergency_on(), "EAI with a wrong code: nothing");
+	nsent = 0;
+	aprs_inject("EA7TTA-9>APRS::EA7JRS-9 :eai mayday7", 0);
+	CHECK(aprs_emergency_on() && aprs_emergency_left_s() == 300 && !strcmp(aprs_eai_by, "EA7TTA-9"), "EAI starts the emergency for 5 min: %d %us", aprs_emergency_on(), (unsigned)aprs_emergency_left_s());
+	for (int i = 0; i < 100; i++) aprs_tick(100);
+	{ int on = 0; for (int i = 0; i < nsent; i++) if (strstr(sent[i], ":EA7TTA-9 :EAI ON 5min")) on = 1; CHECK(on, "answered EAI ON 5min"); }
+	aprs_inject("EA7TTA-9>APRS::EA7JRS-9 :EAI STOP MAYDAY7", 0);
+	CHECK(!aprs_emergency_on(), "EAI STOP ends it");
+	aprs_emergency_for(1, "");
+	for (int i = 0; i < 61; i++) aprs_tick(1000);
+	CHECK(!aprs_emergency_on(), "a timed emergency ends by itself");
+	aprs_cfg.eai = 0;
+	aprs_inject("EA7TTA-9>APRS::EA7JRS-9 :EAI MAYDAY7{9", 0);
+	CHECK(!aprs_emergency_on(), "EAI off in Setup: nothing");
 	printf("%d checks, %d failed\n", checks, fails);
 	return fails != 0;
 }

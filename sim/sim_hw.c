@@ -66,6 +66,7 @@ int flash_read(uint32_t addr, void *buf, uint32_t len)
 	return 1;
 }
 void delay_ms(uint32_t ms) {}
+int keys_scan(void) { return 0; }	// (K_NONE: no key held)
 #ifdef WASM
 void *sim_load(const char *path, long *n) { (void)path; *n = 0; return 0; }	// the web emulator: no codeplug (WaveX's own channels only)
 #else

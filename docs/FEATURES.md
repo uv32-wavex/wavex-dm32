@@ -12,6 +12,12 @@
 - [x] Air band always AM; HUNT finds the mode from decoded frames; a channel made from the VFO keeps the mode
 - [b] Settings > Decoders no longer stops P25 / NXDN / YSF / M17 / D-STAR / dPMR receive; the APRS app listens in FM on the APRS frequency
 - [x] DMR unchanged from 1.3
+## APRS group watch, Group page and EAI (EA7JRS, on 1.4)
+- [b] Group watch (ARTS-like, by APRS): five callsigns (* on a station's card), IN / OUT by time unheard (5 to 60 min) and by distance (5 to 100 km), a banner and chimes on the change; poll: "ping" to the silent ones; "ping" answered "pong, 73!" (as the tracker)
+- [b] Group page (5 in the list; after Yaesu's GM): members with distance, bearing and age; # radar (the map with the group only); OK the card (GO TO, message); * ping, 0 ping all, 1 a quick text to all IN
+- [b] EAI by message: "EAI <code>" from a member starts your emergency for 1 to 50 min, "EAI STOP <code>" ends it; answers "EAI ON nmin" / "EAI OFF"; no answer to a wrong code or sender; off by default
+- [b] Emergency signal on the channel: half-second beeps every 2.5 s, or the microphone open 50 s of every 60; "SOS DE call" in Morse at the start and every 10 min
+- [b] Man down: no key for 5 to 30 min starts the emergency, with a warning 30 s before
 
 ## 1.2
 - [b] FM receive plays with Text alerts on (it was silent unless dual watch, scan or an app was open)
