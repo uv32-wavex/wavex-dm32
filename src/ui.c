@@ -1685,6 +1685,7 @@ static void list_set(int n, int sel, row_fn f)
 }
 
 #include "extras.inc"
+#include "cwb.inc"
 
 // ---- channels and zones ----
 static int ch_zone;
@@ -3822,6 +3823,8 @@ void ui_tick(uint32_t ms)
 		if (lim && !key_lock && idle_key_ms > lim && screen != S_PIN) { key_lock = 1; if (screen == S_HOME) { status_bar(); toast("Keys locked"); } }
 	}
 	mo_tap_ms += ms; ch_tap_ms += ms;
+	cwb_tick(ms);		// the CW beacon and the fox (cwb.inc)
+	{ static uint32_t ca; if (screen == S_APP && app_id == A_MORSE && mo_page && (ca += ms) >= 1000) { ca = 0; cwb_draw(0); } }
 	{ static uint32_t ga; if (screen == S_APP && app_id == A_RSSI && (ga += ms) >= (uint32_t)gr_secs[gr_win] * 1000u / GR_W) { ga = 0; graph_draw(0); } }
 	{	// texts: always while Text is up; on an FM channel or VFO also in the background when Settings > Text alerts is on
 		int text_app = screen == S_APP && app_id == A_TEXT;
