@@ -65,7 +65,7 @@ static void frame(const int8_t *s, int n)
 	}
 }
 
-static const fsk4_cfg_t cfg = { 10, fs2, 12, 384, frame, 0, 0, 0 };
+static const fsk4_cfg_t cfg = { 10, fs2, 12, 384, frame, 0, 0, 0, 0 };
 void dpmr_start(void) { vf_head = vf_tail = 0; conceal_reset(&dpmr_conceal); memset(&dpmr, 0, sizeof dpmr); fsk4_start(&cfg); }
 void dpmr_samples(const int16_t *x, int n) { fsk4_samples(x, n); }
 void dpmr_poll(void)

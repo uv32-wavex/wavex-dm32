@@ -21,6 +21,17 @@ static int misses;
 static int cur_len, head_done;
 static int start_ok;			// this frame began with a sync really found (not counted on through a miss)		// this frame's length (symbols), its head handed over
 static int8_t syms[1024];
+// EA7JRS: how sure each symbol is, for decoders that use it (P25): high nibble the sign bit (the symbol's distance
+// from the centre), low nibble the size bit (its distance from the +-2 level), 0..15 with 5 = a clean symbol's
+static uint8_t rel[1024];
+const uint8_t *fsk4_rel_of(const int8_t *s) { return rel + (s - syms); }
+static int8_t decide(int32_t v, int32_t g, uint8_t *r)
+{
+	int32_t a = v < 0 ? -v : v, m = a - 2 * g; if (m < 0) m = -m;
+	int32_t rs = a * 5 / g, rm = m * 5 / g;
+	*r = (uint8_t)((rs > 15 ? 15 : rs) << 4 | (rm > 15 ? 15 : rm));
+	return (int8_t)(v > 2 * g ? 3 : v > 0 ? 1 : v > -2 * g ? -1 : -3);
+}
 static int32_t s1, s2;			// the sync's sum and sum of squares
 uint32_t fsk4_syncs, fsk4_lost;
 int fsk4_next_ok;			// the frame being handed over was followed by a sync exactly where its length says
@@ -52,8 +63,26 @@ static const int16_t rrc10[31] = { 418, 410, 388, 351, 304, 249, 189, 129, 72, 2
 	-58, -39, -18, 1, 18, 31, 39, 42, 40, 34, 25, 14, 3, -7, -15 };
 // M17's: root raised cosine (0.5) for 5 samples a symbol (4800/s), +-4 symbols, the transmitter's match
 static const int16_t rrc5[21] = { 931, 845, 617, 328, 72, -87, -132, -95, -28, 22, 35, 19, -4, -16, -11, 2, 13, 12, 4, -5, -8 };
+// EA7JRS: P25's C4FM receiver (TIA-102.BAAA): integrate and dump over the symbol. The transmitter's shaping filter
+// (raised cosine times x / sin x) is made for it: the average over a symbol gives the raised cosine back, free of
+// the neighbours, and it takes out the discriminator's noise above the symbol rate. Each sample is first held within
+// +-4 levels of the frame's sync (an outer symbol is at 3): the discriminator's clicks near threshold, which a mean
+// would spread over the symbol. On the PC (tests/p25_air_test.c) voice played at C/N 6 dB goes 38 % -> 74 %, at
+// 7 dB 70 % -> 92 %, at 8 dB 90 % -> 97 %.
+static int32_t clip_lo, clip_hi;	// the click limits while a frame is sliced (equal: none)
+static int32_t dump(uint32_t p, int32_t f)
+{
+	int32_t a = 0;
+	for (int t = -2; t <= 2; t++) {
+		int32_t v = at_fr(p + (uint32_t)t, f);
+		if (clip_hi > clip_lo) v = v > clip_hi ? clip_hi : v < clip_lo ? clip_lo : v;
+		a += v;
+	}
+	return a * 205 >> 10;		// / 5
+}
 static int32_t val(uint32_t p, int32_t f)	// the value a symbol is decided on, at sample p + f/256
 {
+	if (c->idump) return dump(p, f);
 	if (c->rrc5) {
 		int32_t acc = rrc5[0] * at_fr(p, f);
 		for (int t = 1; t <= 20; t++) acc += rrc5[t] * (at_fr(p + (uint32_t)t, f) + at_fr(p - (uint32_t)t, f));
@@ -123,13 +152,15 @@ static void slice(uint32_t nx, int32_t nf)	// the frame between this sync and th
 	static int32_t k_dc, k_g; static int k_pol;
 	if (start_ok || !k_g) { level(base, bf, &dc, &g, &pol); k_dc = dc; k_g = g; k_pol = pol; fsk4_pol = pol; }
 	else { dc = k_dc; g = k_g; pol = k_pol; }	// no sync where this frame starts: the levels of the last one that had it
+	clip_lo = dc - 4 * g; clip_hi = dc + 4 * g;		// (EA7JRS: P25's click limits; only dump() uses them)
 	for (int j = 0; j < fsyms && j < (int)sizeof syms; j++) {
 		int64_t off = (int64_t)span * j / fsyms + bf;
 		uint32_t p = base + (uint32_t)(off >> 8);
 		int32_t f = (int32_t)(off & 255);
 		int32_t v = (val(p, f) - dc) * pol;
-		syms[j] = (int8_t)(v > 2 * g ? 3 : v > 0 ? 1 : v > -2 * g ? -1 : -3);
+		syms[j] = decide(v, g, &rel[j]);
 	}
+	clip_lo = clip_hi = 0;
 	c->frame(syms, fsyms);
 }
 
@@ -142,7 +173,7 @@ static void head_slice(void)	// the frame's first head_syms symbols at the nomin
 	level(base, sync_fr, &dc, &g, &pol);
 	for (int j = 0; j < c->head_syms && j < (int)sizeof syms; j++) {
 		int32_t v = (val(base + (uint32_t)(j * sps), sync_fr) - dc) * pol;
-		syms[j] = (int8_t)(v > 2 * g ? 3 : v > 0 ? 1 : v > -2 * g ? -1 : -3);
+		syms[j] = decide(v, g, &rel[j]);
 	}
 	head_done = 1;
 	int len = c->head(syms, c->head_syms);

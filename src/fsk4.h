@@ -13,6 +13,7 @@ typedef struct {
 	int (*head)(const int8_t *sym, int n);
 	int head_syms;
 	int rrc5;			// M17: the RRC (0.5) matched filter at 5 samples a symbol
+	int idump;			// EA7JRS: P25 (C4FM): integrate and dump over each symbol, clicks clipped
 } fsk4_cfg_t;
 void fsk4_start(const fsk4_cfg_t *cfg);
 void fsk4_samples(const int16_t *x, int n);
@@ -21,3 +22,4 @@ void fsk4_resync(void);
 extern uint32_t fsk4_syncs, fsk4_lost;
 extern int fsk4_next_ok;
 extern int fsk4_pol;
+const uint8_t *fsk4_rel_of(const int8_t *s);	// EA7JRS: each symbol's sureness (sign bit high nibble, size bit low)

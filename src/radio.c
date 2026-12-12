@@ -476,6 +476,7 @@ static uint16_t trunk_tg, trunk_filter;		// 0 every talk group
 static uint32_t trunk_home, trunk_cc_ms, trunk_cc_seen; static int trunk_cc_try;
 static uint16_t trunk_lock[8]; static int trunk_nlock;
 uint8_t dsp_load;		// % of the time in the NXDN / P25 demodulator and vocoder (Radio check)
+uint8_t p25_load[3];		// EA7JRS: P25's share, demodulator / codes / vocoder (%)
 static int tap_mode;
 static int t3_on, nxt_on, roam_on, hot_on;
 static void tune(void);		// a software-demodulated mode is on (2 NXDN)
@@ -1594,7 +1595,12 @@ void radio_tick(uint32_t ms)
 		}
 		busy += board_ticks() - t0;		// 84 MHz ticks spent demodulating and decoding
 		span_ms += ms;
-		if (span_ms >= 1000) { dsp_load = (uint8_t)(busy / (84000u * span_ms / 100u)); busy = 0; span_ms = 0; }
+		if (span_ms >= 1000) {
+			uint32_t pc = 84000u * span_ms / 100u;
+			dsp_load = (uint8_t)(busy / pc); busy = 0; span_ms = 0;
+			p25_load[0] = (uint8_t)(p25_t_dem / pc); p25_load[1] = (uint8_t)(p25_t_fec / pc); p25_load[2] = (uint8_t)(p25_t_voc / pc);
+			p25_t_dem = p25_t_fec = p25_t_voc = 0;
+		}
 		if (on != rv.rx) { rv.rx = on; rv.level = rv.rx ? 9 : 0; changed = 1; }
 		if (tap_mode != 7 && tap_mode != 10 && scan_digital(ms, on)) changed = 1;	// (the Text and Pager taps have no "call")
 		return;

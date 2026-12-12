@@ -13,6 +13,7 @@
 #include "mini.h"
 #include "p25fec.h"
 #include "conceal.h"
+#include "golay23_tab.h"
 
 p25_state_t p25;
 static const int8_t fs[24] = { 3,3,3,3,3,-3,3,3,-3,-3,3,3,-3,-3,-3,-3,3,-3,3,-3,-3,-3,-3,-3 };	// 5575F5FF77FF
@@ -37,15 +38,43 @@ static int ones(uint32_t v) { int n = 0; while (v) { v &= v - 1; n++; } return n
 static int g3;		// Golay words corrected by three bits in the code word being decoded (see cw_decode)
 static uint32_t golay23(uint32_t cw, int *ne)	// up to three errors corrected; the data (12 bits)
 {
-	uint32_t d = (cw >> 11) & 0xFFF, syn = (cw & 0x7FF) ^ par23(d);
-	int w = ones(syn);
-	if (w <= 3) { *ne += w; if (w == 3) g3++; return d; }
-	for (int i = 0; i < 12; i++) { uint32_t s = syn ^ par23(1u << i); if (ones(s) <= 2) { *ne += 1 + ones(s); if (ones(s) == 2) g3++; return d ^ (1u << i); } }
-	for (int i = 0; i < 12; i++) for (int j = i + 1; j < 12; j++) { uint32_t s = syn ^ par23(1u << i) ^ par23(1u << j); if (ones(s) <= 1) { *ne += 2 + ones(s); if (ones(s) == 1) g3++; return d ^ (1u << i) ^ (1u << j); } }
-	for (int i = 0; i < 12; i++) for (int j = i + 1; j < 12; j++) for (int k = j + 1; k < 12; k++)
-		if (!(syn ^ par23(1u << i) ^ par23(1u << j) ^ par23(1u << k))) { *ne += 3; g3++; return d ^ (1u << i) ^ (1u << j) ^ (1u << k); }
-	*ne += 4;				// (not reached: the code is perfect)
-	return d;
+	// EA7JRS: the error pattern straight from the syndrome (golay23_tab.h): it tried up to 298 patterns a word
+	uint32_t d = (cw >> 11) & 0xFFF, e = golay23_err[(cw & 0x7FF) ^ par23(d)];
+	int w = ones(e);
+	*ne += w; if (w == 3) g3++;
+	return ((cw ^ e) >> 11) & 0xFFF;
+}
+// EA7JRS: soft decision (Chase): r[b] is how sure bit b is (fsk4.c, 0..15, 5 a clean symbol's). The four least sure
+// bits are tried both ways, each try decoded, and the code word that needs the least sureness changed is kept. A word
+// that comes out wrong by hard decision (four or more errors) often comes out right this way. Errors counted for the
+// repeat rules: the bits changed that were sure (P25_SURE or more); a word changed in three or more sure bits is damaged
+#ifndef P25_SURE
+#define P25_SURE 3
+#endif
+#ifndef P25_MAXM
+#define P25_MAXM 8
+#endif
+static uint32_t golay23s(uint32_t y, const uint8_t *r, int *ne)
+{
+	if (!r) return golay23(y, ne);
+	int lb[4] = { 0, 1, 2, 3 };
+	for (int i = 0; i < 4; i++) for (int j = i + 1; j < 4; j++) if (r[lb[j]] < r[lb[i]]) { int t = lb[i]; lb[i] = lb[j]; lb[j] = t; }
+	for (int b = 4; b < 23; b++) if (r[b] < r[lb[3]]) {	// keep lb sorted, least sure first
+		int k = 3; while (k > 0 && r[b] < r[lb[k - 1]]) { lb[k] = lb[k - 1]; k--; } lb[k] = b;
+	}
+	uint32_t best = y; int bm = 1 << 30;
+	for (int t = 0; t < 16; t++) {
+		uint32_t z = y;
+		for (int k = 0; k < 4; k++) if (t >> k & 1) z ^= 1u << lb[k];
+		uint32_t c = z ^ golay23_err[(z & 0x7FF) ^ par23((z >> 11) & 0xFFF)];
+		uint32_t dif = c ^ y; int m = 0;
+		while (dif) { int b = __builtin_ctz(dif); m += r[b] + 1; dif &= dif - 1; }
+		if (m < bm) { bm = m; best = c; }
+	}
+	uint32_t dif = best ^ y; int sure = 0;
+	while (dif) { int b = __builtin_ctz(dif); if (r[b] >= P25_SURE) sure++; dif &= dif - 1; }
+	*ne += sure; if (sure >= 3 || bm > P25_MAXM) g3++;
+	return (best >> 11) & 0xFFF;
 }
 static uint32_t pn(uint32_t *p, int n)	// the scrambling sequence, n bits
 {
@@ -78,15 +107,22 @@ static uint32_t take(const uint8_t *cw, int a, int b) { uint32_t v = 0; for (int
 
 // One IMBE code word (144 bits in order: u0 Golay, u1-u3 Golay scrambled, u4-u6 Hamming scrambled, u7 plain) to the
 // vocoder's u0..u7; e0 gets the errors corrected in u0, et all of them. YSF VW (ysf.c) uses it too.
-static void cw_decode(const uint8_t *cw, int16_t *v, int *e0, int *et)
+static const uint8_t *rel23(const uint8_t *rel, int a, uint8_t *r)	// the sureness of cw[a..a+22], by bit number
+{
+	if (!rel) return 0;
+	for (int b = 0; b < 23; b++) r[b] = rel[a + 22 - b];
+	return r;
+}
+static void cw_decode(const uint8_t *cw, const uint8_t *rel, int16_t *v, int *e0, int *et)
 {
 	int n0 = 0, n = 0;
+	uint8_t r[23];
 	g3 = 0;
-	uint32_t u0 = golay23(take(cw, 0, 23), &n0);
+	uint32_t u0 = golay23s(take(cw, 0, 23), rel23(rel, 0, r), &n0);
 	uint32_t p = u0 << 4;
-	uint32_t u1 = golay23(take(cw, 23, 46) ^ pn(&p, 23), &n);
-	uint32_t u2 = golay23(take(cw, 46, 69) ^ pn(&p, 23), &n);
-	uint32_t u3 = golay23(take(cw, 69, 92) ^ pn(&p, 23), &n);
+	uint32_t u1 = golay23s(take(cw, 23, 46) ^ pn(&p, 23), rel23(rel, 23, r), &n);
+	uint32_t u2 = golay23s(take(cw, 46, 69) ^ pn(&p, 23), rel23(rel, 46, r), &n);
+	uint32_t u3 = golay23s(take(cw, 69, 92) ^ pn(&p, 23), rel23(rel, 69, r), &n);
 	uint32_t h4 = take(cw, 92, 107) ^ pn(&p, 15), h5 = take(cw, 107, 122) ^ pn(&p, 15), h6 = take(cw, 122, 137) ^ pn(&p, 15);
 	// A safety net for the parity table: on code words whose Golay words were clean (a good signal), the Hamming
 	// syndromes should be zero too. If they mostly aren't, the table doesn't match the air and correcting would add
@@ -106,12 +142,15 @@ static void cw_decode(const uint8_t *cw, int16_t *v, int *e0, int *et)
 	// 2 % bit errors). Reported as e0 2, the standard's repeat test
 	*e0 = g3 && n0 < 2 ? 2 : n0; *et = n0 + n + nh;
 }
-int p25_codeword_vector(const uint8_t *cw, int16_t *v, int *e0) { int a = 0, t = 0; cw_decode(cw, v, &a, &t); if (e0) *e0 = a; return t; }
-static void codeword(const uint8_t *cw)
+int p25_codeword_vector(const uint8_t *cw, int16_t *v, int *e0) { int a = 0, t = 0; cw_decode(cw, 0, v, &a, &t); if (e0) *e0 = a; return t; }
+static void codeword(const uint8_t *cw, const uint8_t *rel)
 {
 	int e0 = 0, et = 0;
 	int16_t t[8];
-	cw_decode(cw, t, &e0, &et);
+	cw_decode(cw, rel, t, &e0, &et);
+#ifdef P25_AIRTEST
+	{ void p25_airtest_cw(const int16_t *v, int e0, int et); p25_airtest_cw(t, e0, et); }	// tests/p25_air_test.c (EA7JRS)
+#endif
 	if (e0 >= 2 || et >= 10) p25.bad++;
 	if (vf_head - vf_tail >= NVF) { p25_vf_drop++; return; }	// diag: the decoder fell behind
 	memcpy(vf[vf_head % NVF], t, sizeof t);
@@ -178,7 +217,9 @@ static void link_data(const uint8_t *bits, int ldu1)
 }
 
 static uint8_t dibit(int8_t s) { return s == 3 ? 1 : s == 1 ? 0 : s == -1 ? 2 : 3; }
-static void frame(const int8_t *s, int n)
+static void frame_(const int8_t *s, int n);
+static void frame(const int8_t *s, int n) { uint32_t t0 = board_ticks(); frame_(s, n); p25_t_fec += board_ticks() - t0; }
+static void frame_(const int8_t *s, int n)
 {
 	static uint8_t bits[1728];
 #ifdef P25_DEBUG
@@ -209,10 +250,15 @@ static void frame(const int8_t *s, int n)
 	}
 	p25.ldus++; p25.active = 1;
 	link_data(bits, p25.duid == 0x5);
-	static uint8_t cw[144];
+	static uint8_t cw[144], cr[144];
+	const uint8_t *sr = fsk4_rel_of(s);		// EA7JRS: each bit's sureness, for the soft Golay decoding
 	for (int v = 0; v < 9; v++) {
-		for (int i = 0; i < 144; i++) cw[i] = bits[voice_codeword_bits[v][i]];
-		codeword(cw);
+		for (int i = 0; i < 144; i++) { uint16_t a = voice_codeword_bits[v][i]; uint8_t q = sr[a >> 1]; cw[i] = bits[a]; cr[i] = (uint8_t)(a & 1 ? q & 15 : q >> 4); }
+#ifdef P25_HARD
+		codeword(cw, 0);
+#else
+		codeword(cw, cr);
+#endif
 	}
 	(void)n;
 }
@@ -305,7 +351,15 @@ static int head(const int8_t *sy, int n)
 		int n = 0; while (x) { x &= x - 1; n++; }
 		if (n < best) { best = n; duid = duids[d]; nac = nacs[a]; }
 	}
-	if (best > 11) return 0;			// not a P25 frame after all: hunt again
+	if (best > 11) {			// not a P25 frame after all: hunt again
+#ifndef P25_NO_FLYWHEEL
+		// EA7JRS: but in a call, where the sync was found, a NID too noisy to read is most likely the next LDU (they
+		// alternate, 180 ms apart): taken as one, so a burst of noise costs that frame's damaged words, not the
+		// frame and the hunt after it. frame() still checks the type, and the voice goes through the repeat rules
+		if (p25.active && (p25.duid == 0x5 || p25.duid == 0xA)) return 864;
+#endif
+		return 0;
+	}
 	p25.nid_fixed += best;
 	if (best <= 6) p25.nac = nac;
 	switch (duid) {
@@ -333,10 +387,17 @@ static int head(const int8_t *sy, int n)
 	}
 }
 
-static const fsk4_cfg_t cfg = { 5, fs, 24, 864, frame, head, 360, 0 };
+static const fsk4_cfg_t cfg = { 5, fs, 24, 864, frame, head, 360, 0, 1 };	// (EA7JRS: integrate and dump)
 void p25_start(void) { memset(&p25, 0, sizeof p25); fec_init(); p25.alg = 0x80; ham_votes = 0; lc_init(); vf_head = vf_tail = 0; conceal_reset(&p25_conceal); imbe_init(); fsk4_start(&cfg); }
 void p25_rx_reset(void) { fsk4_start(&cfg); p25.active = 0; p25.alg = 0x80; vf_tail = vf_head; conceal_reset(&p25_conceal); }	// (the last call's encryption forgotten)	// a new frequency
-void p25_samples(const int16_t *x, int n) { fsk4_samples(x, n); }
+// EA7JRS: where the P25 time goes (84 MHz ticks, for Radio check): the demodulator, the frames' codes, the vocoder
+uint32_t p25_t_dem, p25_t_fec, p25_t_voc;
+void p25_samples(const int16_t *x, int n)
+{
+	uint32_t t0 = board_ticks(), f0 = p25_t_fec;
+	fsk4_samples(x, n);
+	p25_t_dem += board_ticks() - t0 - (p25_t_fec - f0);
+}
 void p25_poll(void)
 {
 	for (int k = 0; k < 2 && vf_head != vf_tail && voice_room(); k++) {	// at most two 20 ms frames a call
@@ -348,7 +409,7 @@ void p25_poll(void)
 		int16_t *f = vf[vf_tail % NVF];
 		int what = conceal_imbe(&p25_conceal, f, vf_e0[vf_tail % NVF], vf_et[vf_tail % NVF]);
 		if (what == CONCEAL_MUTE) memset(pcm, 0, sizeof pcm); else imbe_decode(f, pcm);
-		{ uint32_t us = (board_ticks() - t0) / 84u; if (us > p25_dec_us) p25_dec_us = us; }
+		{ uint32_t dt = board_ticks() - t0, us = dt / 84u; if (us > p25_dec_us) p25_dec_us = us; p25_t_voc += dt; }
 		voice_out(pcm);
 		vf_tail++;
 	}

@@ -187,7 +187,7 @@ void c7_tap(int on) {} void voice_init(void) {} void voice_stop(void) {}
 void rf_dmr(int on, uint32_t hz) {}
 #include "../src/p25.h"
 p25_state_t p25;
-void p25_start(void) {} void p25_samples(const int16_t *x, int n) {} void p25_poll(void) {}
+void p25_start(void) {} void p25_samples(const int16_t *x, int n) {} void p25_poll(void) {} uint32_t p25_t_dem, p25_t_fec, p25_t_voc;
 #include "../src/p25tx.h"
 #include "../src/phy.h"
 p25tx_stats_t p25tx_stats; phy_stats_t phy_stats;

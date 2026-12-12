@@ -231,7 +231,7 @@ static void wx_frame(const uint8_t *pl)
 	wx_next++;
 	if (ysf.fn == ysf.ft) { wx_next = 0; wx_reply(wx_buf, at + 40); }
 }
-static const fsk4_cfg_t cfg = { 5, sync, 20, 480, frame, 0, 0, 0 };
+static const fsk4_cfg_t cfg = { 5, sync, 20, 480, frame, 0, 0, 0, 0 };
 void ysf_start(void) { memset(&ysf, 0, sizeof ysf); aq_h = aq_t = iq_h = iq_t = 0; conceal_reset(&ysf_cv); conceal_reset(&ysf_ca); imbe_init(); fsk4_start(&cfg); }
 void ysf_samples(const int16_t *x, int n) { fsk4_samples(x, n); }
 void ysf_poll(void)

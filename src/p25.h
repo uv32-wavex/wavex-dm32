@@ -13,7 +13,9 @@ extern p25_state_t p25;
 void p25_start(void);
 void p25_samples(const int16_t *x, int n);
 void p25_poll(void);
-void p25_rx_reset(void);			// after a retune: hunt afresh, drop queued voice
+void p25_rx_reset(void);
+extern uint32_t p25_t_dem, p25_t_fec, p25_t_voc;	// EA7JRS: ticks in the demodulator, the codes, the vocoder
+extern uint8_t p25_load[3];		// the same as % of the last second (radio.c), for Radio check			// after a retune: hunt afresh, drop queued voice
 
 // Trunking (receive): what the control channel says. Grants whose channel is known wait in a small queue
 typedef struct {
