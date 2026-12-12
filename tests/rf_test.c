@@ -220,7 +220,8 @@ int main(void)
 	check("Golay words: 023 -> 763813, 172 -> 05F87A", dcs_word(0x13) == 0x763813 && dcs_word(0x7A) == 0x05F87A, "");
 	// EA7JRS: transmit only inside the radio's FCC grant / EU type examination: 136-174 and 400-470 MHz
 	check("transmit range: 145.500, 433.500 and 469.975 MHz yes; 470.025, 479.000, 174.100 and 399.900 MHz no",
-	      tx_hw_ok(145500000u) && tx_hw_ok(433500000u) && tx_hw_ok(469975000u) && !tx_hw_ok(470025000u) && !tx_hw_ok(479000000u) && !tx_hw_ok(174100000u) && !tx_hw_ok(399900000u), "");
+	      tx_hw_ok(145500000u) && tx_hw_ok(433500000u) && tx_hw_ok(469975000u) && !tx_hw_ok(470025000u) && !tx_hw_ok(479000000u) && !tx_hw_ok(174100000u) && !tx_hw_ok(399900000u)
+	      && tx_hw_ok(405900000u) && !tx_hw_ok(406025000u) && !tx_hw_ok(406100000u) && tx_hw_ok(406125000u), "");	// (and 406.0-406.1 MHz: the distress beacons)
 	printf(fails ? "FAILED: %d\n" : "all %d checks passed\n", fails ? fails : oks);
 	return fails != 0;
 }

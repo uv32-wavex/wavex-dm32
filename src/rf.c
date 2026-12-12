@@ -551,7 +551,9 @@ int tx_policy(void) { return txpol.mode <= 2 ? txpol.mode : 1; }	// anything unk
 // EA7JRS: transmit only where the radio's FCC grant and EU type examination say it does (136-174 and 400-470 MHz,
 // 2AJGM-DM32UV / B2507035): the PA reaches 480 MHz, but 470-480 was never tested for it. (220 MHz only in a
 // -DWAVEX_TX220 build, as before)
-int tx_hw_ok(uint32_t hz) { return (hz >= 136000000u && hz <= 174000000u) || (hz >= 400000000u && hz <= 470000000u) || IN_220(hz); }
+// EA7JRS: and never in 406.0-406.1 MHz, the Cospas-Sarsat distress beacons' band (ITU RR 5.266 / 5.267; the FCC grant
+// lists 400-406 and 406.1-470 MHz)
+int tx_hw_ok(uint32_t hz) { return (hz >= 136000000u && hz <= 174000000u) || (hz >= 400000000u && hz <= 470000000u && !(hz >= 406000000u && hz <= 406100000u)) || IN_220(hz); }
 int tx_policy_ok(uint32_t hz, int digital)
 {
 	if (!tx_hw_ok(hz)) return 0;	// the hardware
