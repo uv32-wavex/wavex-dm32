@@ -9,6 +9,7 @@
 #include "port.h"
 #include "dmr.h"
 #include "radio.h"
+#include "bandplan.h"
 #include "board.h"
 #include "version.h"
 #include "rf/dmrFec.h"
@@ -225,6 +226,7 @@ static void frame(const uint8_t *b, int len)
 		uint32_t tx = (uint32_t)p[5] | (uint32_t)p[6] << 8 | (uint32_t)p[7] << 16 | (uint32_t)p[8] << 24;
 		if (!((rx >= 136000000u && rx <= 174000000u) || (rx >= 400000000u && rx <= 480000000u))) { nak(cmd, 4); return; }
 		if (!tx_policy_ok(tx ? tx : rx, 1)) { nak(cmd, 4); return; }	// the hotspot transmits: same range as the radio
+		if (!bandplan_ok(radio_region(), tx ? tx : rx, BP_DV, 0, 1, 0)) { nak(cmd, 4); return; }	// EA7JRS: and an unattended DV station where the band plan has them
 		rx_hz = rx; tx_hz = tx ? tx : rx; hotspot_view.rx_hz = rx;
 		radio_hotspot(1, rx_hz, cc); running = 1;
 		ack(cmd);

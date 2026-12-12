@@ -8,6 +8,8 @@
 #include "gfx.h"
 #include "gps.h"
 #include "geo.h"
+#include "region.h"
+#include "bandplan.h"
 #include "fmath.h"
 #include "fonts.h"
 #include "icons.h"
@@ -126,6 +128,7 @@ static const char *const v_light[] = { "10 s", "30 s", "1 min", "5 min", "Always
 static const char *const v_onoff[] = { "Off", "On" };
 static const char *const v_onrev[] = { "On", "Off" };
 static const char *const v_theme[] = { "WaveX", "Night red", "Black/orange", "Light", "Deep sea", "Graphite", "Contrast", "Pink", "Auto", "Green" };	// 1.2: Green (Discord)
+static const char *const v_region[] = { "Auto", "IARU R1", "IARU R2", "IARU R3" };	// the band plan for what sends by itself (region.c)
 static const char *const v_apath[] = { "WIDE1,2", "WIDE2-1", "WIDE2-2", "WIDE1-1", "None" };	// 1.2: the APRS path (GitHub #15)
 static const char *const v_led[] = { "Off", "RX / TX", "RX/TX + blink" };	// 1.2: the top LED (GitHub #24)
 static const char *const v_alock[] = { "Off", "1 min", "2 min", "5 min", "10 min" };
@@ -217,7 +220,7 @@ static const uint32_t tg_ids[] = { 91, 93, 3100, 92, 95, 8, 9, 2, 310, 311, 9990
 enum { SET_MODE, SET_SQ, SET_STEP, SET_BW, SET_OFFS, SET_TONE, SET_DCS, SET_CC, SET_TS, SET_TG, SET_POWER, SET_TOT, SET_ROGER, SET_BUSY, SET_MIC,
        SET_LIGHT, SET_GPS, SET_TZ, SET_HOURS, SET_VOX, SET_DECODE, SET_MDC, SET_PERMIT, SET_PORT, SET_TRUNK, SET_ROAM, SET_TEXTBG, SET_BOOTSND, SET_THEME, SET_AUTOLOCK, SET_PIN, SET_DLEVEL, SET_APO, SET_LATCH, SET_CALLCH, SET_SCANRES, SET_SCANBOOT, SET_BTRIM, SET_AUTOOFS, SET_WIDERX, SET_SHAREPOS, SET_SK2, SET_TRIM, SET_BRIGHT, SET_DIM, SET_ENDBEEP,
        SET_SCANALL, SET_PRIOW, SET_SAVER, SET_SLEEP, SET_WXALERT, SET_TRACK, SET_SATALARM, SET_TALIAS, SET_SK1K, SET_SK1L, SET_SK2L, SET_P1L, SET_P2L, SET_WDOG,
-       SET_APRSF, SET_CBREG, SET_ZWX, SET_ZOLD, SET_LED, SET_APATH, SET_RTONE, SET_RDCS, SET_CTCSSM, SET_DCSM, SET_ABOUT, NSET };	// 1.2.1: the two receive rows	// 1.1.3: the four before About (saved at x[225..228])	// 1.3: APRS path and later rows at x[151..]
+       SET_APRSF, SET_CBREG, SET_ZWX, SET_ZOLD, SET_LED, SET_APATH, SET_RTONE, SET_RDCS, SET_CTCSSM, SET_DCSM, SET_REGION, SET_ABOUT, NSET };	// 1.2.1: the two receive rows	// 1.1.3: the four before About (saved at x[225..228])	// 1.3: APRS path and later rows at x[151..]
 static setting_t settings[NSET] = {
 	[SET_MODE] = { "Mode", IC_RADIO, C_BLUE, 11, v_mode, 0 },
 	[SET_SQ] = { "Squelch", IC_SCOPE, C_BLUE, 10, v_sq, 4 },	// 1.1.3: 4 to start (2 before)
@@ -291,8 +294,23 @@ static setting_t settings[NSET] = {
 	[SET_ZOLD] = { "Old zones", IC_ZONES, C_GRAY, 2, v_showhide, 0 },
 	[SET_LED] = { "LED", IC_WEATHER, C_GREEN, 3, v_led, 1 },
 	[SET_APATH] = { "APRS path", IC_APRS, C_GREEN, 5, v_apath, 0 },
+	[SET_REGION] = { "Region", IC_RADIO, C_TEAL, 4, v_region, 0 },	// (its byte, x[156], was the About row's, never written)
 	[SET_ABOUT] = { "About", IC_RADIO, C_GRAY, 0, 0, 0 },
 };
+// The IARU region for the band plan of what sends by itself: the one chosen, or (Auto) the one of the GPS position,
+// of the last position known, or of the time zone chosen in Settings while there has been no position
+static const uint8_t tz_region[] = { 2, 2, 2, 2, 2, 2, 2, 2, 1, 1, 1, 1, 1, 1, 3, 3, 3, 3, 3, 3, 3, 3, 3, 2, 2, 1, 1, 0 };
+_Static_assert(sizeof tz_region == NTZ, "a time zone without its region");
+static int ui_region(void)
+{
+	int v = settings[SET_REGION].v, z = settings[SET_TZ].v < NTZ ? settings[SET_TZ].v : 8;
+	if (v >= 1 && v <= 3) return v;
+	if (gps.fix) return region_of(gps.lat_e5, gps.lon_e5);
+	if (saved.last_lat != 0x7FFFFFFF) return region_of(saved.last_lat, saved.last_lon);
+	if (tz_region[z]) return tz_region[z];
+	return tz_custom() <= -180 && tz_custom() >= -600 ? 2 : 1;	// a typed offset: the Americas, or the narrower plan
+}
+static void region_update(void) { radio_set_region(ui_region()); }
 static void toast(const char *s);
 static int vfo_clean(void); static void vfo_clean_note(int was);
 static int restoring;
@@ -309,9 +327,10 @@ static void settings_apply(int i)	// a row's value to the radio, and kept for th
 	uint8_t v = settings[i].v;
 	switch (i) {
 	case SET_SQ: rv.sq = v; break;
-	case SET_TZ: if (v == TZ_CUSTOM && !restoring) nument_want = 3; break;	// 1.3: type the offset
+	case SET_TZ: if (v == TZ_CUSTOM && !restoring) nument_want = 3; region_update(); break;	// 1.3: type the offset
 	case SET_APRSF: radio_set_aprs_hz(aprs_hz_of[v < 8 ? v : 0]); break;	// 1.1.3
 	case SET_APATH: aprs_set_path(v); break;	// 1.2
+	case SET_REGION: region_update(); break;
 	case SET_CBREG: rf_cb_fm(v == 1 || v == 3); break;
 	case SET_ZOLD: radio_codeplug_hide(v); break;
 	case SET_ZWX: radio_scan_zone0(!v); break;	// 1.3: a hidden WaveX zone is not scanned by "All zones"
@@ -1685,6 +1704,7 @@ static void list_set(int n, int sel, row_fn f)
 }
 
 #include "extras.inc"
+#include "cwb.inc"
 
 // ---- channels and zones ----
 static int ch_zone;
@@ -3244,7 +3264,7 @@ static const int8_t grp_rows[][14] = {
 	{ SET_AUTOLOCK, SET_PIN, SET_APO, SET_SLEEP, SET_SAVER, SET_WDOG, SET_LATCH, SET_BTRIM, -1 },
 	{ SET_SCANRES, SET_SCANALL, SET_PRIOW, SET_SCANBOOT, SET_WXALERT, SET_TRACK, SET_SATALARM, SET_WIDERX, SET_TRIM, SET_GPS, SET_TEXTBG, SET_PORT, -1 },
 	{ SET_SK1K, SET_SK2, SET_SK1L, SET_SK2L, SET_P1L, SET_P2L, -1 },
-	{ SET_ZWX, SET_ZOLD, SET_TZ, SET_APRSF, SET_APATH, SET_CBREG, -1 },	// 1.1.3, 1.2 the APRS path
+	{ SET_ZWX, SET_ZOLD, SET_TZ, SET_REGION, SET_APRSF, SET_APATH, SET_CBREG, -1 },	// 1.1.3, 1.2 the APRS path
 	{ -1 },
 	{ SET_RTONE, SET_TONE, -1 },		// [NGRP]: the CTCSS page
 	{ SET_RDCS, SET_DCS, -1 },		// [NGRP + 1]: the DCS page
@@ -3268,6 +3288,7 @@ static void set_row(int i)
 	else {
 		const setting_t *st = &settings[set_id(i)]; name = st->name; icon = st->icon; col = st->color;
 		if (set_id(i) == SET_TZ && st->v == TZ_CUSTOM) { static char tzs[12]; put_utc_off(tzs, tz_custom()); val = tz_custom() ? tzs + 3 : tzs; }	// 1.3: the offset itself ("+5:45")
+		else if (set_id(i) == SET_REGION && !st->v) { static char rs[10]; char *q = put_s(rs, "Auto: R"); *q++ = (char)('0' + ui_region()); *q = 0; val = rs; }
 		else if (st->n) val = st->values[st->v];
 		else if (set_id(i) == SET_CTCSSM) val = settings[SET_RTONE].v || settings[SET_TONE].v ? "On" : "Off";
 		else if (set_id(i) == SET_DCSM) val = settings[SET_RDCS].v || settings[SET_DCS].v ? "On" : "Off";
@@ -3822,6 +3843,8 @@ void ui_tick(uint32_t ms)
 		if (lim && !key_lock && idle_key_ms > lim && screen != S_PIN) { key_lock = 1; if (screen == S_HOME) { status_bar(); toast("Keys locked"); } }
 	}
 	mo_tap_ms += ms; ch_tap_ms += ms;
+	cwb_tick(ms);		// the CW beacon and the fox (cwb.inc)
+	{ static uint32_t ca; if (screen == S_APP && app_id == A_MORSE && mo_page && (ca += ms) >= 1000) { ca = 0; cwb_draw(0); } }
 	{ static uint32_t ga; if (screen == S_APP && app_id == A_RSSI && (ga += ms) >= (uint32_t)gr_secs[gr_win] * 1000u / GR_W) { ga = 0; graph_draw(0); } }
 	{	// texts: always while Text is up; on an FM channel or VFO also in the background when Settings > Text alerts is on
 		int text_app = screen == S_APP && app_id == A_TEXT;
@@ -3848,6 +3871,7 @@ void ui_tick(uint32_t ms)
 			if (d >= 100) { d = 0; clock_part(0); }
 		}
 	}
+	{ static uint32_t rg; if ((rg += ms) >= 1000) { rg = 0; region_update(); } }	// the band plan follows the position
 	if (gps.have_time && have_pos() && screen == S_APP && app_id == A_SAT) sats_step(jd_now(), obs_lat(), obs_lon(), 1);	// pass search, bit by bit
 	if (gps.fix) {
 		int32_t dla = gps.lat_e5 - saved.last_lat, dlo = gps.lon_e5 - saved.last_lon;

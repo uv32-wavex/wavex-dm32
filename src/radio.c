@@ -10,6 +10,8 @@
 #include "flash.h"
 #include "ui.h"
 #include "mini.h"
+#include "bandplan.h"
+static int plan_ok(uint32_t hz, int kind, int automatic);	// EA7JRS: the band plan (below)
 #include "board.h"
 #include "settings.h"
 #include "chans.h"
@@ -30,6 +32,7 @@
 #include "aprs.h"
 #include "pocsag.h"
 #include "sstv.h"
+#include "region.h"
 #include "net.h"
 #include "gps.h"
 #include "dmr.h"
@@ -638,6 +641,7 @@ int radio_text_send(const char *t)
 		if (!saved.dmr_id) { why = "Set your DMR ID (Contacts)"; return 0; }
 		uint32_t tg = vfo ? vfo_tg : zone_chan(zone, idx)->tg;
 		int grp = vfo ? 1 : zone_chan(zone, idx)->group;
+		if (!plan_ok(radio_tx_hz(), BP_DV, 0)) return 0;
 		if (!dmr_send_text(radio_tx_hz(), power_now(), tg ? tg : 9, grp, saved.dmr_id, t)) { why = "Can't send now"; return 0; }
 		sms_tx = 1; txing = 1; rv.tx = 1; changed = 1;
 		return 1;
@@ -652,12 +656,34 @@ void radio_call_target(uint32_t dst) { call_dst = dst; }
 static int ham_hz(uint32_t hz) { return (hz >= 144000000u && hz <= 148000000u) || (hz >= 222000000u && hz <= 225000000u) || (hz >= 420000000u && hz <= 450000000u); }	// 1.2.1: and 1.25 m
 static int gmrs_hz(uint32_t hz) { return (hz >= 462550000u && hz <= 462725000u) || (hz >= 467550000u && hz <= 467725000u); }	// 1.2.1
 int radio_call_ready(void) { return digital_now() == 1 && dmr_active() && saved.dmr_id; }
+// What sends by itself (the CW beacon, the fox) only does so on a band that is amateur in the IARU region the radio is
+// in (region.c; the interface says which: GPS, the last position, or the time zone chosen). 0: not told, any ham band
+static uint8_t tx_region;
+void radio_set_region(int r) { tx_region = (uint8_t)r; }
+int radio_region(void) { return tx_region; }
+int radio_ham_tx(void) { uint32_t hz = radio_tx_hz(); return tx_region ? region_ham(tx_region, hz) : ham_hz(hz); }
+// EA7JRS: the IARU band plan of the region (bandplan.c): what kind of transmission goes in which segment. The next
+// radio_ptt's kind and whether the radio sends it by itself are set by the CW beacon, the fox and ARTS just before it
+// (FM voice or digital voice otherwise). Outside the amateur bands nothing changes.
+static uint8_t next_kind, next_auto, next_free;
+void radio_tx_kind(int kind, int automatic) { next_kind = (uint8_t)kind; next_auto = (uint8_t)(automatic != 0); next_free = kind == 0; }
+static int plan_ok(uint32_t hz, int kind, int automatic)
+{
+	const char *w = 0;
+	if (!ham_hz(hz) || bandplan_ok(tx_region, hz, kind, kind & (BP_FM | BP_TONE) ? radio_wide() : 0, automatic, &w)) return 1;
+	static char t[64]; char *p = t; const char *a = "Band plan: ";
+	while (*a) *p++ = *a++;
+	while (*w && p < t + sizeof t - 1) *p++ = *w++;
+	*p = 0; why = t;
+	return 0;
+}
 int radio_call_secure(void) { return crypt_tx_on() && !ham_hz(radio_tx_hz()) && !gmrs_hz(radio_tx_hz()); }	// the voice is encrypted (never on ham bands or GMRS)
 int radio_call_signal(uint32_t dst, char kind)
 {
 	if (txing) { why = "Busy transmitting"; return 0; }
 	if (!saved.dmr_id) { why = "Set your DMR ID (Contacts)"; return 0; }
 	if (digital_now() != 1 || !dmr_active()) { why = "Calls need DMR"; return 0; }
+	if (!plan_ok(radio_tx_hz(), BP_DV, 0)) return 0;
 	if (!dmr_send_sig(radio_tx_hz(), power_now(), dst, saved.dmr_id, kind)) { why = "Can't send now"; return 0; }
 	sms_tx = 3; txing = 1; rv.tx = 1; changed = 1;
 	return 1;
@@ -912,6 +938,10 @@ int radio_ptt(int down)
 	if (vfo && vfo_am) { why = "AM is receive only"; return 0; }
 	if (!vfo && zone_chan(zone, idx)->am) { why = zone_chan(zone, idx)->am == 2 ? "SSB is receive only" : "AM is receive only"; return 0; }	// 1.1.3
 	if (!vfo && !zone_chan(zone, idx)->tx) { why = "Receive-only channel"; return 0; }
+	{ int k = next_kind ? next_kind : digital_now() ? BP_DV : BP_FM, au = next_auto, fr = next_free;
+	  next_kind = 0; next_auto = 0; next_free = 0;
+	  if (!fr && !plan_ok(radio_tx_hz(), k, au)) return 0;
+	}	// EA7JRS: the band plan
 	uint32_t hz = radio_tx_hz();
 	uint16_t t = radio_tx_tone();
 	int type = t & 0x8000 ? (t & 0x4000 ? 3 : 2) : t ? 1 : 0;
@@ -1401,6 +1431,7 @@ const char *radio_beacon(void)
 		return "Position sent over DMR";
 	}
 	if (rf.open && rf.hz == aprs_freq) return "Channel busy";
+	if (!plan_ok(aprs_freq, BP_DATA, 0)) return radio_tx_why();
 	if (!rf_tx_on(aprs_freq, 1, power, 0, 0)) return tx_policy() == 1 ? "Listen-only install" : "Radio chip not locked";
 	delay_ms(150);
 	aprs_beacon_now();		// APRS+: the format, symbol, comment and FEC from the APRS app's Setup
@@ -1443,6 +1474,7 @@ static void roam_tick(uint32_t ms)
 int radio_aprs_raw(const uint8_t *f, int n)	// a frame on the APRS frequency: KISS from the PC, and (APRS+) the APRS app's
 {
 	if (txing || digital_now() || (rf.open && rf.hz == aprs_freq)) return 0;
+	if (!plan_ok(aprs_freq, BP_DATA, 1)) return 0;
 	if (!rf_tx_on(aprs_freq, 1, power, 0, 0)) return 0;
 	delay_ms(150);
 	int ok = aprs_send_raw(f, n);
