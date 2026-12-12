@@ -442,8 +442,10 @@ static void tune_to(uint32_t hz, int wide, uint16_t tone)
 }
 // 1.4 (GitHub uv32 #115): the air band (108-136 MHz) is AM only, the radio hears it as AM in any mode: no digital
 // decoder runs there (a VFO left on NXDN and typed to 111.1111 showed NXDN calls and popped on the noise)
+static int force_fm, fm_was_dual;	// EA7JRS: an app that decodes from the FM audio is open (SSTV)
 static int digital_now(void)	// 1 DMR, 2 NXDN, 3 P25, 4 NXDN 9600
 {
+	if (force_fm) return 0;		// (EA7JRS: the channel's digital mode waits; it took the receiver and the audio)
 	if (rf_is_air(vfo ? vfo_hz : zone_chan(zone, idx)->rx)) return 0;
 	return vfo ? vfo_dmr : zone_chan(zone, idx)->digital;
 }
@@ -1183,6 +1185,18 @@ void radio_scan(int on) { scanning = on; scan_ms = 0; scan_heard = 0; if (on) sc
 
 // ---- dual watch: a look at side B every 300 ms while A is quiet ----
 void radio_dual(int on) { dual = on; on_b = 0; dual_ms = 0; if (!on) tune(); view(); }
+// EA7JRS (issue #88: SSTV heard on other radios, not here): while an app decodes the FM audio, the receiver stays in FM
+// on its frequency: a VFO left in DMR or another digital mode took the audio (the modem has the receiver), and dual
+// watch or a scan hopping away turned the decoders off. All back as they were when the app closes
+void radio_force_fm(int on)
+{
+	on = on != 0;
+	if (on == force_fm) return;
+	force_fm = on;
+	if (on) { if (scanning) radio_scan(0); fm_was_dual = dual; if (dual) { dual = 0; on_b = 0; } }
+	else if (fm_was_dual) { dual = 1; on_b = 0; dual_ms = 0; }
+	tune(); view();
+}
 
 // ---- band scope: one sample per tick ----
 int16_t scope_dbm[SCOPE_N];

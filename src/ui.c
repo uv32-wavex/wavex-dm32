@@ -2753,6 +2753,7 @@ static void sstv_open(void)
 	sstv_typing = 0; sstv_fresh = 1;
 	vfo_clean();
 	radio_vfo(sstv_hz());
+	radio_force_fm(1);			// (EA7JRS: FM whatever the VFO's mode, no dual watch or scan)
 	sstv_reset();
 	radio_decoders(DEC_SSTV);
 }
@@ -2838,6 +2839,7 @@ static void open_app(int id)
 {
 	fm_from_key = 0;
 	if (screen == S_APP && app_id == A_GW && id != A_GW) gw_leave();
+	if (screen == S_APP && app_id == A_SSTV && id != A_SSTV) { radio_decoders(0); radio_force_fm(0); }	// (EA7JRS)
 	screen = S_APP;
 	app_id = id;
 	if (id == A_CHANNELS) channels_open(radio_zone());
@@ -2882,6 +2884,7 @@ static void sk2_action(void)		// Settings > SK2 key
 static void app_leave(void)
 {
 	radio_decoders(0);
+	if (app_id == A_SSTV) radio_force_fm(0);	// (EA7JRS)
 	if (app_id == A_APRS) aprs_restore();	// 1.1.3
 	if (app_id == A_PAGER) pager_restore();	// 1.2
 	if (app_id == A_SCOPE || app_id == A_HUNT) scope_stop();
