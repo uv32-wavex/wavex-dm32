@@ -438,31 +438,78 @@ static void time_text(char *t)
 }
 
 static int key_lock, raw_key, lock_fired;	// hold Back on the home screen for 1.5 s: the keys lock (PTT still works)
+// EA7JRS: the status bar's icon area starts SB_O pixels before the GPS pin (134), for the unread envelope
+#define SB_O 16
+#define SB_X (134 - SB_O)
+static void envelope_row(color_t *row, int y, color_t c)	// row y (0..12) of an envelope 18 x 13: outline and flap
+{
+	color_t tmp[18];
+	int e = y < 12 - y ? y : 12 - y;
+	gfx_round_row(tmp, 18, 3, e, c, C_BG);		// the outline, a pixel wide, as the battery's
+	for (int k = 0; k < 18; k++) row[k] = tmp[k];
+	if (y >= 1 && y <= 11) {
+		int ei = y - 1 < 11 - y ? y - 1 : 11 - y;
+		gfx_round_row(tmp, 16, 2, ei, C_BG, c);
+		for (int k = 0; k < 16; k++) row[1 + k] = tmp[k];
+	}
+	if (y >= 1 && y <= 8) {				// the flap: from the top corners to the middle, 16ths of a pixel
+		int xl = 16 + (y - 1) * 16 * 15 / 14, xr = 17 * 16 - 16 - (y - 1) * 16 * 15 / 14;
+		for (int k = 1; k <= 16; k++) {
+			int dl = k * 16 - xl, dr = k * 16 - xr; if (dl < 0) dl = -dl; if (dr < 0) dr = -dr;
+			int d = dl < dr ? dl : dr;
+			if (d < 16) row[k] = gfx_blend(c, row[k], 15 - d * 15 / 16);
+		}
+	}
+}
+static void status_icons(void);
 static void status_bar(void)
 {
 	char t[80];
 	time_text(t);
 	// issue #74: the clock (and LOCKED) in one go, not cleared first: it changes every minute
-	gfx_item_t it[2] = { { &f_med, 10, 0, C_TEXT, t }, { &f_tiny, 74, 4, C_ORANGE, "LOCKED" } };
-	gfx_text_panel(0, 0, 134, 22, C_BG, it, key_lock ? 2 : 1);
+	gfx_item_t it[2] = { { &f_med, 10, 0, C_TEXT, t }, { &f_tiny, 66, 4, C_ORANGE, "LOCKED" } };
+	gfx_text_panel(0, 0, SB_X, 22, C_BG, it, key_lock ? 2 : 1);
+	status_icons();
+}
+// EA7JRS: the signal bars in the S-meter's colours (each bar the colour of its level on the home screen's meter: S1, S4,
+// S7, S9+10), grey for a signal the tone or code keeps muted; transmitting, in red by the power going out (the level in
+// use, the channel's own or the radio's, by the calibration): 1 bar under 1.5 W (Low), 2 up to 4 W, 3 up to 7 W (Mid,
+// about 5 W), 4 above (High).
+// They follow the signal as it changes, not only when the clock does
+static const color_t s_col[15];
+static int sb_bars(void)	// lit bars (0-4), and 8 transmitting, 16 muted: what the bars show
+{
+	if (rv.tx) { int mw = radio_tx_mw(); return (mw >= 7000 ? 4 : mw >= 4000 ? 3 : mw >= 1500 ? 2 : 1) | 8; }
+	int n = 0; for (int i = 0; i < 4; i++) if (rv.level > i * 3) n++;
+	return n | (rv.blocked && n ? 16 : 0);
+}
+static void status_icons(void)
+{
 	// the GPS pin, the signal bars and the battery: made a row at a time and written once (a battery drawn as an outline
-	// and then its inside blinked each minute)
-	int gps_on = ui_gps_on(), w = rv.battery * 20 / 100, bx = 184 - 134, by = 5;
+	// and then its inside blinked each minute). EA7JRS: and an envelope before them while something is unread (an APRS
+	// message, a text, a page: until its app is opened), in the colour of the LED's unread blink
+	int gps_on = ui_gps_on(), w = rv.battery * 20 / 100, bx = 184 - 134 + SB_O, by = 5;
 	if (w < 3) w = 3;
-	color_t pin = gps.fix ? C_GREEN : C_DIM, lev = rv.battery > 20 ? C_TEXT : C_RED;
+	color_t pin = gps.fix ? C_GREEN : C_DIM;
+	// EA7JRS: the level in the colours of the APRS LoRa+ tracker's battery: green from 50 %, yellow 30-50, orange 15-30,
+	// red below (15 %: where the LED's low-battery blink starts)
+	color_t lev = rv.battery >= 50 ? C_GREEN : rv.battery >= 30 ? C_YELLOW : rv.battery >= 15 ? C_ORANGE : C_RED;
+	int bars = sb_bars();
 	for (int y = 0; y < 22; y++) {
-		color_t row[SAFE_W - 134], tmp[26];
-		for (int k = 0; k < SAFE_W - 134; k++) row[k] = C_BG;
+		color_t row[SAFE_W - SB_X], tmp[26];
+		for (int k = 0; k < SAFE_W - SB_X; k++) row[k] = C_BG;
+		if (led_unread && y >= 5 && y < 18) envelope_row(row, y - 5, C_ORANGE);
 		if (gps_on && y >= 3 && y < 3 + ICON_SMALL) {
 			const uint8_t *m = icons_small[IC_GPS] + (y - 3) * ((ICON_SMALL + 1) / 2);
-			for (int k = 0; k < ICON_SMALL; k++) { uint8_t v = m[k / 2]; row[k] = gfx_blend(pin, C_BG, (k & 1) ? (v & 15) : (v >> 4)); }
+			for (int k = 0; k < ICON_SMALL; k++) { uint8_t v = m[k / 2]; row[SB_O + k] = gfx_blend(pin, row[SB_O + k], (k & 1) ? (v & 15) : (v >> 4)); }
 		}
 		for (int i = 0; i < 4; i++) {		// the signal: four bars, round by a pixel
 			int top = 15 - i * 3, hh = 4 + i * 3;
 			if (y < top || y >= top + hh) continue;
 			int e = y - top < hh - 1 - (y - top) ? y - top : hh - 1 - (y - top);
-			gfx_round_row(tmp, 4, 1, e < 1 ? e : 1, rv.level > i * 3 ? C_TEXT : C_SEP, C_BG);
-			for (int k = 0; k < 4; k++) row[22 + i * 6 + k] = tmp[k];
+			color_t bc = i >= (bars & 7) ? C_SEP : bars & 8 ? C_RED : bars & 16 ? C_DIM : s_col[i * 3];
+			gfx_round_row(tmp, 4, 1, e < 1 ? e : 1, bc, C_BG);
+			for (int k = 0; k < 4; k++) row[SB_O + 22 + i * 6 + k] = tmp[k];
 		}
 		if (y >= by && y < by + 13) {	// the battery: outline, inside, level
 			int e = y - by < by + 12 - y ? y - by : by + 12 - y;
@@ -480,7 +527,7 @@ static void status_bar(void)
 			}
 			if (y >= by + 4 && y < by + 9) row[bx + 26] = row[bx + 27] = C_DIM;
 		}
-		gfx_row(134, y, row, SAFE_W - 134);
+		gfx_row(SB_X, y, row, SAFE_W - SB_X);
 	}
 }
 
@@ -707,7 +754,8 @@ static void tiny_num(int x, int y, const char *s, color_t c)	// 3 x 5 pixel digi
 }
 static void home_meter(void)
 {
-	int lv = rv.tx ? 5 + 5 * settings[SET_POWER].v : rv.level;	// transmitting: the power level in red
+	int mw = rv.tx ? radio_tx_mw() : 0;	// (EA7JRS: the power going out, the channel's own level included)
+	int lv = rv.tx ? (mw >= 7000 ? 15 : mw >= 4000 ? 10 : mw >= 1500 ? 7 : 5) : rv.level;	// transmitting: the power level in red
 	if (home_full) gfx_fill(10, METER_Y - 2, 204, 21, C_CARD);	// the segments are drawn over what they were
 	for (int i = 0; i < 15; i++) {
 		color_t c = rv.tx ? C_RED : rv.blocked ? C_DIM : s_col[i];	// 1.3: grey: a signal the tone or code keeps muted
@@ -726,7 +774,7 @@ static void home_info(void)
 {
 	char t[80], l[24], *p;		// 1.3: room for the longest line (24 was 2 short for "FM W  RX only  tx  T103.5": the radio crashed)
 	int s = rv.level > 9 ? 9 : rv.level;
-	if (rv.tx) { p = put_s(t, "TX "); p = put_s(p, v_pow[settings[SET_POWER].v]); p = put_s(p, "  "); p = put_u(p, radio_tx_seconds(), 1, ' '); put_s(p, " s"); }
+	if (rv.tx) { p = put_s(t, "TX "); p = put_s(p, v_pow[radio_tx_level()]); p = put_s(p, "  "); p = put_u(p, radio_tx_seconds(), 1, ' '); put_s(p, " s"); }	// (EA7JRS: the channel's own power too)
 	else {
 		p = put_s(t, "S"); p = put_u(p, (uint32_t)s, 1, '0');
 		if (rv.level > 9) { p = put_s(p, "+"); p = put_u(p, (uint32_t)(rv.level - 9) * 10, 2, '0'); }
@@ -3981,6 +4029,11 @@ void ui_tick(uint32_t ms)
 	{ static uint8_t t_lv, t_rx, t_bl;
 	  if (toast_ms && screen == S_HOME && !entry[0] && !chn_entry[0] && (rv.level != t_lv || rv.rx != t_rx || rv.blocked != t_bl)) { home_meter(); home_info(); home_name(); }
 	  t_lv = rv.level; t_rx = rv.rx; t_bl = rv.blocked; }
+	{ static uint32_t sb_acc; static uint8_t sb_unread, sb_b = 255;	// EA7JRS: the envelope, and the signal bars as they
+	  if ((sb_acc += ms) >= 100) {		// change, 10 times a second (a message up at the bottom doesn't hide the top)
+		sb_acc = 0; int b = sb_bars();
+		if (((led_unread != 0) != sb_unread || b != sb_b) && screen != S_ABOUT) { sb_unread = led_unread != 0; sb_b = (uint8_t)b; status_icons(); }
+	  } }
 	if (live_acc >= 100 && !toast_ms) {
 		live_acc = 0;
 		if (radio_changed()) {
