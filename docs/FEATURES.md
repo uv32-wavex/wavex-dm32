@@ -3,6 +3,16 @@
 [x] works on the radio  [b] built and checked in the simulator, not yet on the radio  [ ] to do
 
 
+## DMR roaming (EA7JRS, on 1.4; issue #66)
+- [b] Roaming now works from Settings: it used to start only after Trunking had been used, and on DMR it judged the repeater by the last FM reading (so a look began only after a wake-up wasn't answered)
+- [b] Settings > DMR > Roaming: Off / On / Keep TG: with Keep TG the talk group, slot and call type you were on go with you from repeater to repeater (the card says "TALKGROUP (roaming)"); a channel picked by hand ends it
+- [b] Roam below (-90 to -115 dBm) and Roam after (5 s to 2 min); a change only for a repeater 6 dB better (or when this one isn't heard); at most 32 repeaters looked at (the Repeaters zone is nearest first)
+- [b] A repeater that didn't answer a wake-up is left out for 5 minutes and the next best is taken
+- [b] SK2 key: Roam now
+- [b] The card goes back to the channel's talk group when a call ends with no destination (it showed TG 0)
+- [b] Settings > FM > DTMF lead-in: 0.3 to 2 s of carrier before the dialer's first digit (repeaters, EchoLink)
+- tests/roam_test.sh (needs build/sim): 10 checks
+
 ## 1.4
 - [x] P25 receive: damaged voice frames repeated or muted (TIA-102.BABA), no squawks; receive audio collected by a timer interrupt, no drop-outs while the screen updates; same repeat and mute on NXDN, YSF, dPMR
 - [x] Digital transmit (P25, NXDN, YSF, M17, D-STAR) keeps up when the main loop is slow; P25 voice unit built in the slot interrupt when the queue runs low; PTT again while an over ends starts a new one

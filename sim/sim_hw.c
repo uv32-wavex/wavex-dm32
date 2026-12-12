@@ -138,7 +138,11 @@ uint32_t dmr_phase_now(void) { return dmr_diag.phase; }
 uint32_t fsk4_syncs, fsk4_lost;
 static int sim_dmr;
 extern int sim_codec;
-void dmr_start(uint32_t hz, int cc, int ts) { sim_dmr = 1; dmr_diag.any = (uint8_t)(dmr_cc_mode == 2 || (dmr_cc_mode != 1 && rf.section != 'B')); if (sim_codec) return; dmr_call.active = 1; dmr_call.src = 3106789;
+void dmr_start(uint32_t hz, int cc, int ts) { sim_dmr = 1; at = hz;	/* EA7JRS: the receiver on it (its level for roaming) */ dmr_diag.any = (uint8_t)(dmr_cc_mode == 2 || (dmr_cc_mode != 1 && rf.section != 'B')); if (sim_codec) return;
+#ifndef WASM
+	if (getenv("SIM_CODEC")) return;	// (EA7JRS: before the first poll has read it too: no made-up call)
+#endif
+	dmr_call.active = 1; dmr_call.src = 3106789;
 #ifndef WASM
 	if (getenv("SIM_DMRID")) dmr_call.src = (uint32_t)atol(getenv("SIM_DMRID"));	// pictures: a made-up caller ID
 #endif
@@ -147,7 +151,11 @@ void dmr_stop(void) { sim_dmr = 0; }
 int dmr_active(void) { return sim_dmr; }
 static int sim_dmrtx;
 uint32_t sim_gw_dst; int sim_gw_grp;	// APRS+: the last destination sent (gateway tests)
-int dmr_tx(int on, uint32_t a, int b, uint32_t c, int d, uint32_t e) { sim_dmrtx = on; if (on) { sim_gw_dst = c; sim_gw_grp = d; } return on; }
+int dmr_tx(int on, uint32_t a, int b, uint32_t c, int d, uint32_t e) { sim_dmrtx = on; if (on) { sim_gw_dst = c; sim_gw_grp = d; }
+#ifndef WASM
+	if (on && getenv("SIM_DMRFAIL")) sim_dmrtx = 0;	// EA7JRS: tests: the repeater doesn't answer the wake-up
+#endif
+	return on; }
 int dmr_transmitting(void) { return sim_dmrtx; }
 void dmr_poll(void)
 {
@@ -225,7 +233,12 @@ dpmr_state_t dpmr; void dpmr_start(void) {} void dpmr_samples(const int16_t *x, 
 ysf_state_t ysf; void ysf_start(void) {} void ysf_samples(const int16_t *x, int n) {} void ysf_poll(void) {}
 #include "../src/ysftx.h"
 ysftx_stats_t ysftx_stats; void ysftx_start(const ysftx_cfg_t *c) {} void ysftx_pcm(const int16_t *x, int n) {} void ysftx_poll(void) {} void ysftx_stop(void) { sim_tx = 0; } int ysftx_chunk(uint8_t o[36]) { return 0; }
-void dmr_set_repeater(int on) {} int dmr_tx_failed(void) { return 0; } void dmr_tx_cleanup(void) {}
+void dmr_set_repeater(int on) {}
+int dmr_tx_failed(void) {
+#ifndef WASM
+	if (getenv("SIM_DMRFAIL")) return 1;
+#endif
+	return 0; } void dmr_tx_cleanup(void) {}
 dmr_msg_t dmr_msgs[DMR_NMSG]; int dmr_nmsg; uint32_t dmr_msg_seq;
 int dmr_send_text(uint32_t a, int b, uint32_t c, int d, uint32_t e, const char *t) { return 1; }
 dmr_sig_t dmr_sig;

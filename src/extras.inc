@@ -239,7 +239,7 @@ static void dtmf_key(int k)
 	if (k != K_OK || !df_n) return;
 	if (rv.mode) { toast("DTMF needs an FM channel"); return; }
 	if (!radio_ptt(1)) { toast(radio_tx_why()); return; }
-	delay_ms(300);
+	delay_ms(dtmflead_ms[settings[SET_DTMFLEAD].v % 6]);	// EA7JRS (#66): Settings > FM > DTMF lead-in, for repeaters and EchoLink
 	for (int i = 0; i < df_n; i++) { radio_dtmf(df_txt[i]); delay_ms(100); radio_tick_dtmf_off(); delay_ms(60); }
 	delay_ms(150); radio_ptt(0);
 	toast("Sent");

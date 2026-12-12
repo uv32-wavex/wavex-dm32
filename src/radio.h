@@ -146,6 +146,10 @@ void radio_set_p25(uint16_t nac, uint16_t tg);	// what P25 transmit sends
 uint16_t radio_p25_nac(void);
 uint16_t radio_p25_tg(void);
 int radio_p25_tx(void);			// 1 talking, 2 finishing
+void radio_roam_set(int mode, int below_dbm, uint32_t after_ms);	// EA7JRS (#66): 0 off, 1 on, 2 keeping your talk group
+int radio_roam_now(void);		// look for a better repeater now; 0 if not on a DMR repeater channel
+int radio_roam_mode(void);
+int radio_roam_kept(void);		// on a repeater reached by roaming, with the talk group you brought
 int radio_trunk(int on);			// P25 trunking on the current frequency (the control channel)
 int radio_trunking(void);
 int radio_trunk_cc_lost(void);		// P25: no control channel for 3 s (trying the others)
