@@ -8,6 +8,7 @@
 #include "gfx.h"
 #include "gps.h"
 #include "geo.h"
+#include "b406.h"
 #include "fmath.h"
 #include "fonts.h"
 #include "icons.h"
@@ -48,10 +49,10 @@
 
 radio_view_t rv;
 
-enum { S_HOME, S_APPS, S_SETTINGS, S_ABOUT, S_APP, S_PIN, S_PC };	// S_PC (1.3.1): the PC at work over the cable
+enum { S_HOME, S_APPS, S_SETTINGS, S_ABOUT, S_APP, S_PIN, S_PC, S_ALERT };	// S_ALERT (EA7JRS): the alert window (alert.inc)	// S_PC (1.3.1): the PC at work over the cable
 enum { A_P25, A_SCOPE, A_SCAN, A_CONTACTS, A_ZONES, A_CHANNELS, A_RECENT, A_APRS, A_SAT, A_WEATHER, A_REPEAT,
        A_FM, A_PAGER, A_DUAL, A_CLOCK, A_TOOLS, A_TEXT, A_GPS, A_KEYTEST, A_RADIOCHK, A_SIGNALS, A_HUNT, A_GAME, A_RSSI, A_TONE, A_MORSE, A_CALL, A_REF, A_LIGHT, A_CB, A_CLONE, A_SMETER, A_WAYPT, A_DTMF, A_WIRESX, A_NET,
-       A_CHEDIT, A_FIND, A_VOR, A_FCOUNT, A_TRACKAPP, A_WXALERT, A_NUMENT, A_SSTV, A_DMRCHK, A_GW, A_NONE };	// A_GW: Reflectors (gw.inc, EA7JRS)
+       A_CHEDIT, A_FIND, A_VOR, A_FCOUNT, A_TRACKAPP, A_WXALERT, A_NUMENT, A_SSTV, A_DMRCHK, A_GW, A_SAR, A_NONE };	// A_GW: Reflectors (gw.inc, EA7JRS)
 static int set_grp = -1, set_grp_i;
 static int set_par = -1, set_par_i, set_par_top;	// 1.2.1: a page opened from a row of a group (CTCSS, DCS): where to go back to
 static int screen, app_i, set_i, set_top, app_id = A_NONE, tool_i, page_last = -1;
@@ -2292,6 +2293,7 @@ static uint32_t miles10(int32_t la, int32_t lo)	// APRS+: on the great circle (g
 }
 
 // ---- APRS: stations heard, a station's card, messages, the map, Setup (APRS+: aprs_ui.inc) ----
+static void alert_aprs(const char *call);	// (alert.inc, EA7JRS)
 #include "aprs_ui.inc"
 #include "nav.inc"
 
@@ -2698,6 +2700,8 @@ static void dmrchk_key(int k)
 
 #include "wx11.inc"
 #include "gw.inc"		// APRS+: Reflectors, the gateways of hotspots and repeaters (Copyright (C) 2026 Manuel - EA7JRS)
+#include "sar.inc"		// EA7JRS: Distress beacons, 406 MHz and 121.5 MHz homing
+#include "alert.inc"		// EA7JRS: the alert window
 
 // ---- SSTV. The picture (sstv.c) is drawn line by line as it comes, 220 x 176 below the title; it isn't kept
 // in RAM (there is no room), so it stays only while this app is open. Its frequency is kept in saved.x[60..63]
@@ -2800,6 +2804,7 @@ static void app_draw(void)
 	case A_DTMF: dtmf_draw(1); return;
 	case A_WIRESX: wiresx_draw(1); return;
 	case A_GW: gw_open(); return;
+	case A_SAR: if (!sar_moved) sar_open(); else sar_draw(); return;
 	case A_NET: net_draw(1); return;
 	case A_LIGHT: light_draw(); return;
 	case A_KEYTEST: keytest_draw(); return;
@@ -2839,6 +2844,7 @@ static void open_app(int id)
 {
 	fm_from_key = 0;
 	if (screen == S_APP && app_id == A_GW && id != A_GW) gw_leave();
+	if (screen == S_APP && app_id == A_SAR && id != A_SAR) sar_leave();	// (EA7JRS)
 	if (screen == S_APP && app_id == A_SSTV && id != A_SSTV) { radio_decoders(0); radio_force_fm(0); }	// (EA7JRS)
 	screen = S_APP;
 	app_id = id;
@@ -2884,6 +2890,7 @@ static void sk2_action(void)		// Settings > SK2 key
 static void app_leave(void)
 {
 	radio_decoders(0);
+	if (app_id == A_SAR) sar_leave();	// (EA7JRS)
 	if (app_id == A_SSTV) radio_force_fm(0);	// (EA7JRS)
 	if (app_id == A_APRS) aprs_restore();	// 1.1.3
 	if (app_id == A_PAGER) pager_restore();	// 1.2
@@ -2941,6 +2948,7 @@ static void app_key(int k)
 		if (app_id == A_DTMF) { if (!dtmf_back()) open_app(A_TOOLS); return; }
 		if (app_id == A_WIRESX) { if (!wiresx_back()) open_app(A_TOOLS); return; }
 		if (app_id == A_GW) { if (!gw_back()) open_app(A_TOOLS); return; }
+		if (app_id == A_SAR) { if (sar_back()) return; open_app(A_TOOLS); return; }
 		if (app_id == A_NET) { open_app(A_TOOLS); return; }
 		if (app_id == A_CHANNELS && zone_count() > 1) { open_app(A_ZONES); return; }
 		app_leave(); return;
@@ -2982,6 +2990,7 @@ static void app_key(int k)
 		case T_DTMF: open_app(A_DTMF); return;
 		case T_WIRESX: open_app(A_WIRESX); return;
 		case T_GW: open_app(A_GW); return;
+		case T_SAR: open_app(A_SAR); return;
 		case T_NET: open_app(A_NET); return;
 		case T_TRACK: open_app(A_TRACKAPP); return;
 		case T_FCOUNT: open_app(A_FCOUNT); return;
@@ -3022,6 +3031,7 @@ static void app_key(int k)
 	case A_DTMF: dtmf_key(k); return;
 	case A_WIRESX: wiresx_key(k); return;
 	case A_GW: gw_key(k); return;
+	case A_SAR: sar_key(k); return;
 	case A_NET: net_key(k); return;
 	case A_FIND: find_key(k); return;
 	case A_TRACKAPP: trackapp_key(k); return;
@@ -3500,6 +3510,7 @@ void ui_redraw(void)
 	case S_APP: app_draw(); break;
 	case S_PIN: pin_draw(); break;
 	case S_PC: pc_draw(0, 0); break;
+	case S_ALERT: alert_draw(); break;
 	}
 }
 
@@ -3762,6 +3773,7 @@ void ui_key(int k)
 	radio_wake();
 	if (screen == S_PIN) { pin_key(k); return; }
 	if (screen == S_PC) { if (pc_fin) pc_leave(); return; }	// 1.3.1: a key while the PC works does nothing; after, back
+	if (screen == S_ALERT) { alert_key(k); return; }	// EA7JRS: the alert window
 	ui_key2(k);
 	if (theme_redraw) { theme_redraw = 0; ui_redraw(); }
 }
@@ -3980,6 +3992,11 @@ void ui_tick(uint32_t ms)
 	{ static uint8_t t_lv, t_rx, t_bl;
 	  if (toast_ms && screen == S_HOME && !entry[0] && !chn_entry[0] && (rv.level != t_lv || rv.rx != t_rx || rv.blocked != t_bl)) { home_meter(); home_info(); home_name(); }
 	  t_lv = rv.level; t_rx = rv.rx; t_bl = rv.blocked; }
+	{ static uint32_t sa; if ((sa += ms) >= 100) {		// EA7JRS: 406 MHz beacons; an alert opens the alert window
+		int f = sar_tick(sa); sa = 0;
+		if (f >= 0 && b406_distress(&b406_list[f].m)) alert_406(&b406_list[f].m);
+		alert_tick(100);
+	} }
 	if (live_acc >= 100 && !toast_ms) {
 		live_acc = 0;
 		if (radio_changed()) {

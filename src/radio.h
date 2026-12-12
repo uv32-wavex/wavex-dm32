@@ -108,6 +108,7 @@ int radio_scan_lockouts(void);
 void radio_scan_unlock_all(void);
 int radio_scanning(void);
 // Dual watch: also listens to side B
+void radio_b406(int on);		// EA7JRS: Distress beacons: 406 MHz beacons from the tap (b406.c)
 void radio_force_fm(int on);		// EA7JRS: FM on the frequency while an app decodes its audio (no digital mode, dual watch, scan)
 void radio_dual(int on);
 int radio_dual_on(void);
