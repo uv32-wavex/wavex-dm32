@@ -495,6 +495,8 @@ uint16_t rf_reg(uint8_t r) { return fd_rd(r); }
 
 // ---- transmit (FM) ----
 static int txing, tx_dcs;
+static uint32_t tx_since;		// EA7JRS: when this transmission began (millis), for the duty cycle
+void radio_duty_add(uint32_t ms);
 static uint16_t tx_drive, r24;
 static uint32_t tx_hz;
 int rf_transmitting(void) { return txing; }
@@ -535,7 +537,7 @@ static void ramp(uint16_t from, uint16_t to, int steps, int us)
 }
 
 // Key up on hz: tone 0 none, 1 CTCSS (value 0.1 Hz), 2 DCS, 3 DCS inverted (value octal code); power 0..2.
-// Refuses (0) when the RF section didn't lock at start-up or hz is outside the PA's bands (136-174, 400-480 MHz)
+// Refuses (0) when the RF section didn't lock at start-up or hz is outside the PA's bands (136-174, 400-470 MHz)
 // The installer finds "WXTXPOL" and sets the byte after it; volatile so the compiler reads it at run time.
 static const volatile struct { char magic[8]; uint8_t mode; } txpol = { "WXTXPOL", 0 };
 int tx_policy(void) { return txpol.mode <= 2 ? txpol.mode : 1; }	// anything unknown: listen only
@@ -546,7 +548,12 @@ int tx_policy(void) { return txpol.mode <= 2 ? txpol.mode : 1; }	// anything unk
 #else
 #define IN_220(hz) 0
 #endif
-int tx_hw_ok(uint32_t hz) { return (hz >= 136000000u && hz <= 174000000u) || (hz >= 400000000u && hz <= 480000000u) || IN_220(hz); }
+// EA7JRS: transmit only where the radio's FCC grant and EU type examination say it does (136-174 and 400-470 MHz,
+// 2AJGM-DM32UV / B2507035): the PA reaches 480 MHz, but 470-480 was never tested for it. (220 MHz only in a
+// -DWAVEX_TX220 build, as before)
+// EA7JRS: and never in 406.0-406.1 MHz, the Cospas-Sarsat distress beacons' band (ITU RR 5.266 / 5.267; the FCC grant
+// lists 400-406 and 406.1-470 MHz)
+int tx_hw_ok(uint32_t hz) { return (hz >= 136000000u && hz <= 174000000u) || (hz >= 400000000u && hz <= 470000000u && !(hz >= 406000000u && hz <= 406100000u)) || IN_220(hz); }
 int tx_policy_ok(uint32_t hz, int digital)
 {
 	if (!tx_hw_ok(hz)) return 0;	// the hardware
@@ -608,7 +615,7 @@ int rf_tx_on(uint32_t hz, int wide, int power, int tone, uint16_t value)
 	DAC_PD &= ~0x02u;			// DAC B powered
 	pin_out(uhf ? PIN_UHF_PA : PIN_VHF_PA, 1);
 	ramp(0, tx_drive, 25, 200);		// 5 ms up: no key-up splatter
-	txing = 1;
+	txing = 1; tx_since = millis();
 	return 1;
 }
 
@@ -635,6 +642,7 @@ void rf_tx_off(void)
 	if (section == 'B') fd_wr(0x37, 0x9D1F); else fd_wr(0x37, 0x1F0F);
 	fd_wr(0x24, r24);
 	txing = 0; tx_dcs = 0;
+	radio_duty_add(millis() - tx_since);
 	uint16_t t = cur_tone, d = cur_dcs;
 	cur_tone = 0xFFFF;			// force the receive tone set-up again
 	rf_tune_tone(cur_hz, cur_wide, t, d);

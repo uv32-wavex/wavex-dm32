@@ -43,6 +43,7 @@ static void t_pin_write(int pin, int v)
 static int t_pin_get(int pin) { if (pin == PIN_FD_DATA && reading) return (rdval >> rdbit) & 1; return pins[pin & 127]; }
 void delay_us(uint32_t us) { (void)us; }
 void delay_ms(uint32_t ms) { (void)ms; }
+uint32_t millis(void) { return 0; } void radio_duty_add(uint32_t ms) { (void)ms; }	// (EA7JRS: the duty cycle)
 uint32_t irq_off(void) { return 0; }
 void irq_restore(uint32_t p) { (void)p; }
 // ---- the HR_C7000 and the calibration ----
@@ -217,6 +218,10 @@ int main(void)
 	check("all 50 tones: the word in 07 is Hz x 20.64888 (the tones from 210.7 Hz up overflowed before)", bad == 0, first);
 	// ---- the DCS words for some codes (the UV-32's and OpenDMR's table agree: 023 -> 763813, 172 -> 05F87A, 754 -> ...)
 	check("Golay words: 023 -> 763813, 172 -> 05F87A", dcs_word(0x13) == 0x763813 && dcs_word(0x7A) == 0x05F87A, "");
+	// EA7JRS: transmit only inside the radio's FCC grant / EU type examination: 136-174 and 400-470 MHz
+	check("transmit range: 145.500, 433.500 and 469.975 MHz yes; 470.025, 479.000, 174.100 and 399.900 MHz no",
+	      tx_hw_ok(145500000u) && tx_hw_ok(433500000u) && tx_hw_ok(469975000u) && !tx_hw_ok(470025000u) && !tx_hw_ok(479000000u) && !tx_hw_ok(174100000u) && !tx_hw_ok(399900000u)
+	      && tx_hw_ok(405900000u) && !tx_hw_ok(406025000u) && !tx_hw_ok(406100000u) && tx_hw_ok(406125000u), "");	// (and 406.0-406.1 MHz: the distress beacons)
 	printf(fails ? "FAILED: %d\n" : "all %d checks passed\n", fails ? fails : oks);
 	return fails != 0;
 }

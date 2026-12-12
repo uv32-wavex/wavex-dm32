@@ -1401,6 +1401,7 @@ const char *radio_beacon(void)
 		return "Position sent over DMR";
 	}
 	if (rf.open && rf.hz == aprs_freq) return "Channel busy";
+	if (!radio_duty_ok()) return radio_tx_why();
 	if (!rf_tx_on(aprs_freq, 1, power, 0, 0)) return tx_policy() == 1 ? "Listen-only install" : "Radio chip not locked";
 	delay_ms(150);
 	aprs_beacon_now();		// APRS+: the format, symbol, comment and FEC from the APRS app's Setup
@@ -1440,9 +1441,24 @@ static void roam_tick(uint32_t ms)
 	tune(); changed = 1;
 }
 
+// EA7JRS: the duty cycle. The FCC grant allows the radio at most 50 % on the air (RF exposure, averaged over 6
+// minutes for a controlled environment): the time on the air of every transmission is counted in 36 slots of 10 s,
+// and what the radio sends by itself (APRS beacons, digipeating, frames from the PC) waits while the last 6 minutes
+// hold 3 minutes. PTT is never held back
+static uint32_t duty_b[36], duty_at;
+static void duty_roll(void)
+{
+	uint32_t now = millis() / 10000u;
+	if (now - duty_at >= 36) { memset(duty_b, 0, sizeof duty_b); duty_at = now; return; }
+	while (duty_at != now) { duty_at++; duty_b[duty_at % 36] = 0; }
+}
+void radio_duty_add(uint32_t ms) { duty_roll(); duty_b[duty_at % 36] += ms; }
+uint32_t radio_duty_ms(void) { duty_roll(); uint32_t s = 0; for (int i = 0; i < 36; i++) s += duty_b[i]; return s; }
+int radio_duty_ok(void) { if (radio_duty_ms() < 180000u) return 1; why = "Duty cycle: 50 % of 6 min used, waits"; return 0; }
 int radio_aprs_raw(const uint8_t *f, int n)	// a frame on the APRS frequency: KISS from the PC, and (APRS+) the APRS app's
 {
 	if (txing || digital_now() || (rf.open && rf.hz == aprs_freq)) return 0;
+	if (!radio_duty_ok()) return 0;
 	if (!rf_tx_on(aprs_freq, 1, power, 0, 0)) return 0;
 	delay_ms(150);
 	int ok = aprs_send_raw(f, n);
@@ -1470,6 +1486,7 @@ static int scan_digital(uint32_t ms, int call_on)
 
 void radio_tick(uint32_t ms)
 {
+	if ((dmr_transmitting() || phy_busy()) && !rf_transmitting()) radio_duty_add(ms);	// digital voice: counted here (EA7JRS)
 	if (dtmf_ms) { if (dtmf_ms <= ms) { dtmf_ms = 0; c7_dtmf(0, 0); } else dtmf_ms -= ms; }
 	// VOX (FM): the mic samples to the CPU while it is on; keys when speech starts and the channel is quiet
 	{
