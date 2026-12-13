@@ -42,15 +42,32 @@ static void whitening(uint8_t out[20])		// PN(9,5) from 0x1C9: shift right, outp
 	}
 }
 
-// ---- Viterbi, K = 5, hard decisions (16 states) ----
+// ---- EA7JRS: how sure each received bit is (fsk4.c), for soft decision. The frame's packed bits (b in frame()) are
+// two a symbol in order, so bit j of the frame is half of symbol j / 2: the sign bit (high nibble) or the size bit ----
+static const uint8_t *cur_b, *cur_sr;
+static uint8_t relp(const uint8_t *p, unsigned q)	// bit q of the bytes at p, which lie in the frame
+{
+	if (!cur_sr) return 15;
+	unsigned j = (unsigned)(p - cur_b) * 8u + q; uint8_t r = cur_sr[j >> 1];
+	return (uint8_t)(j & 1 ? r & 15 : r >> 4);
+}
+static uint8_t wbuf[360];		// the weights of the block being decoded (fich, dch)
+static uint8_t wt(uint8_t r) { return (uint8_t)((r > 4 ? 4 : r) + 1); }	// a bit's weight, 1..5 (as M17's and NXDN's)
+
+// ---- Viterbi, K = 5 (16 states). EA7JRS: soft decision: a disagreeing bit costs its weight (rin: the weights of
+// in's bits by position; null: hard, 1 each) ----
+#ifndef YSF_SOFT
+#define YSF_SOFT 1	// (0: hard decision, for the PC test's comparison)
+#endif
 static uint8_t par5(unsigned x) { x &= 0x1F; x ^= x >> 4; x ^= x >> 2; x ^= x >> 1; return x & 1; }
-static int viterbi(const uint8_t *in, uint16_t (*pos)(int), int pairs, uint8_t *out, int nbits)
+static int viterbi(const uint8_t *in, const uint8_t *rin, uint16_t (*pos)(int), int pairs, uint8_t *out, int nbits)
 {
 	static uint32_t surv[180];
 	uint16_t m[16], nm[16];
 	for (int s = 0; s < 16; s++) m[s] = s ? 0x3FFF : 0;
 	for (int i = 0; i < pairs; i++) {
 		int n = pos(i), r0 = gb(in, (unsigned)n), r1 = gb(in, (unsigned)n + 1);
+		int w0 = rin ? rin[n] : 1, w1 = rin ? rin[n + 1] : 1;
 		uint32_t sv = 0;
 		for (int s = 0; s < 16; s++) {
 			uint16_t best = 0xFFFF; int pick = 0;
@@ -58,7 +75,7 @@ static int viterbi(const uint8_t *in, uint16_t (*pos)(int), int pairs, uint8_t *
 				int ps = (s >> 1) | (h << 3);
 				unsigned reg = (unsigned)(ps << 1 | (s & 1)) & 0x1F;
 				int g1 = par5(reg & 0x19), g2 = par5(reg & 0x17);
-				uint16_t d = (uint16_t)(m[ps] + (g1 != r0) + (g2 != r1));
+				uint16_t d = (uint16_t)(m[ps] + (g1 != r0 ? w0 : 0) + (g2 != r1 ? w1 : 0));
 				if (d < best) { best = d; pick = h; }
 			}
 			nm[s] = best;
@@ -94,7 +111,8 @@ static int golay24(uint32_t cw, uint32_t *d)	// up to three errors; 0 if not cor
 static int fich(const uint8_t *in)
 {
 	uint8_t o[13] = { 0 };
-	viterbi(in, pos5, 100, o, 96);
+	for (unsigned i = 0; i < 200; i++) wbuf[i] = wt(relp(in, i));
+	viterbi(in, YSF_SOFT ? wbuf : 0, pos5, 100, o, 96);
 	uint32_t b[4];
 	for (int w = 0; w < 4; w++) {
 		uint32_t v = (uint32_t)o[3 * w] << 16 | (uint32_t)o[3 * w + 1] << 8 | o[3 * w + 2];
@@ -106,10 +124,10 @@ static int fich(const uint8_t *in)
 	ysf.fi = f[0] >> 6; ysf.fn = (f[1] >> 3) & 7; ysf.ft = f[1] & 7; ysf.dt = f[2] & 3; ysf.dgid = f[3] & 0x7F;
 	return 1;
 }
-static int dch(const uint8_t *in, int len, int nine, uint8_t *data)
+static int dch(const uint8_t *in, const uint8_t *wts, int len, int nine, uint8_t *data)
 {
 	uint8_t o[23] = { 0 };
-	viterbi(in, nine ? pos9 : pos5, nine ? 180 : 100, o, (len + 2) * 8);
+	viterbi(in, YSF_SOFT ? wts : 0, nine ? pos9 : pos5, nine ? 180 : 100, o, (len + 2) * 8);
 	uint16_t c = crc16(o, len);
 	if (o[len] != (uint8_t)(c >> 8) || o[len + 1] != (uint8_t)c) return 0;
 	uint8_t w[20]; whitening(w);
@@ -132,11 +150,17 @@ static int16_t iq[NQ][8]; static volatile uint32_t iq_h, iq_t;
 
 static void dn_voice(const uint8_t *field)
 {
-	uint8_t vch[13] = { 0 }, w[20], params[49];
-	for (unsigned i = 0; i < 104; i++) pb(vch, i, gb(field, 4 * (i % 26) + i / 26));
+	uint8_t vch[13] = { 0 }, w[20], params[49], vr[104];
+	for (unsigned i = 0; i < 104; i++) { unsigned q = 4 * (i % 26) + i / 26; pb(vch, i, gb(field, q)); vr[i] = wt(relp(field, q)); }
 	whitening(w);
 	for (int i = 0; i < 13; i++) vch[i] ^= w[i];
-	for (int k = 0; k < 27; k++) params[k] = (uint8_t)(gb(vch, (unsigned)(3 * k)) + gb(vch, (unsigned)(3 * k + 1)) + gb(vch, (unsigned)(3 * k + 2)) >= 2);
+	// the first 27 parameters, sent three times: by majority. EA7JRS: soft, each copy voting by its weight (two
+	// doubtful copies no longer outvote a sure one)
+	for (int k = 0; k < 27; k++) {
+		int v = 0;
+		for (int c = 0; c < 3; c++) { unsigned i = (unsigned)(3 * k + c); v += (gb(vch, i) ? 1 : -1) * (YSF_SOFT ? vr[i] : 1); }
+		params[k] = (uint8_t)(v > 0);
+	}
 	for (int k = 27; k < 49; k++) params[k] = (uint8_t)gb(vch, (unsigned)(k + 54));
 	if (aq_h - aq_t >= NQ) return;
 	ambe_encode(params, aq[aq_h % NQ]);
@@ -152,14 +176,15 @@ static const uint8_t vw_il[144] = {
 	5, 10, 17, 22, 29, 34, 41, 46, 53, 58, 65, 70, 77, 82, 89, 94, 101, 106, 113, 118, 125, 130, 137, 142,
 };
 int p25_codeword_vector(const uint8_t *cw, int16_t *v, int *e0);	// p25.c: one IMBE code word (144 bits, in order) to u0..u7; the errors
+int p25_codeword_vector_soft(const uint8_t *cw, const uint8_t *rel, int16_t *v, int *e0);	// EA7JRS: the same by soft decision
 static uint8_t iq_e0[NQ], iq_et[NQ];
 static conceal_t ysf_cv, ysf_ca;	// 1.4: frame repeat and mute (conceal.c), VW and DN
 static void vw_voice(const uint8_t *field)
 {
-	static uint8_t cw[144];
-	for (int k = 0; k < 144; k++) cw[k] = (uint8_t)gb(field, vw_il[k]);
+	static uint8_t cw[144], cr[144];
+	for (int k = 0; k < 144; k++) { cw[k] = (uint8_t)gb(field, vw_il[k]); cr[k] = relp(field, vw_il[k]); }
 	if (iq_h - iq_t >= NQ) return;
-	{ int e0 = 0, et = p25_codeword_vector(cw, iq[iq_h % NQ], &e0); iq_e0[iq_h % NQ] = (uint8_t)e0; iq_et[iq_h % NQ] = (uint8_t)et; }
+	{ int e0 = 0, et = YSF_SOFT && cur_sr ? p25_codeword_vector_soft(cw, cr, iq[iq_h % NQ], &e0) : p25_codeword_vector(cw, iq[iq_h % NQ], &e0); iq_e0[iq_h % NQ] = (uint8_t)e0; iq_et[iq_h % NQ] = (uint8_t)et; }
 	WX_SYNC(); iq_h++;
 	ysf.voice++;
 }
@@ -169,13 +194,14 @@ static void frame(const int8_t *s, int n)
 	static uint8_t b[120];
 	memset(b, 0, sizeof b);
 	for (int k = 0; k < 480 && k < n; k++) b[k >> 2] |= (uint8_t)(dibit(s[k]) << (6 - 2 * (k & 3)));
+	cur_b = b; cur_sr = fsk4_rel_of(s);		// (EA7JRS: soft decision)
 	ysf.frames++;
 	if (!fich(b + 5)) { ysf.bad++; return; }
 	const uint8_t *pl = b + 30;
 	if (ysf.fi == 0 || ysf.fi == 2) {		// header / terminator: CSD1 (destination, source) in the first DCH1
 		uint8_t c1[45] = { 0 }, d[20];
-		for (int i = 0; i < 5; i++) memcpy(c1 + 9 * i, pl + 18 * i, 9);
-		if (dch(c1, 20, 1, d)) { callsign(ysf.dst, d); callsign(ysf.src, d + 10); ysf.ids++; }
+		for (int i = 0; i < 5; i++) { memcpy(c1 + 9 * i, pl + 18 * i, 9); for (unsigned q = 0; q < 72; q++) wbuf[72 * i + q] = wt(relp(pl + 18 * i, q)); }
+		if (dch(c1, wbuf, 20, 1, d)) { callsign(ysf.dst, d); callsign(ysf.src, d + 10); ysf.ids++; }
 		ysf.active = ysf.fi == 0;
 		return;
 	}
@@ -184,8 +210,8 @@ static void frame(const int8_t *s, int n)
 	ysf.active = 1;
 	if (ysf.dt == 2) {				// DN: DCH2 pieces, then the voice
 		uint8_t c2[25], d[10];
-		for (int i = 0; i < 5; i++) memcpy(c2 + 5 * i, pl + 18 * i, 5);
-		if (dch(c2, 10, 0, d)) {
+		for (int i = 0; i < 5; i++) { memcpy(c2 + 5 * i, pl + 18 * i, 5); for (unsigned q = 0; q < 40; q++) wbuf[40 * i + q] = wt(relp(pl + 18 * i, q)); }
+		if (dch(c2, wbuf, 10, 0, d)) {
 			if (ysf.fn == 0) callsign(ysf.dst, d);
 			else if (ysf.fn == 1) { callsign(ysf.src, d); ysf.ids++; }
 		}
@@ -221,8 +247,10 @@ static void wx_frame(const uint8_t *pl)
 {
 	if (ysf.fn == 0 || ysf.ft < 2 || ysf.fn > ysf.ft) { if (ysf.fn != 0) wx_next = 0; return; }
 	uint8_t c1[45], c2[45], d1[20], d2[20];
-	for (int i = 0; i < 5; i++) { memcpy(c1 + 9 * i, pl + 18 * i, 9); memcpy(c2 + 9 * i, pl + 18 * i + 9, 9); }
-	int ok1 = dch(c1, 20, 1, d1), ok2 = dch(c2, 20, 1, d2);
+	for (int i = 0; i < 5; i++) { memcpy(c1 + 9 * i, pl + 18 * i, 9); for (unsigned q = 0; q < 72; q++) wbuf[72 * i + q] = wt(relp(pl + 18 * i, q)); }
+	int ok1 = dch(c1, wbuf, 20, 1, d1);
+	for (int i = 0; i < 5; i++) { memcpy(c2 + 9 * i, pl + 18 * i + 9, 9); for (unsigned q = 0; q < 72; q++) wbuf[72 * i + q] = wt(relp(pl + 18 * i + 9, q)); }
+	int ok2 = dch(c2, wbuf, 20, 1, d2);
 	if (ysf.fn == 1) { if (!ok2) { wx_next = 0; return; } wx_count = ysf.ft; wx_next = 2; memcpy(wx_buf, d2, 20); return; }
 	if (ysf.fn != wx_next || ysf.ft != wx_count || !ok1 || !ok2) { wx_next = 0; return; }
 	int at = (2 * ysf.fn - 3) * 20;
@@ -241,6 +269,9 @@ void ysf_poll(void)
 		if (aq_h != aq_t) {
 			static uint8_t bits[49];
 			int e0 = 0, r = ambe_decode_e0(aq[aq_t % NQ], bits, &e0);
+#ifdef YSF_TEST
+			{ extern void nxdn_test_voice(const uint8_t *b, int r, int e0); nxdn_test_voice(bits, r, e0); }	// tests/dig_air_test.c
+#endif
 			if (conceal_ambe(&ysf_ca, bits, r, e0) == CONCEAL_MUTE) memset(pcm, 0, sizeof pcm); else codec_decode(bits, pcm);
 			voice_out(pcm);
 			WX_SYNC(); aq_t++;

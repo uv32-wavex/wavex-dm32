@@ -12,7 +12,7 @@ typedef struct {
 	// says how long the frame is (symbols), or 0 to hunt for the next sync from here (it has used the frame)
 	int (*head)(const int8_t *sym, int n);
 	int head_syms;
-	int rrc5;			// M17: the RRC (0.5) matched filter at 5 samples a symbol
+	int rrc5;			// the RRC matched filter at 5 samples a symbol: 1 M17's (0.5), 2 NXDN 9600's (0.2)
 	int idump;			// EA7JRS: P25 (C4FM): integrate and dump over each symbol, clicks clipped
 } fsk4_cfg_t;
 void fsk4_start(const fsk4_cfg_t *cfg);

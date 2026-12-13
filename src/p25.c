@@ -13,7 +13,7 @@
 #include "mini.h"
 #include "p25fec.h"
 #include "conceal.h"
-#include "golay23_tab.h"
+#include "golay_soft.h"		// EA7JRS: golay23_e, the table now shared (golay_soft.c)
 
 p25_state_t p25;
 static const int8_t fs[24] = { 3,3,3,3,3,-3,3,3,-3,-3,3,3,-3,-3,-3,-3,3,-3,3,-3,-3,-3,-3,-3 };	// 5575F5FF77FF
@@ -39,7 +39,7 @@ static int g3;		// Golay words corrected by three bits in the code word being de
 static uint32_t golay23(uint32_t cw, int *ne)	// up to three errors corrected; the data (12 bits)
 {
 	// EA7JRS: the error pattern straight from the syndrome (golay23_tab.h): it tried up to 298 patterns a word
-	uint32_t d = (cw >> 11) & 0xFFF, e = golay23_err[(cw & 0x7FF) ^ par23(d)];
+	uint32_t d = (cw >> 11) & 0xFFF, e = golay23_e((cw & 0x7FF) ^ par23(d));
 	int w = ones(e);
 	*ne += w; if (w == 3) g3++;
 	return ((cw ^ e) >> 11) & 0xFFF;
@@ -66,7 +66,7 @@ static uint32_t golay23s(uint32_t y, const uint8_t *r, int *ne)
 	for (int t = 0; t < 16; t++) {
 		uint32_t z = y;
 		for (int k = 0; k < 4; k++) if (t >> k & 1) z ^= 1u << lb[k];
-		uint32_t c = z ^ golay23_err[(z & 0x7FF) ^ par23((z >> 11) & 0xFFF)];
+		uint32_t c = z ^ golay23_e((z & 0x7FF) ^ par23((z >> 11) & 0xFFF));
 		uint32_t dif = c ^ y; int m = 0;
 		while (dif) { int b = __builtin_ctz(dif); m += r[b] + 1; dif &= dif - 1; }
 		if (m < bm) { bm = m; best = c; }
@@ -143,6 +143,7 @@ static void cw_decode(const uint8_t *cw, const uint8_t *rel, int16_t *v, int *e0
 	*e0 = g3 && n0 < 2 ? 2 : n0; *et = n0 + n + nh;
 }
 int p25_codeword_vector(const uint8_t *cw, int16_t *v, int *e0) { int a = 0, t = 0; cw_decode(cw, 0, v, &a, &t); if (e0) *e0 = a; return t; }
+int p25_codeword_vector_soft(const uint8_t *cw, const uint8_t *rel, int16_t *v, int *e0) { int a = 0, t = 0; cw_decode(cw, rel, v, &a, &t); if (e0) *e0 = a; return t; }	// EA7JRS: YSF VW by soft decision
 static void codeword(const uint8_t *cw, const uint8_t *rel)
 {
 	int e0 = 0, et = 0;

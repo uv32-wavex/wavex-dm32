@@ -3,6 +3,16 @@
 // Golay matrix) are the specification's. Codec 2 3200 in integer arithmetic (src/c2, LGPL-2.1).
 #include "m17.h"
 #include "fsk4.h"
+#include "golay_soft.h"
+// EA7JRS: a LICH word decoded by soft decision is taken when it changed fewer than M17_LSURE sure bits and no more than
+// M17_LCOST of sureness in all. On the PC (tests/dig_air_test.c) these let fewer damaged LICH through than hard
+// decision did and gave more whole LSF from the LICH at C/N 2-5 dB
+#ifndef M17_LSURE
+#define M17_LSURE 4
+#endif
+#ifndef M17_LCOST
+#define M17_LCOST 10
+#endif
 #include "voice.h"
 #include "board.h"
 #include "mini.h"
@@ -78,23 +88,26 @@ static int conv(uint8_t *out, int out_len, const uint8_t *in, int in_bits, const
 	}
 	return n;
 }
-// Viterbi, hard bits, punctured positions as erasures; out: in_bits bits (packed)
-static int viterbi(uint8_t *out, int in_bits, const uint8_t *rx, int rx_len, const uint8_t *P, int pl)
+// Viterbi, punctured positions as erasures; out: in_bits bits (packed). EA7JRS: soft decision: a bit that disagrees
+// with a path costs how sure the demodulator was of it (w, 1..16; without weights every bit costs 1, as before), so a
+// doubtful bit is the first the code corrects. Returns the path's count of hard bits that disagree (as before)
+static int viterbi(uint8_t *out, int in_bits, const uint8_t *rx, const uint8_t *w, int rx_len, const uint8_t *P, int pl)
 {
 	static int8_t c[2 * 248];
+	static uint8_t cw[2 * 248];
 	static uint16_t surv[248];
 	int steps = in_bits + 4, p = 0, k = 0;
-	for (int i = 0; i < 2 * steps; i++) { c[i] = P[p] && k < rx_len ? (int8_t)rx[k++] : -1; if (++p == pl) p = 0; }
-	uint16_t m[16], nm[16];
-	for (int s = 0; s < 16; s++) m[s] = s ? 0x3FFF : 0;
+	for (int i = 0; i < 2 * steps; i++) { if (P[p] && k < rx_len) { cw[i] = w ? w[k] : 1; c[i] = (int8_t)rx[k++]; } else { c[i] = -1; cw[i] = 0; } if (++p == pl) p = 0; }
+	uint32_t m[16], nm[16];
+	for (int s = 0; s < 16; s++) m[s] = s ? 0x3FFFFFFF : 0;
 	for (int i = 0; i < steps; i++) {
 		uint16_t sv = 0;
 		for (int s = 0; s < 16; s++) {			// state: the last four inputs, the newest in bit 0
-			int b = s & 1; uint16_t best = 0xFFFF; int pick = 0;
+			int b = s & 1; uint32_t best = 0xFFFFFFFF; int pick = 0;
 			for (int h = 0; h < 2; h++) {
 				int ps = (s >> 1) | (h << 3);	// sr before this bit: bit 0 newest
 				int g1 = b ^ ((ps >> 2) & 1) ^ ((ps >> 3) & 1), g2 = b ^ (ps & 1) ^ ((ps >> 1) & 1) ^ ((ps >> 3) & 1);
-				uint16_t d = (uint16_t)(m[ps] + (c[2 * i] >= 0 && c[2 * i] != g1) + (c[2 * i + 1] >= 0 && c[2 * i + 1] != g2));
+				uint32_t d = m[ps] + (c[2 * i] >= 0 && c[2 * i] != g1 ? cw[2 * i] : 0) + (c[2 * i + 1] >= 0 && c[2 * i + 1] != g2 ? cw[2 * i + 1] : 0);
 				if (d < best) { best = d; pick = h; }
 			}
 			nm[s] = best; if (pick) sv |= (uint16_t)(1u << s);
@@ -103,7 +116,11 @@ static int viterbi(uint8_t *out, int in_bits, const uint8_t *rx, int rx_len, con
 	}
 	int s = 0;
 	for (int i = steps - 1; i >= 0; i--) { if (i < in_bits) pb(out, i, s & 1); int h = (surv[i] >> s) & 1; s = (s >> 1) | (h << 3); }
-	return m[0];
+	// the hard bits the decoded path disagrees with (the frame's quality, as the hard decoder's metric was)
+	static uint8_t re[368];
+	int n = conv(re, rx_len, out, in_bits, P, pl), bad = 0;
+	for (int i = 0; i < n && i < rx_len; i++) bad += re[i] != rx[i];
+	return bad;
 }
 static uint32_t golay(uint16_t d) { uint16_t c = 0; for (int i = 0; i < 12; i++) if (d & (1u << i)) c ^= GM[i]; return (uint32_t)d << 12 | c; }
 static int popc(uint32_t v) { int n = 0; while (v) { v &= v - 1; n++; } return n; }
@@ -151,13 +168,20 @@ void m17_frame_stream(uint8_t sym[192], const uint8_t lsf[30], int cnt, uint16_t
 	conv(t3 + 96, 272, d, 144, P2, 12);
 	sync_syms(sym, SYNC_STR); to_air(sym, t3);
 }
+// EA7JRS: how sure each symbol is (fsk4.c), set by the receiver for the frame it hands over; 0: hard decision (tests)
+static const uint8_t *soft_rel;
+static uint8_t w3[368];			// each type-3 bit's weight for the Viterbi (1..16)
 static void from_air(const int8_t *pld, uint8_t *t3)
 {
 	for (int k = 0; k < 184; k++) {
 		int s = pld[k], b1 = s < 0, b0 = s == 3 || s == -3;	// +3 01, +1 00, -1 10, -3 11
-		int i = 2 * k;
+		int i = 2 * k, r = soft_rel ? soft_rel[k] : 0x55;
 		t3[qpp(i)] = (uint8_t)(b1 ^ gb(RAND, i));
 		t3[qpp(i + 1)] = (uint8_t)(b0 ^ gb(RAND, i + 1));
+		w3[qpp(i)] = (uint8_t)(((r >> 4) > 4 ? 4 : (r >> 4)) + 1);	// the sign bit: the symbol's distance from the centre
+		w3[qpp(i + 1)] = (uint8_t)(((r & 15) > 4 ? 4 : (r & 15)) + 1);	// the size bit: its distance from +-2 levels (1..5: a sure
+		// symbol weighs no more than five doubtful ones; past that the clicks of an FM discriminator near threshold, sure
+		// and wrong, cost more than they give)
 	}
 }
 int m17_decode_lsf(const int8_t *pld, uint8_t lsf[30])
@@ -165,7 +189,7 @@ int m17_decode_lsf(const int8_t *pld, uint8_t lsf[30])
 	uint8_t t3[368];
 	from_air(pld, t3);
 	memset(lsf, 0, 30);
-	viterbi(lsf, 240, t3, 368, P1, 61);
+	viterbi(lsf, 240, t3, w3, 368, P1, 61);
 	uint16_t c = m17_crc(lsf, 28);
 	return lsf[28] == (uint8_t)(c >> 8) && lsf[29] == (uint8_t)c;
 }
@@ -177,11 +201,20 @@ int m17_decode_stream(const int8_t *pld, uint8_t lich[6], uint16_t *fn, uint8_t 
 	memset(lich, 0, 6);
 	for (int w = 0; w < 4; w++) {
 		uint32_t g = 0; for (int i = 0; i < 24; i++) g = g << 1 | t3[24 * w + i];
-		uint16_t v = 0; if (golay_dec(g, &v) < 0) lok = 0;
+		uint16_t v = 0;
+#ifndef M17_HARD
+		if (soft_rel) {		// EA7JRS: the LICH's Golay words by soft decision (golay_soft.h; M17's code is the same (24,12))
+			uint8_t r[24]; int sure, cost;
+			for (int i = 0; i < 24; i++) r[23 - i] = (uint8_t)(w3[24 * w + i] - 1);
+			v = (uint16_t)golay_chase(g, 24, r, &sure, &cost);
+			if (sure >= M17_LSURE || cost > M17_LCOST) lok = 0;	// (damaged: the LICH is then not taken)
+		} else
+#endif
+		if (golay_dec(g, &v) < 0) lok = 0;
 		for (int i = 0; i < 12; i++) pb(lich, 12 * w + i, (v >> (11 - i)) & 1);
 	}
 	memset(d, 0, sizeof d);
-	int metric = viterbi(d, 144, t3 + 96, 272, P2, 12);
+	int metric = viterbi(d, 144, t3 + 96, w3 + 96, 272, P2, 12);
 	*fn = (uint16_t)(d[0] << 8 | d[1]); memcpy(data, d + 2, 16);
 	if (metric < 40) r |= 1;			// about 15 % of the coded bits wrong at most
 	if (lok) r |= 2;
@@ -200,7 +233,12 @@ static void frame(const int8_t *s, int n)
 {
 	uint8_t lich[6], data[16]; uint16_t fn;
 	m17.frames++;
+	soft_rel = fsk4_rel_of(s + 8);		// (EA7JRS: soft decision)
 	int r = m17_decode_stream(s + 8, lich, &fn, data);
+#ifdef M17_TEST
+	{ extern void m17_test_data(int r, const uint8_t *d); m17_test_data(r, data); }	// (tests/dig_air_test.c)
+#endif
+	soft_rel = 0;
 	if (r & 2) {
 		int cnt = lich[5] >> 5;
 		if (cnt < 6) { memcpy(lsf_rx + 5 * cnt, lich, 5); lich_have |= (uint8_t)(1 << cnt); m17.lich_ok++; }

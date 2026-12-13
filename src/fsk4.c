@@ -29,6 +29,7 @@ static int8_t decide(int32_t v, int32_t g, uint8_t *r)
 {
 	int32_t a = v < 0 ? -v : v, m = a - 2 * g; if (m < 0) m = -m;
 	int32_t rs = a * 5 / g, rm = m * 5 / g;
+	if (a > 4 * g) rs = rm = 2;		// past the outer level by a level: a discriminator click, not a sure symbol
 	*r = (uint8_t)((rs > 15 ? 15 : rs) << 4 | (rm > 15 ? 15 : rm));
 	return (int8_t)(v > 2 * g ? 3 : v > 0 ? 1 : v > -2 * g ? -1 : -3);
 }
@@ -63,6 +64,9 @@ static const int16_t rrc10[31] = { 418, 410, 388, 351, 304, 249, 189, 129, 72, 2
 	-58, -39, -18, 1, 18, 31, 39, 42, 40, 34, 25, 14, 3, -7, -15 };
 // M17's: root raised cosine (0.5) for 5 samples a symbol (4800/s), +-4 symbols, the transmitter's match
 static const int16_t rrc5[21] = { 931, 845, 617, 328, 72, -87, -132, -95, -28, 22, 35, 19, -4, -16, -11, 2, 13, 12, 4, -5, -8 };
+// EA7JRS: NXDN at 9600 bit/s: its root raised cosine (0.2) at 5 samples a symbol, +-4 symbols (it was sampled as it was,
+// with no filter: the noise above the symbol rate came through)
+static const int16_t rrc5b[21] = { 873, 809, 634, 395, 151, -43, -153, -172, -121, -38, 39, 82, 83, 51, 6, -31, -48, -41, -19, 6, 23 };
 // EA7JRS: P25's C4FM receiver (TIA-102.BAAA): integrate and dump over the symbol. The transmitter's shaping filter
 // (raised cosine times x / sin x) is made for it: the average over a symbol gives the raised cosine back, free of
 // the neighbours, and it takes out the discriminator's noise above the symbol rate. Each sample is first held within
@@ -83,9 +87,10 @@ static int32_t dump(uint32_t p, int32_t f)
 static int32_t val(uint32_t p, int32_t f)	// the value a symbol is decided on, at sample p + f/256
 {
 	if (c->idump) return dump(p, f);
-	if (c->rrc5) {
-		int32_t acc = rrc5[0] * at_fr(p, f);
-		for (int t = 1; t <= 20; t++) acc += rrc5[t] * (at_fr(p + (uint32_t)t, f) + at_fr(p - (uint32_t)t, f));
+	if (c->rrc5) {				// 1: M17's (0.5); 2: NXDN 9600's (0.2)
+		const int16_t *h = c->rrc5 == 2 ? rrc5b : rrc5;
+		int32_t acc = h[0] * at_fr(p, f);
+		for (int t = 1; t <= 20; t++) acc += h[t] * (at_fr(p + (uint32_t)t, f) + at_fr(p - (uint32_t)t, f));
 		return acc >> 12;
 	}
 	if (c->sps < 10) return at_fr(p, f);

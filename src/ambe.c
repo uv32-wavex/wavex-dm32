@@ -3,6 +3,7 @@
 // Golay (23,12) word scrambled by a sequence seeded from C0's data; bits 24-34 in C2 and 35-48 in C3, unprotected.
 // Code word bits are sent in order C0..C3, most significant first; the n-th goes to air bit 4 (n mod 18) + n / 18.
 #include "ambe.h"
+#include "golay_soft.h"
 #include "mini.h"
 
 #define POLY 0xC75u		// x^11 + x^10 + x^6 + x^5 + x^4 + x^2 + 1
@@ -85,4 +86,28 @@ int ambe_decode_e0(const uint8_t frame[9], uint8_t bits[49], int *e0_out)
 	*e0_out = e0;
 	if (e0 < 0) return -1;
 	return e0 + (e1 < 0 ? 4 : e1);
+}
+
+// EA7JRS: soft decision (ambe.h). Errors for the repeat rules: the sure bits changed; a word that needed more sureness
+// changed than GOLAY_MAXCOST counts at least 3 (damaged, as P25's), C0 with four or more sure bits changed as beyond
+// correction (-1), C1's as 4 (the hard decoder's "beyond")
+static void put(uint8_t *f, int n, int b) { int p = air(n); if (b) f[p >> 3] |= (uint8_t)(0x80 >> (p & 7)); else f[p >> 3] &= (uint8_t)~(0x80 >> (p & 7)); }
+int ambe_soft_fix(uint8_t frame[9], const uint8_t rel[72], int *e0_out)
+{
+	uint32_t y0 = 0, y1 = 0;
+	uint8_t r0[24], r1[23];
+	for (int n = 0; n < 24; n++) { y0 = y0 << 1 | (uint32_t)bit(frame, air(n)); r0[23 - n] = rel[air(n)]; }
+	for (int n = 24; n < 47; n++) { y1 = y1 << 1 | (uint32_t)bit(frame, air(n)); r1[46 - n] = rel[air(n)]; }
+	int s0, k0, s1, k1;
+	uint32_t d0 = golay_chase(y0, 24, r0, &s0, &k0);
+	uint32_t d1 = golay_chase(y1 ^ mask(d0), 23, r1, &s1, &k1);
+	uint32_t c0 = g24(d0), c1 = g23(d1) ^ mask(d0);
+	for (int n = 0; n < 24; n++) put(frame, n, (int)(c0 >> (23 - n)) & 1);
+	for (int n = 24; n < 47; n++) put(frame, n, (int)(c1 >> (46 - n)) & 1);
+	int e0 = s0, e1 = s1;
+	if (k0 > GOLAY_MAXCOST && e0 < 3) e0 = 3;
+	if (k1 > GOLAY_MAXCOST && e1 < 3) e1 = 3;
+	if (e1 > 4) e1 = 4;
+	*e0_out = e0 >= 4 ? -1 : e0;
+	return e0 >= 4 ? -1 : e0 + e1;
 }

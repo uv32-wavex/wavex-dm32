@@ -22,6 +22,11 @@ static uint8_t dibit(int8_t s) { return s == 3 ? 1 : s == 1 ? 0 : s == -1 ? 2 : 
 #define NVF 16
 static uint8_t vf[NVF][9];
 static volatile uint32_t vf_head, vf_tail;
+static int8_t vf_r[NVF], vf_e0[NVF], vf_soft[NVF];	// EA7JRS: a frame's errors as its soft decoding counted them
+// EA7JRS: soft voice decoding at 4800 only. At 9600 (two samples a symbol) the slicer's sureness told right frames from
+// wrong ones less well: on the PC (tests/dig_air_test.c) it decoded no more voice right and the repeat rules let fewer
+// right frames through, so 9600 stays with hard decision there
+static int soft_voice = 1;
 
 // 1.4: a call is on from a frame that proves itself (its LICH and a SACCH or FACCH1 with a good CRC) until TX_REL or
 // two frames in a row that don't: noise frames that slipped through the sync search no longer play (the hiss after
@@ -41,7 +46,11 @@ static void call_msg(const uint8_t *m)	// VCALL (0x01) or TX_REL (0x08): source 
 	if (t == 0x08) { nxdn.active = 0; call_on = 0; released = 1; }
 	else released = 0;
 }
-static void frame(const int8_t *s, int n)
+extern const uint8_t *nx_soft_rel;	// (nxdnfec.c, EA7JRS: soft decision)
+uint32_t nxdn_fec_ok;
+static void frame2(const int8_t *s, int n);
+static void frame(const int8_t *s, int n) { nx_soft_rel = fsk4_rel_of(s); frame2(s, n); nx_soft_rel = 0; }
+static void frame2(const int8_t *s, int n)
 {
 	static uint8_t bits[384];
 	nxdn.frames++;
@@ -94,6 +103,7 @@ static void frame(const int8_t *s, int n)
 			if (part == 3 && have == 15) call_msg(sm);
 		}
 	}
+	if (proven) nxdn_fec_ok++;		// (EA7JRS: the frames whose SACCH or FACCH1 passed: the PC's air test counts them)
 	int rf = l[0] << 1 | l[1], usc = l[2] << 1 | l[3], opt = l[4] << 1 | l[5];
 	if (rf == 0 && usc == 0) {		// a trunked site's control channel (RCCH, outbound CAC): voice assignments
 		static uint8_t fr[192], c[20];
@@ -128,6 +138,14 @@ voice:
 		memset(f, 0, 9);
 		int base = 2 * (48 + 36 * v);
 		for (int i = 0; i < 72; i++) if (bits[base + i]) f[i >> 3] |= (uint8_t)(0x80 >> (i & 7));
+		vf_soft[vf_head % NVF] = 0;
+#ifndef NXDN_HARD
+		if (nx_soft_rel && soft_voice) {	// EA7JRS: the voice's Golay words by soft decision (ambe_soft_fix)
+			uint8_t rr[72]; int e0;
+			for (int i = 0; i < 72; i++) { int j = base + i; uint8_t q = nx_soft_rel[j >> 1]; rr[i] = (uint8_t)(j & 1 ? q & 15 : q >> 4); }
+			vf_r[vf_head % NVF] = (int8_t)ambe_soft_fix(f, rr, &e0); vf_e0[vf_head % NVF] = (int8_t)e0; vf_soft[vf_head % NVF] = 1;
+		}
+#endif
 		WX_SYNC(); vf_head++;
 		nxdn.voice++;
 	}
@@ -136,7 +154,7 @@ voice:
 
 static fsk4_cfg_t cfg = { 10, fsw, 10, 192, frame, 0, 0, 0, 0 };	// sps 10: 4800 bit/s; 5: 9600
 
-void nxdn_start_rate(int r9600) { cfg.sps = r9600 ? 5 : 10; nxdn_start(); }
+void nxdn_start_rate(int r9600) { cfg.sps = r9600 ? 5 : 10; cfg.rrc5 = r9600 ? 2 : 0; soft_voice = !r9600; nxdn_start(); }	// (EA7JRS: 9600 with its RRC)
 void nxdn_start(void)
 {
 	uint8_t st[9] = { 0, 1, 1, 1, 0, 0, 1, 0, 0 };	// the scrambler: shift right, out the last, fed back last ^ bit 4
@@ -158,7 +176,11 @@ void nxdn_poll(void)
 		static uint8_t b[49];
 		static int16_t pcm[CODEC_FRAME];
 		int e0 = 0, r = ambe_decode_e0(vf[vf_tail % NVF], b, &e0);
+		if (vf_soft[vf_tail % NVF]) { r = vf_r[vf_tail % NVF]; e0 = vf_e0[vf_tail % NVF]; }	// (EA7JRS: already corrected)
 		if (r < 0) nxdn.bad_frames++;
+#ifdef NXDN_TEST
+		{ extern void nxdn_test_voice(const uint8_t *b, int r, int e0); nxdn_test_voice(b, r, e0); }	// tests/dig_air_test.c
+#endif
 		if (conceal_ambe(&nxdn_conceal, b, r, e0) == CONCEAL_MUTE) memset(pcm, 0, sizeof pcm); else codec_decode(b, pcm);	// 1.4
 		voice_out(pcm);
 		WX_SYNC(); vf_tail++;

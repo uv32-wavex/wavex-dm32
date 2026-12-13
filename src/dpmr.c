@@ -20,6 +20,7 @@ static uint8_t dibit(int8_t s) { return s == 3 ? 1 : s == 1 ? 0 : s == -1 ? 2 : 
 #define NVF 16
 static uint8_t vf[NVF][9];
 static volatile uint32_t vf_head, vf_tail;
+static int8_t vf_r[NVF], vf_e0[NVF], vf_soft[NVF];	// EA7JRS: a frame's errors as its soft decoding counted them
 
 // 1.5 (GitHub #83): the IDs. Each CCH carries 12 bits of one: frames 0 and 1 the called ID's high and low halves, frames
 // 2 and 3 the caller's own ID's. Taken only from a CCH whose CRC is good, and shown once both halves of an ID are in
@@ -67,6 +68,15 @@ static void frame(const int8_t *s, int n)
 		for (int v = 0; v < 4; v++) {
 			if (vf_head - vf_tail >= NVF) break;
 			memcpy(vf[vf_head % NVF], f + 12 + 9 * v, 9);
+			vf_soft[vf_head % NVF] = 0;
+#ifndef DPMR_HARD
+			{	// EA7JRS: the voice's Golay words by soft decision (ambe_soft_fix), each bit as sure as its symbol
+				const uint8_t *sr = fsk4_rel_of(s);
+				uint8_t rr[72]; int e0, at = 8 * (48 * h + 12 + 9 * v);
+				for (int i = 0; i < 72; i++) { int j = at + i; uint8_t q = sr[j >> 1]; rr[i] = (uint8_t)(j & 1 ? q & 15 : q >> 4); }
+				vf_r[vf_head % NVF] = (int8_t)ambe_soft_fix(vf[vf_head % NVF], rr, &e0); vf_e0[vf_head % NVF] = (int8_t)e0; vf_soft[vf_head % NVF] = 1;
+			}
+#endif
 			WX_SYNC(); vf_head++;
 			dpmr.voice++;
 		}
@@ -82,6 +92,7 @@ void dpmr_poll(void)
 		static uint8_t bits[49];
 		static int16_t pcm[CODEC_FRAME];
 		int e0 = 0, r = ambe_decode_e0(vf[vf_tail % NVF], bits, &e0);
+		if (vf_soft[vf_tail % NVF]) { r = vf_r[vf_tail % NVF]; e0 = vf_e0[vf_tail % NVF]; }	// (EA7JRS: already corrected)
 		if (conceal_ambe(&dpmr_conceal, bits, r, e0) == CONCEAL_MUTE) memset(pcm, 0, sizeof pcm); else codec_decode(bits, pcm);	// 1.4
 		voice_out(pcm);
 		WX_SYNC(); vf_tail++;
