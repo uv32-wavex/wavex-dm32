@@ -811,9 +811,16 @@ static void home_name(void)
 static void home_freq(void)
 {
 	char t[80];
-	if (chn_entry[0]) {		// 1.1.3: typing a channel number: "CH" small, the digits big (the frequency font is digits only)
-		int x = 44 + gfx_text_w(&f_freq, chn_entry);
-		gfx_item_t it[3] = { { &f_small, 12, FREQ_Y + 19, C_DIM, "CH" }, { &f_freq, 44, FREQ_Y, C_CYAN, chn_entry }, { &f_tiny, (int16_t)(x + 8), FREQ_Y + 24, C_DIM, "OK: go  *: MHz" } };
+	if (chn_entry[0]) {
+		int n = (int)strlen(chn_entry);
+		for (int i = 0; i < 3; i++) t[i] = i < n ? chn_entry[i] : '-';
+		t[3] = 0;
+		int16_t label_x = (int16_t)(12 + gfx_text_w(&f_freq, t) + 8);
+		gfx_item_t it[3] = {
+			{ &f_freq, 12, FREQ_Y, C_CYAN, t },
+			{ &f_tiny, label_x, FREQ_Y + 4, C_DIM, "Channel #" },
+			{ &f_tiny, label_x, FREQ_Y + f_freq.asc - f_tiny.asc, C_DIM, "OK: Go / *: MHz" },
+		};
 		gfx_text_panel(10, FREQ_Y, 206, 46, C_CARD, it, 3);
 		return;
 	} else if (entry[0]) {		// typing: "146.5--" with dashes for the digits still to come
@@ -822,9 +829,9 @@ static void home_freq(void)
 		for (int i = 0; i < 7; i++) { if (i == (entry_big ? 4 : 3)) *p++ = '.'; *p++ = i < n ? entry[i] : '-'; }
 		*p = 0;
 	} else put_freq(t, rv.tx ? rv.tx_hz : rv.hz, 4);
-	int x = 12 + gfx_text_w(&f_freq, t);
-	gfx_item_t it[2] = { { &f_freq, 12, FREQ_Y, rv.tx ? C_RED : entry[0] ? C_CYAN : C_TEXT, t }, { &f_small, (int16_t)(x + 5), FREQ_Y + 19, C_DIM, "MHz" } };
-	gfx_text_panel(10, FREQ_Y, 206, 46, C_CARD, it, x + 5 + gfx_text_w(&f_small, "MHz") <= 214 ? 2 : 1);	// (typing: the dashes are wide)
+	int mhz_x = 12 + gfx_text_w(&f_freq, t) + 4;
+	gfx_item_t it[2] = { { &f_freq, 12, FREQ_Y, rv.tx ? C_RED : entry[0] ? C_CYAN : C_TEXT, t }, { &f_small, (int16_t)mhz_x, FREQ_Y + 17, C_DIM, "MHz" } };
+	gfx_text_panel(10, FREQ_Y, 206, 46, C_CARD, it, mhz_x + gfx_text_w(&f_small, "MHz") <= 214 ? 2 : 1);	// (typing: the dashes are wide)
 }
 
 static int side_b_now(void) { return saved.x[150] == 1; }	// 1.1.2: side B in use (A/B, see ab_swap)
