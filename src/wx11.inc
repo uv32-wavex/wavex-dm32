@@ -3,7 +3,7 @@
 // weather alert screen, the sleep timer, the satellite pass alarm, Tools > GPS track, Freq counter and VOR ident.
 // Included by ui.c just before the key handling.
 
-static int light_home; static void home_live(void); static void ched_draw(void);
+static int light_home; static void home_live(void); static void ched_draw(void); static void open_card(int tab, int from_tools, int from_lock);
 
 // ---- key actions (Settings > Keys): what SK1, and SK1 / SK2 / P1 / P2 held, do ----
 static void key_action(int a)
@@ -29,6 +29,8 @@ static void key_action(int a)
 	case 13: open_app(A_GPS); return;
 	case 14: open_app(A_WEATHER); return;
 	case 15: open_app(A_FIND); return;
+	case 16: open_card(0, 0, 0); return;
+	case 17: open_card(1, 0, key_lock); return;
 	}
 }
 static int pend_key, pend_fired, k11_bypass;
