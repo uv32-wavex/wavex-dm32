@@ -59,7 +59,7 @@ radio_view_t rv;
 enum { S_HOME, S_APPS, S_SETTINGS, S_ABOUT, S_APP, S_PIN, S_PC };	// S_PC (1.3.1): the PC at work over the cable
 enum { A_P25, A_SCOPE, A_SCAN, A_CONTACTS, A_ZONES, A_CHANNELS, A_RECENT, A_APRS, A_SAT, A_WEATHER, A_REPEAT,
        A_FM, A_PAGER, A_DUAL, A_CLOCK, A_TOOLS, A_TEXT, A_GPS, A_KEYTEST, A_RADIOCHK, A_SIGNALS, A_HUNT, A_GAME, A_RSSI, A_TONE, A_MORSE, A_CALL, A_REF, A_LIGHT, A_CB, A_CLONE, A_SMETER, A_WAYPT, A_DTMF, A_WIRESX, A_NET,
-       A_CHEDIT, A_FIND, A_VOR, A_FCOUNT, A_TRACKAPP, A_WXALERT, A_NUMENT, A_SSTV, A_DMRCHK, A_GW, A_SSDV, A_MSGS, A_INBOX, A_DV, A_NONE };	// A_GW: Reflectors (gw.inc, EA7JRS); A_SSDV: SSDV images (ssdv.inc, EA7JRS)
+       A_CHEDIT, A_FIND, A_VOR, A_FCOUNT, A_TRACKAPP, A_WXALERT, A_NUMENT, A_SSTV, A_DMRCHK, A_GW, A_SSDV, A_MSGS, A_INBOX, A_DV, A_CARD, A_CARDED, A_NONE };	// A_GW: Reflectors (gw.inc, EA7JRS); A_SSDV: SSDV images (ssdv.inc, EA7JRS)
 static int set_grp = -1, set_grp_i;
 static int set_par = -1, set_par_i, set_par_top;	// 1.2.1: a page opened from a row of a group (CTCSS, DCS): where to go back to
 static int screen, app_i, set_i, set_top, app_id = A_NONE, tool_i, page_last = -1;
@@ -161,7 +161,7 @@ static const char *const v_pin[] = { "Off", "On" };
 static const char *const v_dlevel[] = { "Off", "Auto" };
 static const char *const v_scanres[] = { "Carrier", "5 s", "Stop" };
 static const char *const v_btrim[] = { "0", "+0.1 V", "+0.2 V", "+0.3 V", "-0.3 V", "-0.2 V", "-0.1 V" };
-static const char *const v_sk2[] = { "FM radio", "Flashlight", "Monitor", "Scan", "Call app", "S-meter", "Roam now" };
+static const char *const v_sk2[] = { "FM radio", "Flashlight", "Monitor", "Scan", "Call app", "S-meter", "Roam now", "Contact QR", "ICE card" };
 static const char *const v_trim[] = { "0", "+1 ppm", "+2 ppm", "+3 ppm", "+4 ppm", "+5 ppm", "-5 ppm", "-4 ppm", "-3 ppm", "-2 ppm", "-1 ppm" };
 static const char *const v_bright[] = { "100%", "75%", "50%", "25%" };
 static const char *const v_dimmode[] = { "Dim", "Dim + signal", "Dark" };
@@ -172,7 +172,7 @@ static const char *const v_sleep[] = { "Off", "15 min", "30 min", "1 hour", "2 h
 static const char *const v_track[] = { "Off", "Every 10 s", "Every 30 s", "Every 1 min", "Every 5 min" };
 static const char *const v_satalarm[] = { "Off", "5 min before", "10 min before" };
 static const char *const v_keyact[] = { "Default", "FM radio", "Flashlight", "Monitor", "Scan", "Call app", "S-meter", "VFO / channel", "Next zone",
-	"TX power", "Key lock", "Dual watch", "Text app", "GPS", "Weather", "Find channel" };
+	"TX power", "Key lock", "Dual watch", "Text app", "GPS", "Weather", "Find channel", "Contact QR", "ICE card" };
 static const uint32_t callch_hz[] = { 441000000, 446075000, 446500000, 433450000 };
 static const char *const v_apo[] = { "Off", "30 min", "1 h", "2 h", "4 h" };
 // Time zones by name, with daylight saving worked out from the date (US and European rules)
@@ -313,7 +313,7 @@ static setting_t settings[NSET] = {
 	[SET_BEEPLVL] = { "Beep level", IC_FM, C_PINK, 3, v_beeplvl, 0 },	// (GitHub bug 33)
 	[SET_BRIGHT] = { "Brightness", IC_WEATHER, C_ORANGE, 4, v_bright, 0 },
 	[SET_DIM] = { "When idle", IC_WEATHER, C_GRAY, 3, v_dimmode, 0 },
-	[SET_SK2] = { "SK2 key", IC_RADIO, C_BLUE, 7, v_sk2, 0 },
+	[SET_SK2] = { "SK2 key", IC_RADIO, C_BLUE, 9, v_sk2, 0 },
 	[SET_SCANALL] = { "Scan", IC_SCAN, C_RED, 3, v_scanall, 0 },
 	[SET_PRIOW] = { "Priority ch.", IC_SCAN, C_ORANGE, 2, v_onoff, 0 },
 	[SET_SAVER] = { "Battery saver", IC_TOOLS, C_GREEN, 2, v_onoff, 0 },
@@ -323,11 +323,11 @@ static setting_t settings[NSET] = {
 	[SET_TRACK] = { "GPS track", IC_GPS, C_BLUE, 5, v_track, 0 },
 	[SET_SATALARM] = { "Pass alarm", IC_SAT, C_ORANGE, 3, v_satalarm, 0 },
 	[SET_TALIAS] = { "Send alias", IC_CONTACTS, C_GREEN, 2, v_onoff, 0 },
-	[SET_SK1K] = { "SK1 key", IC_RADIO, C_BLUE, 16, v_keyact, 0 },
-	[SET_SK1L] = { "SK1 hold", IC_RADIO, C_TEAL, 16, v_keyact, 0 },
-	[SET_SK2L] = { "SK2 hold", IC_RADIO, C_TEAL, 16, v_keyact, 0 },
-	[SET_P1L] = { "P1 hold", IC_RADIO, C_PURPLE, 16, v_keyact, 0 },
-	[SET_P2L] = { "P2 hold", IC_RADIO, C_PURPLE, 16, v_keyact, 0 },
+	[SET_SK1K] = { "SK1 key", IC_RADIO, C_BLUE, 18, v_keyact, 0 },
+	[SET_SK1L] = { "SK1 hold", IC_RADIO, C_TEAL, 18, v_keyact, 0 },
+	[SET_SK2L] = { "SK2 hold", IC_RADIO, C_TEAL, 18, v_keyact, 0 },
+	[SET_P1L] = { "P1 hold", IC_RADIO, C_PURPLE, 18, v_keyact, 0 },
+	[SET_P2L] = { "P2 hold", IC_RADIO, C_PURPLE, 18, v_keyact, 0 },
 	[SET_TRIM] = { "Freq trim", IC_SCOPE, C_TEAL, 11, v_trim, 0 },
 	[SET_SHAREPOS] = { "Share GPS", IC_GPS, C_GREEN, 2, v_onoff, 0 },
 	[SET_WIDERX] = { "Wide receive", IC_SCOPE, C_PURPLE, 2, v_onoff, 0 },
@@ -3256,6 +3256,7 @@ static int sstv_key(int k)		// 1: the key was taken (the typed frequency)
 	return 1;
 }
 #include "sstvtx.inc"		// 1.5: the send page
+#include "card.inc"		// Contact QR & ICE card viewer and editor
 
 static void app_draw(void)
 {
@@ -3263,6 +3264,8 @@ static void app_draw(void)
 	case A_GPS: gps_draw(); return;
 	case A_CLOCK: clock_draw(); return;
 	case A_TOOLS: tools_draw(); return;
+	case A_CARD: card_draw(); return;
+	case A_CARDED: card_ed_draw(); return;
 	case A_RSSI: graph_draw(1); return;
 	case A_TONE: tone_draw(1); return;
 	case A_MORSE: morse_draw(1); return;
@@ -3360,6 +3363,8 @@ static void sk2_action(void)		// Settings > SK2 key
 	case 4: open_app(A_CALL); return;
 	case 5: open_app(A_SMETER); return;
 	case 6: toast(radio_roam_now() ? "Looking for a repeater" : "Roaming: on a DMR repeater channel"); return;	// EA7JRS (#66)
+	case 7: open_card(0, 0, 0); return;
+	case 8: open_card(1, 0, key_lock); return;
 	default: fm_button(); return;
 	}
 }
@@ -3450,6 +3455,8 @@ static void app_key(int k)
 		if (k == K_UP || k == K_DOWN) { list_key(k); dvapps_draw(); break; }
 		if (k == K_OK || (k >= K_1 && k <= K_4)) { int i = k == K_OK ? lst_i : k - K_1; if (i < 4) open_app(dv_apps[i].app); }
 		break;
+	case A_CARD: card_key(k); return;
+	case A_CARDED: card_ed_key(k); return;
 	case A_CLOCK:
 		if (ck_set) {			// the time typed
 			if (k >= K_0 && k <= K_9 && ck_n < 10) ck_dig[ck_n++] = (char)('0' + k - K_0);
@@ -3494,6 +3501,8 @@ static void app_key(int k)
 		case T_FCOUNT: open_app(A_FCOUNT); return;
 		case T_VOR: open_app(A_VOR); return;
 		case T_FIND: open_app(A_FIND); return;
+		case T_CARD: open_card(0, 1, 0); return;
+		case T_ICE: open_card(1, 1, 0); return;
 		case T_ABOUT: screen = S_ABOUT; ui_redraw(); return;
 		case T_REV: case T_TALK: {
 			int m = tool_i == T_REV ? 1 : 2;
@@ -3858,10 +3867,10 @@ static void app_key(int k)
 #define GRP_Y 52
 
 // Settings come in groups: the first page lists them (Channel, FM, DMR ...), OK opens one
-static const char *const grp_name[] = { "Channel", "FM", "DMR & digital", "Display & sound", "Lock & power", "Scan & more", "Keys", "Zones & region", "About",
+static const char *const grp_name[] = { "Channel", "FM", "DMR & digital", "Display & sound", "Lock & power", "Scan & more", "Keys", "Zones & region", "My card & ICE", "About",
 	"CTCSS", "DCS" };	// 1.2.1: the last two are pages opened from the FM group, not groups of the first page
-static const uint8_t grp_icon[] = { IC_RADIO, IC_FM, IC_P25, IC_WEATHER, IC_TOOLS, IC_GPS, IC_RADIO, IC_ZONES, IC_RADIO };
-static const color_t grp_color[] = { C_BLUE, C_PINK, C_PURPLE, C_ORANGE, C_RED, C_GREEN, C_TEAL, C_TEAL, C_GRAY };
+static const uint8_t grp_icon[] = { IC_RADIO, IC_FM, IC_P25, IC_WEATHER, IC_TOOLS, IC_GPS, IC_RADIO, IC_ZONES, IC_CONTACTS, IC_RADIO };
+static const color_t grp_color[] = { C_BLUE, C_PINK, C_PURPLE, C_ORANGE, C_RED, C_GREEN, C_TEAL, C_TEAL, C_CYAN, C_GRAY };
 static const int8_t grp_rows[][18] = {
 	{ SET_MODE, SET_SQ, SET_STEP, SET_BW, SET_OFFS, SET_AUTOOFS, SET_POWER, SET_HIPOW, SET_TOT, SET_BUSY, -1 },
 #ifdef WAVEX_VOX
@@ -3875,11 +3884,12 @@ static const int8_t grp_rows[][18] = {
 	{ SET_SCANRES, SET_SCANALL, SET_PRIOW, SET_SCANBOOT, SET_WXALERT, SET_TRACK, SET_SATALARM, SET_WIDERX, SET_TRIM, SET_GPS, SET_TEXTBG, SET_PORT, -1 },
 	{ SET_SK1K, SET_SK2, SET_SK1L, SET_SK2L, SET_P1L, SET_P2L, -1 },
 	{ SET_ZWX, SET_ZOLD, SET_TZ, SET_REGION, SET_APRSF, SET_APATH, SET_CBREG, -1 },	// 1.1.3, 1.2 the APRS path
+	{ -2 },
 	{ -1 },
 	{ SET_RTONE, SET_TONE, -1 },		// [NGRP]: the CTCSS page
 	{ SET_RDCS, SET_DCS, -1 },		// [NGRP + 1]: the DCS page
 };
-#define NGRP 9
+#define NGRP 10
 // set_grp -1: the group list; else the open group (set_grp_i: where the list was)
 static int set_n(void) { if (set_grp < 0) return NGRP; int n = 0; while (grp_rows[set_grp][n] >= 0) n++; return n; }
 static int set_id(int i) { return grp_rows[set_grp][i]; }	// the setting on row i of the open group
@@ -4024,6 +4034,7 @@ static void settings_key(int k)
 	else if (k == K_UP) set_i = (set_i + n - 1) % n;
 	else if (set_grp < 0) {
 		if (k != K_OK) return;
+		if (grp_rows[set_i][0] == -2) { card_ed_open(); return; }	// My card & ICE
 		if (grp_rows[set_i][0] < 0) { screen = S_ABOUT; ui_redraw(); return; }	// About
 		set_grp_i = set_top; set_grp = set_i; set_i = set_top = 0; settings_draw(); return;
 	} else if (k == K_P2 || k == K_P1 || k == K_OK || k == K_HASH) {
@@ -4448,8 +4459,14 @@ static void ui_key2(int k)
 		return;
 	}
 	if (key_lock) {				// 1.5: a key whose hold job is Key lock unlocks too, held again
+		if (screen == S_APP && app_id == A_CARD && card_from_lock) { card_key(k); return; }
 		int ls = long_setting(k);
 		if (ls >= 0 && settings[ls].v == 10 && keys11_key(k)) return;
+		if (card_ice_allowed_locked()) {
+			if (ls >= 0 && settings[ls].v == 17 && keys11_key(k)) return;
+			if (k == K_SK1 && settings[SET_SK1K].v == 17) { open_card(1, 0, 1); return; }
+			if (k == K_SK2 && settings[SET_SK2].v == 8) { open_card(1, 0, 1); return; }
+		}
 		if (k != K_BACK) toast(ls >= 0 && settings[ls].v == 10 ? "Hold it to unlock" : "Hold Back to unlock");
 		return;
 	}
@@ -4568,7 +4585,7 @@ void ui_tick(uint32_t ms)
 	{ static uint8_t once; if (!once) { once = 1; if (saved.x[136] == 1) radio_dual(1); } }	// 1.3: dual watch as it was at power-off
 	{ static uint32_t up_ms, ib_seq; up_ms += ms; inbox_clock(rv.hour, rv.minute, up_ms / 60000u);	// EA7JRS: the inbox's clock; a new message shows
 	  if (inbox_seq != ib_seq) { ib_seq = inbox_seq; if (screen == S_APPS) apps_draw(); else if (screen == S_APP && (app_id == A_INBOX || app_id == A_MSGS)) app_draw(); } }
-	keys11_tick(ms); star_tick(ms); gw_tick(ms); ssdv_tick(); mt_ms += ms; del_ms += ms; tr_clear_ms += ms; if (skip_ms < 999999) skip_ms += ms;
+	keys11_tick(ms); star_tick(ms); gw_tick(ms); ssdv_tick(); mt_ms += ms; card_ed_ms += ms; del_ms += ms; tr_clear_ms += ms; if (skip_ms < 999999) skip_ms += ms;
 	wx_same_tick(ms); wxalert_tick(ms); sleep11_tick(ms); pass_alarm_tick(ms);
 	dmrchk_track(ms);
 	if (screen == S_APP && app_id == A_DMRCHK && !toast_ms && (dck_acc += ms) >= 250) { dck_acc = 0; dmrchk_draw(0); }

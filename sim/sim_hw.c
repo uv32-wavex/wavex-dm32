@@ -58,6 +58,7 @@ int flash_read(uint32_t addr, void *buf, uint32_t len)
 	{ int demo_flash(uint32_t, void *, uint32_t); if (demo_flash(addr, buf, len)) return 1; }
 #endif
 	{ int sim_ch_hit(uint32_t, uint32_t); extern unsigned char *sim_ch_mem(void); if (sim_ch_hit(addr, len)) { memcpy(buf, sim_ch_mem() + (addr - 0xF80000u), len); return 1; } }
+	{ int sim_card_read(uint32_t, void *, uint32_t); if (sim_card_read(addr, buf, len)) return 1; }
 	{ int sim_ssdv_read(uint32_t, void *, uint32_t); if (sim_ssdv_read(addr, buf, len)) return 1; }	// APRS+ (EA7JRS)
 #ifndef WASM
 	{	// EA7JRS: pictures and tests: a repeater list (SIM_RPT, a file as the website or tools/repeaters.html writes it)
@@ -151,7 +152,30 @@ int sim_ch_hit(uint32_t a, uint32_t n)
 	}
 	return a >= 0xF80000u && a + n <= 0xFB0000u;
 }
-int flash_save(uint32_t a, const void *b, uint32_t n) { if (sim_ch_hit(a, n)) memcpy(sim_ch + (a - 0xF80000u), b, n); return 1; }
+static unsigned char sim_card[4096]; static int sim_card_init;
+int sim_card_read(uint32_t a, void *b, uint32_t n)
+{
+	if (a < 0xFBC000u || a + n > 0xFBD000u) return 0;
+	if (!sim_card_init) {
+		memset(sim_card, 0xFF, sizeof sim_card); sim_card_init = 1;
+#ifndef WASM
+		if (getenv("SIM_CARD")) {
+			long len = 0; void *p = sim_load(getenv("SIM_CARD"), &len);
+			if (p && len > 0) memcpy(sim_card, p, (size_t)len < sizeof sim_card ? (size_t)len : sizeof sim_card);
+		}
+#endif
+	}
+	memcpy(b, sim_card + (a - 0xFBC000u), n); return 1;
+}
+int flash_save(uint32_t a, const void *b, uint32_t n)
+{
+	if (sim_ch_hit(a, n)) memcpy(sim_ch + (a - 0xF80000u), b, n);
+	if (a >= 0xFBC000u && a + n <= 0xFBD000u) {
+		if (!sim_card_init) { memset(sim_card, 0xFF, sizeof sim_card); sim_card_init = 1; }
+		memcpy(sim_card + (a - 0xFBC000u), b, n);
+	}
+	return 1;
+}
 int sim_route; void rf_decode(int on) { sim_route = on; }	// 1.5: tests ("route")
 int sim_mic_adc = 90;	// 1.5: the mic level on ADC channel 1 (tests: "vox:<level>:<ms>"; about 90 when quiet)
 int adc_poll(int ch) { return ch == 1 ? sim_mic_adc : -1; }
