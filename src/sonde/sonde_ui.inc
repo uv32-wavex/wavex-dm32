@@ -369,6 +369,8 @@ static void sonde_draw(int full)
 static void sonde_ui_open(void)
 {
 	if (sonde_st.active) { sonde_draw(1); return; }
+	if (!sonde_st.freq_hz) sonde_st.freq_hz = sonde_profiles[sonde_st.type].def_hz;
+	if (!sonde_st.step_hz) sonde_st.step_hz = 10000u;
 	sonde_entry[0] = 0;
 	sonde_last_sub[0] = 0;
 	sonde_view = SV_MON;

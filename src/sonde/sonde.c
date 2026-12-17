@@ -6,6 +6,7 @@
 #include "../radio.h"
 #include "../fmath.h"
 #include "../mini.h"
+#include "../ism/ism433.h"
 
 #define SONDE_FMIN  16000000u
 #define SONDE_FMAX  rf_rx_max()
@@ -27,11 +28,7 @@ const sonde_profile_t sonde_profiles[SONDE_COUNT] = {
 	[SONDE_SRSC50] = { "Meteolabor C50",   "C50",    "FSK",  2400, 0, 403000000u },
 };
 
-sonde_state_t sonde_st = {
-	.type    = SONDE_RS41,
-	.freq_hz = SONDE_FDEF,
-	.step_hz = 10000u,
-};
+sonde_state_t sonde_st;
 
 // 3x windowed-sinc interpolator (Q14, identical to src/ssdv.c)
 static const int16_t sph[3][8] = {
@@ -105,10 +102,12 @@ static uint32_t clamp_freq(uint32_t hz)
 
 void sonde_enter(sonde_type_t type, uint32_t hz)
 {
+	if (ism_st.active) ism433_leave();
 	if (type >= SONDE_COUNT) type = SONDE_RS41;
 	dvmem_owner = DV_SONDE;
 	sonde_st.active = 1;
 	sonde_st.type = type;
+	if (!hz && !sonde_st.freq_hz) sonde_st.freq_hz = SONDE_FDEF;
 	sonde_st.freq_hz = hz ? clamp_freq(hz) : clamp_freq(sonde_st.freq_hz);
 	if (!sonde_st.step_hz) sonde_st.step_hz = 10000u;
 	demod_reset();

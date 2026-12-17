@@ -857,7 +857,9 @@ static void tune(void)
 	// In the background the texts come from the normal FM audio now (pump, DEC_TEXT), and voice plays as always
 	if (ism_on) {
 		uint32_t hz = ism_hz;
+		if (rf_napping()) rf_sleep(0);
 		tap_stop();
+		if (dmr_active()) dmr_stop();
 		rf_ism_rx(hz, ism_fsk, 1);
 		c7_tap(1);
 		voice_init();
@@ -868,7 +870,9 @@ static void tune(void)
 	}
 	if (sonde_on) {
 		uint32_t hz = sonde_hz;
+		if (rf_napping()) rf_sleep(0);
 		tap_stop();
+		if (dmr_active()) dmr_stop();
 		rf_ism_rx(hz, 1, sonde_wide);
 		c7_tap(1);
 		voice_init();
@@ -2083,7 +2087,7 @@ void radio_tick(uint32_t ms)
 			p25_t_dem = p25_t_fec = p25_t_voc = 0;
 		}
 		if (on != rv.rx) { rv.rx = on; rv.level = rv.rx ? 9 : 0; changed = 1; }
-		if (tap_mode != 7 && tap_mode != 10 && tap_mode != 12 && scan_digital(ms, on)) changed = 1;	// (the Text, Pager and SSDV taps have no "call")
+		if (tap_mode != 7 && tap_mode != 10 && tap_mode != 11 && tap_mode != 12 && tap_mode != 13 && tap_mode != 14 && scan_digital(ms, on)) changed = 1;	// (the Text, Pager, Tone, SSDV, ISM433 and RSonde taps have no "call")
 		if (tap_mode >= 2 && tap_mode <= 9 && tap_mode != 7) dual_tick(ms, on);	// dual watch with a digital side in use (bug 25)
 		return;
 	}

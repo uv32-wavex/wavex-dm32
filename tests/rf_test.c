@@ -55,6 +55,7 @@ void c7_fm_idle(void) { c7_tx = 0; }
 void c7_audio_off(void) {}
 void c7_fm_rx(int wide) { (void)wide; }
 void c7_play(int on) { (void)on; }
+void c7_tap(int on) { (void)on; }
 void c7_mod_bias(uint8_t c, uint16_t m) { (void)c; (void)m; }
 int cal_valid(void) { return 1; }
 uint8_t cal_tx_center(void) { return 0x80; }

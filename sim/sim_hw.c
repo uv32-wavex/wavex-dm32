@@ -127,7 +127,8 @@ const char *rf_tx_why(uint32_t hz, int digital)	// (as rf.c, for the sim)
 	return "TX synthesizer did not lock\nTry again (Radio check counts it)";
 }
 void rf_tx_off(void) { sim_tx = 0; }
-int rf_transmitting(void) { return sim_tx; }
+static int sim_ism_txing;
+int rf_transmitting(void) { return sim_tx || sim_ism_txing; }
 uint16_t rf_tx_drive(void) { return 0; }
 void c7_init(uint8_t c) {}
 void c7_mic_gain(uint8_t db) {}
@@ -376,7 +377,7 @@ void rf_ism_rx(uint32_t hz, int is_fsk, int wide_25k)
 	sim_pcm_pos = 0; sim_pcm_len = 0;
 	sim_wait_ticks = 100; // first simulated packet arrives 1.0 s after tuning
 }
-void rf_ism_stop(void) { sim_ism_rx_on = 0; sim_pcm_pos = 0; sim_pcm_len = 0; }
+void rf_ism_stop(void) { sim_ism_txing = 0; sim_ism_rx_on = 0; sim_pcm_pos = 0; sim_pcm_len = 0; }
 uint32_t board_ticks(void) { return 0; }
 uint32_t millis(void) { return 0; }	// 1.3.1 (ui_pc_note: the PC notes are drawn on the radio only)
 int sim_codec; int codec_ready(void) { return sim_codec; }
@@ -576,10 +577,10 @@ uint8_t cal_tx_center(void) { return 0x80; }
 uint16_t cal_rx_adjust(void) { return 0x80 + 384; }
 uint32_t port_frames_ok(void) { return 12; }
 uint32_t port_errors(void) { return 0; }
-int  rf_ism_tx_begin(uint32_t hz, int is_fsk, int power, uint16_t dev_hz) { (void)is_fsk; (void)power; (void)dev_hz; if (hz >= 400000000u && hz <= 406100000u) return 0; return tx_policy_ok(hz, 1); }
+int  rf_ism_tx_begin(uint32_t hz, int is_fsk, int power, uint16_t dev_hz) { (void)is_fsk; (void)power; (void)dev_hz; if (hz >= 400000000u && hz <= 406100000u) return 0; if (!tx_policy_ok(hz, 1)) return 0; sim_ism_txing = 1; return 1; }
 void rf_ism_tx_ook(int mark) { (void)mark; }
 void rf_ism_tx_fsk(int high) { (void)high; }
-void rf_ism_tx_end(void) {}
+void rf_ism_tx_end(void) { sim_ism_txing = 0; }
 int  rf_ism_rssi_dbm(void) { return fake(at); }
 uint16_t rf_ism_rssi_raw(void) { int d = fake(at); return (uint16_t)((d + 160) * 2); }
 void c7_audio_flush(void) {}

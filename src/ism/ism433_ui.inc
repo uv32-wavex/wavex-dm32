@@ -467,6 +467,10 @@ static int ism_ui_back(void)
 
 static void ism_do_tx(int replay)
 {
+	if (replay && ism_st.hist_n > 0 && ism_hist_sel < ism_st.hist_n && ism_st.hist[ism_hist_sel].dec_id == ISM_DEC_RAW) {
+		toast("Cannot replay RAW");
+		return;
+	}
 	int ok = replay ? ism433_tx_replay(ism_hist_sel) : ism433_tx_template();
 	if (!ok) {
 		uint32_t f_hz = ism_st.freq_hz ? ism_st.freq_hz : ism_channels[ism_st.ch_idx].freq_hz;

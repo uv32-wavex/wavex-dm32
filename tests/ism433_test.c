@@ -866,6 +866,53 @@ static void test_sonde_history_ring(void)
 	sonde_leave();
 }
 
+static void test_audit_regressions(void)
+{
+	// 1. Bounded raw state formatting: 512 pulses with 10000 us pulses must not overflow out->state[16]
+	ism_pulse_data_t pd;
+	memset(&pd, 0, sizeof(pd));
+	pd.num_pulses = 512;
+	for (int i = 0; i < 512; i++) {
+		pd.pulse[i] = 10000;
+		pd.gap[i] = (i == 511) ? 15000 : 1000;
+	}
+	ism_result_t res;
+	memset(&res, 0xAA, sizeof(res));
+	assert(ism433_decode_raw_pulses(&pd, -75, &res) == 1);
+	assert(strlen(res.state) < sizeof(res.state));
+
+	// 2. iMet-4 float decoder must reject NaN, Inf, and out-of-range exponents without UB/overflow
+	uint8_t pkt[19];
+	memset(pkt, 0, sizeof(pkt));
+	pkt[0] = 0x01; pkt[1] = 0x02;
+	uint32_t bad_nan = 0x7FC00000u, bad_inf = 0x7F800000u;
+	memcpy(&pkt[2], &bad_nan, 4);
+	memcpy(&pkt[6], &bad_inf, 4);
+	uint16_t c = ism_crc16_ccitt(pkt, 17, 0xFFFFu);
+	pkt[17] = (uint8_t)(c >> 8); pkt[18] = (uint8_t)(c & 0xFFu);
+	sonde_data_t sd;
+	assert(sonde_decode_imet4_pkt(pkt, 19, -90, &sd) == 1);
+	assert(sd.lat_e5 == 0 && sd.lon_e5 == 0 && sd.fix_ok == 0);
+
+	float huge_f = 1e7f;
+	memcpy(&pkt[2], &huge_f, 4);
+	memcpy(&pkt[6], &huge_f, 4);
+	c = ism_crc16_ccitt(pkt, 17, 0xFFFFu);
+	pkt[17] = (uint8_t)(c >> 8); pkt[18] = (uint8_t)(c & 0xFFu);
+	assert(sonde_decode_imet4_pkt(pkt, 19, -90, &sd) == 1);
+	assert(sd.lat_e5 == 0 && sd.lon_e5 == 0 && sd.fix_ok == 0);
+
+	// 3. Mutual exclusion between ISM433 and RSonde
+	ism433_enter(0);
+	assert(ism_st.active == 1 && dvmem_owner == DV_ISM433);
+	sonde_enter(SONDE_RS41, 403000000u);
+	assert(sonde_st.active == 1 && ism_st.active == 0 && dvmem_owner == DV_SONDE);
+	ism433_enter(0);
+	assert(ism_st.active == 1 && sonde_st.active == 0 && dvmem_owner == DV_ISM433);
+	ism433_leave();
+	assert(ism_st.active == 0 && dvmem_owner == DV_NONE);
+}
+
 int main(void)
 {
 	test_channel_table_bw();
@@ -878,6 +925,7 @@ int main(void)
 	test_sonde_pcm_e2e();
 	test_ism_history_ring();
 	test_sonde_history_ring();
+	test_audit_regressions();
 	printf("ism433_test: all 433 ISM & 13-profile 400-406 MHz Radiosonde unit + 8kHz PCM E2E tests passed!\n");
 	return 0;
 }

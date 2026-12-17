@@ -1266,6 +1266,7 @@ static void apps_draw(void)
 }
 
 static void open_app(int id);
+static void leave_active_app(void);
 static void settings_draw(void);
 static void call_open(void);
 
@@ -1292,10 +1293,10 @@ void ui_demo_open(int i)
 		if (i - 100 < (int)sizeof t) open_app(t[i - 100]);
 		return;
 	}
-	if (i < 0 || i == NAPPS + 2) { screen = S_HOME; home_draw(); return; }
+	if (i < 0 || i == NAPPS + 2) { leave_active_app(); screen = S_HOME; home_draw(); return; }
 	if (i >= NAPPS + 4) return;
 	app_i = i;
-	if (i == NAPPS + 3) { screen = S_SETTINGS; set_grp = set_par = -1; set_i = set_top = 0; settings_draw(); }
+	if (i == NAPPS + 3) { leave_active_app(); screen = S_SETTINGS; set_grp = set_par = -1; set_i = set_top = 0; settings_draw(); }
 	else open_app(i < NAPPS ? apps[i].id : dock[i - NAPPS].id);
 }
 static void apps_key(int k)
@@ -2480,6 +2481,7 @@ static void fm_toggle(void)
 // play. On: stop and go back to the home screen.
 static uint8_t fm_from_key;		// the FM screen was opened by the button: Back goes home, not to the apps
 static void open_app(int id);
+static void leave_active_app(void);
 static void fm_button(void)
 {
 	if (!fm_on) {
@@ -2490,6 +2492,7 @@ static void fm_button(void)
 	} else {
 		fm_toggle();
 		fm_from_key = 0;
+		leave_active_app();
 		screen = S_HOME; home_draw();
 	}
 }
@@ -3330,9 +3333,23 @@ static void app_draw(void)
 	}
 }
 
+static void leave_active_app(void)
+{
+	if (screen != S_APP) return;
+	if (app_id == A_GW) gw_leave();
+	if (app_id == A_SSDV) ssdv_leave();
+	if (app_id == A_ISM433) ism_ui_leave();
+	if (app_id == A_SONDE) sonde_ui_leave();
+	if (app_id == A_SSTV) { radio_decoders(0); radio_force_fm(0); sstv_restore(); }
+	if (app_id == A_HUNT) rf_atten(0);
+	if (app_id == A_SCOPE || app_id == A_HUNT) scope_stop();
+	if (app_id == A_TEXT) radio_text_listen(0);
+}
+
 static void open_app(int id)
 {
 	fm_from_key = 0; fm_list = 0; msg_from = 0;	// (EA7JRS: MESSAGES sets it again after)
+	if (fm_on && (id == A_ISM433 || id == A_SONDE)) fm_toggle();
 	if (screen == S_APP && app_id == A_GW && id != A_GW) gw_leave();
 	if (screen == S_APP && app_id == A_SSDV && id != A_SSDV) ssdv_leave();
 	if (screen == S_APP && app_id == A_ISM433 && id != A_ISM433) ism_ui_leave();
@@ -3368,6 +3385,7 @@ static void open_app(int id)
 static void scope_off_for_tx(void) { if (screen == S_APP && (app_id == A_SCOPE || (app_id == A_HUNT && !hunt_mode))) { scope_stop(); screen = S_HOME; home_draw(); } }
 
 static void open_app(int id);
+static void leave_active_app(void);
 static int light_home;		// the flashlight came from home (SK2): back there
 static void home_live(void);
 static void sk2_action(void)		// Settings > SK2 key
@@ -3375,7 +3393,7 @@ static void sk2_action(void)		// Settings > SK2 key
 	switch (settings[SET_SK2].v) {
 	case 1: light_home = screen == S_HOME; open_app(A_LIGHT); return;
 	case 2: radio_monitor(!radio_monitoring()); toast(radio_monitoring() ? "Monitor on" : "Monitor off"); if (screen == S_HOME) home_pills(); return;
-	case 3: if (screen != S_HOME) { screen = S_HOME; home_draw(); } radio_scan(!radio_scanning()); home_live(); return;
+	case 3: if (screen != S_HOME) { leave_active_app(); screen = S_HOME; home_draw(); } radio_scan(!radio_scanning()); home_live(); return;
 	case 4: open_app(A_CALL); return;
 	case 5: open_app(A_SMETER); return;
 	case 6: toast(radio_roam_now() ? "Looking for a repeater" : "Roaming: on a DMR repeater channel"); return;	// EA7JRS (#66)

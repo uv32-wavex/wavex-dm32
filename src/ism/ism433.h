@@ -126,4 +126,6 @@ void ism433_clear_history(void);
 // Decoder & encoder entry points (src/ism/ism433_dec.c)
 int  ism433_decode_pulses(const void *pulse_data, ism_dec_id_t filter, uint8_t dec_mask, uint16_t baud_bps, int16_t rssi_dbm, ism_result_t *out);
 int  ism433_decode_raw_pulses(const void *pulse_data, int16_t rssi_dbm, ism_result_t *out);
+int  ism433_decode_pulses_bb(const void *pulse_data, ism_dec_id_t filter, uint8_t dec_mask, uint16_t baud_bps, int16_t rssi_dbm, void *bitbuf, ism_result_t *out);
+int  ism433_decode_raw_pulses_bb(const void *pulse_data, int16_t rssi_dbm, void *bitbuf, ism_result_t *out);
 int  ism433_encode_frame(ism_dec_id_t dec_id, const uint8_t *raw, uint8_t raw_bits, uint16_t baud_bps, ism_sym_t *syms, int max_syms);

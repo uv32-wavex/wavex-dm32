@@ -27,14 +27,13 @@ static void init_res(ism_result_t *r, const char *model, ism_dec_id_t dec_id, in
 static char hex_nib(uint8_t v) { return (char)(v < 10 ? '0' + v : 'A' + v - 10); }
 
 // ---- 1. Nexus (nexus.c): 36-bit OOK_PPM ----
-static int dec_nexus(const ism_pulse_data_t *p, int16_t rssi, ism_result_t *out)
+static int dec_nexus(const ism_pulse_data_t *p, int16_t rssi, ism_bitbuf_t *bb, ism_result_t *out)
 {
-	ism_bitbuf_t bb;
-	ism_slice_ppm(p, 1000, 2000, 5000, 3500, &bb);
-	int r = ism_bitbuf_find_repeated_row(&bb, 2, 36);
+	ism_slice_ppm(p, 1000, 2000, 5000, 3500, bb);
+	int r = ism_bitbuf_find_repeated_row(bb, 2, 36);
 	if (r < 0) return 0;
-	const uint8_t *b = bb.bb[r];
-	if (bb.bits_per_row[r] > 40) return 0;
+	const uint8_t *b = bb->bb[r];
+	if (bb->bits_per_row[r] > 40) return 0;
 	uint8_t const_bits = (uint8_t)((b[3] >> 4) & 0x0Fu);
 	if (const_bits != 0x0Fu) return 0;
 
@@ -73,14 +72,13 @@ static uint8_t os_get_nibble(const uint8_t *msg, unsigned nib_idx)
 	return (nib_idx & 1u) ? (uint8_t)(b & 0x0Fu) : (uint8_t)(b >> 4);
 }
 
-static int dec_oregon_v21(const ism_pulse_data_t *p, int16_t rssi, ism_result_t *out)
+static int dec_oregon_v21(const ism_pulse_data_t *p, int16_t rssi, ism_bitbuf_t *bb, ism_result_t *out)
 {
-	ism_bitbuf_t bb;
-	ism_slice_mc_zerobit(p, 488, 3000, &bb);
-	for (uint16_t r = 0; r < bb.num_rows; r++) {
-		uint16_t nbits = bb.bits_per_row[r];
+	ism_slice_mc_zerobit(p, 488, 3000, bb);
+	for (uint16_t r = 0; r < bb->num_rows; r++) {
+		uint16_t nbits = bb->bits_per_row[r];
 		if (nbits < 140) continue;
-		const uint8_t *row = bb.bb[r];
+		const uint8_t *row = bb->bb[r];
 		// Find sync nibble 0xA (1010) or inverted 0x5 (0101) after preamble
 		int sync_pos = -1, inv = 0;
 		for (int i = 8; i + 128 <= (int)nbits; i++) {
@@ -190,13 +188,12 @@ static int enc_oregon_v21(const uint8_t *raw, uint8_t bits, ism_sym_t *syms, int
 }
 
 // ---- 3. Acurite 606TX (acurite.c): 32-bit OOK_PPM ----
-static int dec_acurite_606tx(const ism_pulse_data_t *p, int16_t rssi, ism_result_t *out)
+static int dec_acurite_606tx(const ism_pulse_data_t *p, int16_t rssi, ism_bitbuf_t *bb, ism_result_t *out)
 {
-	ism_bitbuf_t bb;
-	ism_slice_ppm(p, 2000, 4000, 10000, 6000, &bb);
-	for (uint16_t r = 0; r < bb.num_rows; r++) {
-		if (bb.bits_per_row[r] != 32) continue;
-		const uint8_t *b = bb.bb[r];
+	ism_slice_ppm(p, 2000, 4000, 10000, 6000, bb);
+	for (uint16_t r = 0; r < bb->num_rows; r++) {
+		if (bb->bits_per_row[r] != 32) continue;
+		const uint8_t *b = bb->bb[r];
 		if (ism_lfsr_digest8(b, 3, 0x98, 0xF1) != b[3]) continue;
 		init_res(out, "Acurite-606TX", ISM_DEC_ACURITE_606TX, rssi);
 		out->id = b[0];
@@ -237,13 +234,12 @@ static uint8_t odd_parity8(uint8_t v)
 	return (uint8_t)(v & 1u);
 }
 
-static int dec_acurite_592txr(const ism_pulse_data_t *p, int16_t rssi, ism_result_t *out)
+static int dec_acurite_592txr(const ism_pulse_data_t *p, int16_t rssi, ism_bitbuf_t *bb, ism_result_t *out)
 {
-	ism_bitbuf_t bb;
-	ism_slice_pwm(p, 200, 400, 600, 3000, 1500, &bb);
-	for (uint16_t r = 0; r < bb.num_rows; r++) {
-		if (bb.bits_per_row[r] != 56) continue;
-		const uint8_t *b = bb.bb[r];
+	ism_slice_pwm(p, 200, 400, 600, 3000, 1500, bb);
+	for (uint16_t r = 0; r < bb->num_rows; r++) {
+		if (bb->bits_per_row[r] != 56) continue;
+		const uint8_t *b = bb->bb[r];
 		uint8_t sum = (uint8_t)(b[0] + b[1] + b[2] + b[3] + b[4] + b[5]);
 		if (sum != b[6]) continue;
 		if (!odd_parity8(b[2]) || !odd_parity8(b[3]) || !odd_parity8(b[4]) || !odd_parity8(b[5])) continue;
@@ -290,13 +286,12 @@ static int enc_acurite_592txr(const uint8_t *raw, uint8_t bits, ism_sym_t *syms,
 }
 
 // ---- 5. LaCrosse TX141-Bv2 (lacrosse_tx141x.c): 40-bit OOK_PWM ----
-static int dec_lacrosse_tx141(const ism_pulse_data_t *p, int16_t rssi, ism_result_t *out)
+static int dec_lacrosse_tx141(const ism_pulse_data_t *p, int16_t rssi, ism_bitbuf_t *bb, ism_result_t *out)
 {
-	ism_bitbuf_t bb;
-	ism_slice_pwm(p, 208, 417, 833, 3000, 1500, &bb);
-	for (uint16_t r = 0; r < bb.num_rows; r++) {
-		if (bb.bits_per_row[r] != 40) continue;
-		const uint8_t *b = bb.bb[r];
+	ism_slice_pwm(p, 208, 417, 833, 3000, 1500, bb);
+	for (uint16_t r = 0; r < bb->num_rows; r++) {
+		if (bb->bits_per_row[r] != 40) continue;
+		const uint8_t *b = bb->bb[r];
 		if (ism_lfsr_digest8(b, 4, 0x31, 0xF4) != b[4]) continue;
 
 		init_res(out, "LaCrosse-TX141", ISM_DEC_LACROSSE_TX141, rssi);
@@ -336,7 +331,7 @@ static int enc_lacrosse_tx141(const uint8_t *raw, uint8_t bits, ism_sym_t *syms,
 }
 
 // ---- 6. EV1527 / PT2262 Remote (generic_remote.c): 24-bit adaptive 1:3 PWM ----
-static int dec_ev1527(const ism_pulse_data_t *p, int16_t rssi, ism_result_t *out)
+static int dec_ev1527(const ism_pulse_data_t *p, int16_t rssi, ism_bitbuf_t *bb, ism_result_t *out)
 {
 	if (p->num_pulses < 48) return 0;
 	// Robust short pulse width T estimation (20th percentile, ignores single noise glitches)
@@ -362,12 +357,11 @@ static int dec_ev1527(const ism_pulse_data_t *p, int16_t rssi, ism_result_t *out
 	}
 	if (n_long < 4) return 0;
 
-	ism_bitbuf_t bb;
-	ism_slice_pwm(p, t_short, t_long, 0, 15000, (uint16_t)(t_short * 6u), &bb);
-	int r = ism_bitbuf_find_repeated_row(&bb, 2, 24);
-	if (r < 0 || (bb.bits_per_row[r] != 24 && bb.bits_per_row[r] != 25)) return 0;
+	ism_slice_pwm(p, t_short, t_long, 0, 15000, (uint16_t)(t_short * 6u), bb);
+	int r = ism_bitbuf_find_repeated_row(bb, 2, 24);
+	if (r < 0 || (bb->bits_per_row[r] != 24 && bb->bits_per_row[r] != 25)) return 0;
 
-	const uint8_t *b = bb.bb[r];
+	const uint8_t *b = bb->bb[r];
 	init_res(out, "EV1527-Remote", ISM_DEC_EV1527, rssi);
 	out->id = ((uint32_t)b[0] << 12) | ((uint32_t)b[1] << 4) | (uint32_t)(b[2] >> 4);
 	uint8_t key = (uint8_t)(b[2] & 0x0Fu);
@@ -399,17 +393,16 @@ static uint8_t get_bit_at(const uint8_t *buf, int idx)
 	return (uint8_t)((buf[idx >> 3] >> (7 - (idx & 7))) & 1u);
 }
 
-static int dec_fsk_nb(const ism_pulse_data_t *p, uint16_t baud_bps, int16_t rssi, ism_result_t *out)
+static int dec_fsk_nb(const ism_pulse_data_t *p, uint16_t baud_bps, int16_t rssi, ism_bitbuf_t *bb, ism_result_t *out)
 {
 	if (!baud_bps) baud_bps = 4800;
 	uint16_t bit_us = (uint16_t)(1000000u / baud_bps);
-	ism_bitbuf_t bb;
-	ism_slice_pcm(p, bit_us, 10000, &bb);
+	ism_slice_pcm(p, bit_us, 10000, bb);
 
-	for (uint16_t r = 0; r < bb.num_rows; r++) {
-		int nbits = (int)bb.bits_per_row[r];
+	for (uint16_t r = 0; r < bb->num_rows; r++) {
+		int nbits = (int)bb->bits_per_row[r];
 		if (nbits < 56) continue;
-		const uint8_t *row = bb.bb[r];
+		const uint8_t *row = bb->bb[r];
 		for (int i = 0; i + 56 <= nbits; i++) {
 			uint16_t sync = 0;
 			for (int k = 0; k < 16; k++) sync = (uint16_t)((sync << 1) | get_bit_at(row, i + k));
@@ -481,14 +474,13 @@ static int enc_fsk_nb(const uint8_t *raw, uint8_t bits, uint16_t baud_bps, ism_s
 }
 
 // ---- 8. Prologue / Alecto / Rubicson (prologue.c): 36-bit OOK_PPM ----
-static int dec_prologue(const ism_pulse_data_t *p, int16_t rssi, ism_result_t *out)
+static int dec_prologue(const ism_pulse_data_t *p, int16_t rssi, ism_bitbuf_t *bb, ism_result_t *out)
 {
-	ism_bitbuf_t bb;
-	ism_slice_ppm(p, 2000, 4000, 10000, 6000, &bb);
-	int r = ism_bitbuf_find_repeated_row(&bb, 2, 36);
+	ism_slice_ppm(p, 2000, 4000, 10000, 6000, bb);
+	int r = ism_bitbuf_find_repeated_row(bb, 2, 36);
 	if (r < 0) return 0;
-	if (bb.bits_per_row[r] != 36 && bb.bits_per_row[r] != 37) return 0;
-	const uint8_t *b = bb.bb[r];
+	if (bb->bits_per_row[r] != 36 && bb->bits_per_row[r] != 37) return 0;
+	const uint8_t *b = bb->bb[r];
 	uint8_t type = (uint8_t)((b[0] >> 4) & 0x0Fu);
 	if (type != 0x09u && type != 0x05u) return 0;
 
@@ -521,20 +513,28 @@ static int enc_prologue(const uint8_t *raw, uint8_t bits, ism_sym_t *syms, int m
 }
 
 // ---- 9. Generic RAW-OOK / ASK Unknown-Pulse Fallback Analyzer ----
-static char *raw_put_u(char *p, uint32_t v)
+static char *raw_put_c_lim(char *p, char *end, char c)
 {
-	char d[10];
-	int k = 0;
-	do { d[k++] = (char)('0' + (v % 10u)); v /= 10u; } while (v && k < 10);
-	while (k) *p++ = d[--k];
+	if (p < end) *p++ = c;
 	*p = 0;
 	return p;
 }
 
-int ism433_decode_raw_pulses(const void *pulse_data, int16_t rssi_dbm, ism_result_t *out)
+static char *raw_put_u_lim(char *p, char *end, uint32_t v)
+{
+	char d[10];
+	int k = 0;
+	do { d[k++] = (char)('0' + (v % 10u)); v /= 10u; } while (v && k < 10);
+	while (k && p < end) *p++ = d[--k];
+	*p = 0;
+	return p;
+}
+
+int ism433_decode_raw_pulses_bb(const void *pulse_data, int16_t rssi_dbm, void *bitbuf, ism_result_t *out)
 {
 	const ism_pulse_data_t *p = (const ism_pulse_data_t *)pulse_data;
-	if (!p || !out || p->num_pulses < 16) return 0;
+	ism_bitbuf_t *bb = (ism_bitbuf_t *)bitbuf;
+	if (!p || !bb || !out || p->num_pulses < 16) return 0;
 
 	uint16_t samp[64];
 	int ns = 0;
@@ -551,13 +551,12 @@ int ism433_decode_raw_pulses(const void *pulse_data, int16_t rssi_dbm, ism_resul
 	uint16_t t_l = samp[(ns * 3) / 4];
 	if (t_l <= t_s) t_l = (uint16_t)(t_s * 2u);
 
-	ism_bitbuf_t bb;
-	ism_slice_pwm(p, t_s, t_l, 0, 10000, 6000, &bb);
+	ism_slice_pwm(p, t_s, t_l, 0, 10000, 6000, bb);
 	int best_r = -1;
 	uint16_t best_bits = 0;
-	for (uint16_t r = 0; r < bb.num_rows; r++) {
-		if (bb.bits_per_row[r] > best_bits) {
-			best_bits = bb.bits_per_row[r];
+	for (uint16_t r = 0; r < bb->num_rows; r++) {
+		if (bb->bits_per_row[r] > best_bits) {
+			best_bits = bb->bits_per_row[r];
 			best_r = (int)r;
 		}
 	}
@@ -568,52 +567,65 @@ int ism433_decode_raw_pulses(const void *pulse_data, int16_t rssi_dbm, ism_resul
 	out->crc_ok = 0;
 
 	char *q = out->state;
-	*q++ = 'P';
-	q = raw_put_u(q, p->num_pulses);
-	*q++ = ' ';
-	q = raw_put_u(q, t_s);
-	*q++ = '/';
-	q = raw_put_u(q, t_l);
-	if ((size_t)(q - out->state) < sizeof(out->state) - 1) *q++ = 'u';
-	*q = 0;
+	char *end = out->state + sizeof(out->state) - 1;
+	q = raw_put_c_lim(q, end, 'P');
+	q = raw_put_u_lim(q, end, p->num_pulses);
+	q = raw_put_c_lim(q, end, ' ');
+	q = raw_put_u_lim(q, end, t_s);
+	q = raw_put_c_lim(q, end, '/');
+	q = raw_put_u_lim(q, end, t_l);
+	raw_put_c_lim(q, end, 'u');
 
 	uint8_t nbits = (best_bits > 96u) ? 96u : (uint8_t)best_bits;
-	set_raw(out, bb.bb[best_r], nbits);
+	set_raw(out, bb->bb[best_r], nbits);
 	return 1;
 }
 
+int ism433_decode_raw_pulses(const void *pulse_data, int16_t rssi_dbm, ism_result_t *out)
+{
+	ism_bitbuf_t bb;
+	return ism433_decode_raw_pulses_bb(pulse_data, rssi_dbm, &bb, out);
+}
+
 // ---- Public Dispatch ----
-int ism433_decode_pulses(const void *pulse_data, ism_dec_id_t filter, uint8_t dec_mask, uint16_t baud_bps, int16_t rssi_dbm, ism_result_t *out)
+int ism433_decode_pulses_bb(const void *pulse_data, ism_dec_id_t filter, uint8_t dec_mask, uint16_t baud_bps, int16_t rssi_dbm, void *bitbuf, ism_result_t *out)
 {
 	const ism_pulse_data_t *p = (const ism_pulse_data_t *)pulse_data;
-	if (!p || !out || p->num_pulses < 8) return 0;
+	ism_bitbuf_t *bb = (ism_bitbuf_t *)bitbuf;
+	if (!p || !bb || !out || p->num_pulses < 8) return 0;
 
 	if (filter == ISM_DEC_FSK_NB) {
-		return (dec_mask & (1u << (ISM_DEC_FSK_NB - 1))) ? dec_fsk_nb(p, baud_bps, rssi_dbm, out) : 0;
+		return (dec_mask & (1u << (ISM_DEC_FSK_NB - 1))) ? dec_fsk_nb(p, baud_bps, rssi_dbm, bb, out) : 0;
 	}
 
 	if (filter == ISM_DEC_ALL || filter == ISM_DEC_NEXUS) {
-		if ((dec_mask & (1u << (ISM_DEC_NEXUS - 1))) && dec_nexus(p, rssi_dbm, out)) return 1;
+		if ((dec_mask & (1u << (ISM_DEC_NEXUS - 1))) && dec_nexus(p, rssi_dbm, bb, out)) return 1;
 	}
 	if (filter == ISM_DEC_ALL || filter == ISM_DEC_OREGON_V21) {
-		if ((dec_mask & (1u << (ISM_DEC_OREGON_V21 - 1))) && dec_oregon_v21(p, rssi_dbm, out)) return 1;
+		if ((dec_mask & (1u << (ISM_DEC_OREGON_V21 - 1))) && dec_oregon_v21(p, rssi_dbm, bb, out)) return 1;
 	}
 	if (filter == ISM_DEC_ALL || filter == ISM_DEC_ACURITE_606TX) {
-		if ((dec_mask & (1u << (ISM_DEC_ACURITE_606TX - 1))) && dec_acurite_606tx(p, rssi_dbm, out)) return 1;
+		if ((dec_mask & (1u << (ISM_DEC_ACURITE_606TX - 1))) && dec_acurite_606tx(p, rssi_dbm, bb, out)) return 1;
 	}
 	if (filter == ISM_DEC_ALL || filter == ISM_DEC_ACURITE_592TXR) {
-		if ((dec_mask & (1u << (ISM_DEC_ACURITE_592TXR - 1))) && dec_acurite_592txr(p, rssi_dbm, out)) return 1;
+		if ((dec_mask & (1u << (ISM_DEC_ACURITE_592TXR - 1))) && dec_acurite_592txr(p, rssi_dbm, bb, out)) return 1;
 	}
 	if (filter == ISM_DEC_ALL || filter == ISM_DEC_LACROSSE_TX141) {
-		if ((dec_mask & (1u << (ISM_DEC_LACROSSE_TX141 - 1))) && dec_lacrosse_tx141(p, rssi_dbm, out)) return 1;
+		if ((dec_mask & (1u << (ISM_DEC_LACROSSE_TX141 - 1))) && dec_lacrosse_tx141(p, rssi_dbm, bb, out)) return 1;
 	}
 	if (filter == ISM_DEC_ALL || filter == ISM_DEC_PROLOGUE) {
-		if ((dec_mask & (1u << (ISM_DEC_PROLOGUE - 1))) && dec_prologue(p, rssi_dbm, out)) return 1;
+		if ((dec_mask & (1u << (ISM_DEC_PROLOGUE - 1))) && dec_prologue(p, rssi_dbm, bb, out)) return 1;
 	}
 	if (filter == ISM_DEC_ALL || filter == ISM_DEC_EV1527) {
-		if ((dec_mask & (1u << (ISM_DEC_EV1527 - 1))) && dec_ev1527(p, rssi_dbm, out)) return 1;
+		if ((dec_mask & (1u << (ISM_DEC_EV1527 - 1))) && dec_ev1527(p, rssi_dbm, bb, out)) return 1;
 	}
 	return 0;
+}
+
+int ism433_decode_pulses(const void *pulse_data, ism_dec_id_t filter, uint8_t dec_mask, uint16_t baud_bps, int16_t rssi_dbm, ism_result_t *out)
+{
+	ism_bitbuf_t bb;
+	return ism433_decode_pulses_bb(pulse_data, filter, dec_mask, baud_bps, rssi_dbm, &bb, out);
 }
 
 int ism433_encode_frame(ism_dec_id_t dec_id, const uint8_t *raw, uint8_t raw_bits, uint16_t baud_bps, ism_sym_t *syms, int max_syms)

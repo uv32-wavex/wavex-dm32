@@ -104,14 +104,14 @@ void sonde_imet4_push_8k(sonde_ws_t *ws, const int16_t *pcm, int n)
 static int32_t ieee754_float_to_e5(uint32_t w)
 {
 	int sign = (w >> 31) ? -1 : 1;
-	int exp = (int)((w >> 23) & 0xFFu) - 127;
+	uint32_t exp_raw = (w >> 23) & 0xFFu;
+	if (exp_raw == 0u || exp_raw == 0xFFu) return 0; // zero, subnormal, Inf, NaN
+	int exp = (int)exp_raw - 127;
+	if (exp < -30 || exp > 8) return 0; // |deg| <= 256 prevents int32_t overflow
 	uint32_t mant = (w & 0x7FFFFFu) | 0x800000u;
-	if ((w & 0x7FFFFFFFu) == 0) return 0;
-	if (exp < -30 || exp > 20) return 0;
-	// Scale to 1e5: (mant * 100000) >> (23 - exp)
 	int shift = 23 - exp;
 	uint64_t num = (uint64_t)mant * 100000ULL;
-	int32_t res = (shift >= 0) ? (int32_t)(num >> shift) : (int32_t)(num << (-shift));
+	int32_t res = (int32_t)(num >> shift);
 	return sign * res;
 }
 
