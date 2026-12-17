@@ -7,11 +7,18 @@
 #include "../src/flash.h"
 #include "../src/settings.h"
 #include "../src/ui.h"
+#include "../src/fmath.h"
+#include "../src/ism/ism433.h"
+#include "../src/ism/ism433_bits.h"
+#include "../src/sonde/sonde.h"
 
 rf_status_t rf = { 'A', 0, 0, 0, 55, 0, -128, 0, 0, 0, 0 };
 static uint32_t at;
-static struct { uint32_t f; int d; } st[12] = { {146520000,-70},{162550000,-85},{162400000,-104},{462562500,-95},{146640000,-100} };
-static unsigned nst = 5;
+static struct { uint32_t f; int d; } st[12] = {
+	{146520000,-70},{162550000,-85},{162400000,-104},{462562500,-95},{146640000,-100},
+	{433920000,-78},{403000000,-92}
+};
+static unsigned nst = 7;
 void sim_stations(int n) { nst = n < 0 ? 0 : n > 12 ? 12 : (unsigned)n; }		// the web emulator's "Signals on the air"
 void sim_station(int i, uint32_t hz, int dbm) { if (i >= 0 && i < 12) { st[i].f = hz; st[i].d = dbm; } }
 static int fake(uint32_t hz)	// signals: by default 146.52 strong, 162.55 (NOAA 1) medium, 162.40 weak, 462.5625
@@ -157,7 +164,219 @@ int sim_mic_adc = 90;	// 1.5: the mic level on ADC channel 1 (tests: "vox:<level
 int adc_poll(int ch) { return ch == 1 ? sim_mic_adc : -1; }
 void c7_fm_rx(int w) {}
 void c7_play(int on) {}
-int c7_audio_half(int16_t *o) { return 0; }
+// Narrowband ISM & Radiosonde stubs + live simulator RF baseband generator
+int sim_tap_on;
+static int sim_ism_rx_on, sim_pcm_pos, sim_pcm_len, sim_yield;
+static uint16_t sim_wait_ticks = 100;
+static uint32_t sim_burst_seq;
+static int16_t sim_pcm[5200];
+
+static void sim_gen_ism_burst(void)
+{
+	const ism_chan_t *ch = &ism_channels[ism_st.ch_idx];
+	ism_dec_id_t dec = ch->decoder_id;
+	uint8_t raw[12];
+	memcpy(raw, ch->tx_tpl.bytes, sizeof(raw));
+	uint8_t bits = ch->tx_tpl.bit_len;
+	uint16_t baud = ch->baud_bps;
+	int reps = ch->tx_tpl.repeats ? ch->tx_tpl.repeats : 3;
+	int is_fsk = (ch->mod_type == ISM_MOD_2FSK);
+
+	if (dec == ISM_DEC_ALL) {
+		static const ism_dec_id_t cyc[5] = {
+			ISM_DEC_NEXUS, ISM_DEC_OREGON_V21, ISM_DEC_PROLOGUE, ISM_DEC_ACURITE_606TX, ISM_DEC_EV1527
+		};
+		dec = cyc[sim_burst_seq % 5u];
+		if (dec == ISM_DEC_NEXUS) {
+			uint8_t r[5] = { 0x42, 0x80, (uint8_t)(0xE1 + (sim_burst_seq & 3u)), 0xF3, 0x20 };
+			memcpy(raw, r, 5); bits = 36; baud = 1000; reps = 3;
+		} else if (dec == ISM_DEC_OREGON_V21) {
+			uint8_t r[9] = { 0x1D, 0x20, 0x10, 0xA4, 0x05, 0x22, 0x00, 0x50, 0x00 };
+			memcpy(raw, r, 9); bits = 72; baud = 1024; reps = 2;
+		} else if (dec == ISM_DEC_PROLOGUE) {
+			uint8_t r[5] = { 0x95, 0x28, 0x0E, 0x13, 0x20 };
+			memcpy(raw, r, 5); bits = 36; baud = 1000; reps = 3;
+		} else if (dec == ISM_DEC_ACURITE_606TX) {
+			uint8_t r[4] = { 0xA5, 0x80, 0xE1, 0x00 };
+			memcpy(raw, r, 4); bits = 32; baud = 2500; reps = 2;
+		} else {
+			uint8_t r[3] = { 0xA5, 0x5A, (uint8_t)(0x01 + (sim_burst_seq & 3u)) };
+			memcpy(raw, r, 3); bits = 24; baud = 1500; reps = 3;
+		}
+	}
+
+	ism_sym_t syms[ISM_MAX_SYMS];
+	int n_syms = ism433_encode_frame(dec, raw, bits, baud, syms, ISM_MAX_SYMS);
+	if (n_syms <= 0) return;
+
+	int len = 0;
+	int16_t lo = is_fsk ? -4000 : 0, hi = 4000;
+	for (int i = 0; i < 16 && len < 5000; i++) sim_pcm[len++] = lo;
+	int32_t rem_us = 0;
+	for (int r = 0; r < reps; r++) {
+		for (int s = 0; s < n_syms; s++) {
+			int32_t dur = (int32_t)syms[s].duration_us + rem_us;
+			int16_t val = syms[s].level ? hi : lo;
+			while (dur >= 125 && len < 5000) { sim_pcm[len++] = val; dur -= 125; }
+			rem_us = dur;
+		}
+		if (r + 1 < reps && is_fsk) {
+			for (int i = 0; i < 96 && len < 5000; i++) sim_pcm[len++] = lo;
+		}
+	}
+	for (int i = 0; i < 160 && len < 5200; i++) sim_pcm[len++] = lo;
+	sim_pcm_pos = 0;
+	sim_pcm_len = len;
+	sim_burst_seq++;
+}
+
+static void sim_gen_sonde_burst(void)
+{
+	if (sonde_st.type == SONDE_IMET4) {
+		uint8_t pkt[19];
+		memset(pkt, 0, sizeof(pkt));
+		int plen = 0;
+		if ((sim_burst_seq & 1u) == 0u) {
+			pkt[0] = 0x01; pkt[1] = 0x02;
+			float fla = 44.42680f, flo = 26.10250f;
+			memcpy(&pkt[2], &fla, 4); memcpy(&pkt[6], &flo, 4);
+			uint16_t alt_u = (uint16_t)(5500 + 5000 + (int)(sim_burst_seq * 10u));
+			memcpy(&pkt[10], &alt_u, 2);
+			pkt[12] = 9;
+			uint16_t c = ism_crc16_ccitt(pkt, 17, 0xFFFFu);
+			pkt[17] = (uint8_t)(c >> 8); pkt[18] = (uint8_t)(c & 0xFFu);
+			plen = 19;
+		} else {
+			pkt[0] = 0x01; pkt[1] = 0x01;
+			pkt[2] = (uint8_t)(10 + sim_burst_seq); pkt[3] = 0;
+			pkt[4] = 0x50; pkt[5] = 0xC3; pkt[6] = 0x00;
+			int16_t tc = -1520; memcpy(&pkt[7], &tc, 2);
+			uint16_t rh = 4500; memcpy(&pkt[9], &rh, 2);
+			uint16_t c = ism_crc16_ccitt(pkt, 15, 0xFFFFu);
+			pkt[15] = (uint8_t)(c >> 8); pkt[16] = (uint8_t)(c & 0xFFu);
+			plen = 17;
+		}
+		int len = 0;
+		double ph = 0.0, spb = 8000.0 / 1200.0, acc = 0.0;
+		for (int i = 0; i < 80 && len < 5100; i++) {
+			ph += 2.0 * M_PI_D * 1200.0 / 8000.0;
+			sim_pcm[len++] = (int16_t)(8000.0 * m_sin(ph));
+		}
+		for (int bi = 0; bi < plen; bi++) {
+			uint8_t b = pkt[bi];
+			for (int k = 0; k < 10; k++) {
+				int bit = (k == 0) ? 0 : (k == 9) ? 1 : ((b >> (k - 1)) & 1);
+				double f_hz = bit ? 1200.0 : 2200.0;
+				acc += spb; int ns = (int)acc; acc -= ns;
+				for (int s = 0; s < ns && len < 5100; s++) {
+					ph += 2.0 * M_PI_D * f_hz / 8000.0;
+					sim_pcm[len++] = (int16_t)(8000.0 * m_sin(ph));
+				}
+			}
+		}
+		for (int i = 0; i < 80 && len < 5200; i++) {
+			ph += 2.0 * M_PI_D * 1200.0 / 8000.0;
+			sim_pcm[len++] = (int16_t)(8000.0 * m_sin(ph));
+		}
+		sim_pcm_pos = 0;
+		sim_pcm_len = len;
+		sim_burst_seq++;
+		return;
+	}
+
+	// Default: Vaisala RS41-SG (4800 bps GFSK @ 403.000 MHz)
+	static const uint8_t mask[64] = {
+		0x96,0x83,0x3E,0x51,0xB1,0x49,0x08,0x98, 0x32,0x05,0x59,0x0E,0xF9,0x44,0xC6,0x26,
+		0x21,0x60,0xC2,0xEA,0x79,0x5D,0x6D,0xA1, 0x54,0x69,0x47,0x0C,0xDC,0xE8,0x5C,0xF1,
+		0xF7,0x76,0x82,0x7F,0x07,0x99,0xA2,0x2C, 0x93,0x7C,0x30,0x63,0xF5,0x10,0x2E,0x61,
+		0xD0,0xBC,0xB4,0xB6,0x06,0xAA,0xF4,0x23, 0x78,0x6E,0x3B,0xAE,0xBF,0x7B,0x4C,0xC1,
+	};
+	static const uint8_t sync[8] = { 0x10,0xB6,0xCA,0x11,0x22,0x96,0x12,0xF8 };
+	uint8_t frame[320]; memset(frame, 0, sizeof(frame));
+	int p = 0x38;
+	frame[p++] = 0x79; frame[p++] = 22;
+	uint8_t st_b[22]; memset(st_b, 0, sizeof(st_b));
+	uint16_t fnum = (uint16_t)(1234u + sim_burst_seq);
+	st_b[0] = (uint8_t)(fnum & 0xFFu); st_b[1] = (uint8_t)(fnum >> 8);
+	memcpy(&st_b[2], "S4310512", 8);
+	st_b[10] = 29;
+	memcpy(&st_b[12], "RS41-SG", 7);
+	memcpy(&frame[p], st_b, 22); p += 22;
+	uint16_t c1 = ism_crc16_ccitt(st_b, 22, 0xFFFFu);
+	frame[p++] = (uint8_t)(c1 & 0xFFu); frame[p++] = (uint8_t)(c1 >> 8);
+
+	double lat = 44.42680 * (M_PI_D / 180.0), lon = 26.10250 * (M_PI_D / 180.0);
+	double alt = 12450.0 + (double)(sim_burst_seq * 10u);
+	double sl = m_sin(lat), cl = m_cos(lat), so = m_sin(lon), co = m_cos(lon);
+	double N = 6378137.0 / m_sqrt(1.0 - 6.69437999014132e-3 * sl * sl);
+	int32_t x = (int32_t)((N + alt) * cl * co * 100.0);
+	int32_t y = (int32_t)((N + alt) * cl * so * 100.0);
+	int32_t z = (int32_t)((N * (1.0 - 6.69437999014132e-3) + alt) * sl * 100.0);
+	int16_t vx = (int16_t)(-so * 1850.0 + cl * co * 520.0);
+	int16_t vy = (int16_t)( co * 1850.0 + cl * so * 520.0);
+	int16_t vz = (int16_t)( sl * 520.0);
+	frame[p++] = 0x7B; frame[p++] = 19;
+	uint8_t gp[19]; memset(gp, 0, sizeof(gp));
+	memcpy(&gp[0], &x, 4); memcpy(&gp[4], &y, 4); memcpy(&gp[8], &z, 4);
+	memcpy(&gp[12], &vx, 2); memcpy(&gp[14], &vy, 2); memcpy(&gp[16], &vz, 2);
+	gp[18] = 11;
+	memcpy(&frame[p], gp, 19); p += 19;
+	uint16_t c2 = ism_crc16_ccitt(gp, 19, 0xFFFFu);
+	frame[p++] = (uint8_t)(c2 & 0xFFu); frame[p++] = (uint8_t)(c2 >> 8);
+	for (int i = 0; i < 320; i++) frame[i] ^= mask[i & 63];
+	memcpy(frame, sync, 8);
+
+	// Modulate 4800 bps @ 8000 Hz directly (5/3 samples/bit via 15-bit accumulator, 3-tap Gaussian smoothing)
+	int len = 0;
+	for (int i = 0; i < 40; i++) sim_pcm[len++] = (i & 1) ? 4000 : -4000;
+	uint32_t acc = 0;
+	for (int i = 0; i < 320; i++) {
+		for (int b = 0; b < 8; b++) {
+			int16_t v = ((frame[i] >> b) & 1u) ? 4000 : -4000;
+			acc += 5u;
+			while (acc >= 3u && len < 5160) {
+				sim_pcm[len++] = v;
+				acc -= 3u;
+			}
+		}
+	}
+	for (int i = 0; i < 20 && len < 5200; i++) sim_pcm[len++] = 0;
+	sim_pcm_pos = 0;
+	sim_pcm_len = len;
+	sim_burst_seq++;
+}
+
+int c7_audio_half(int16_t *o)
+{
+	if (!sim_tap_on || !sim_ism_rx_on) return 0;
+	if (sim_yield) { sim_yield = 0; return 0; }
+	if (fake(at) <= -115) return 0;
+	if (sim_pcm_pos >= sim_pcm_len) {
+		if (sim_wait_ticks > 0) { sim_wait_ticks--; return 0; }
+		int32_t d_ism = (int32_t)(at - 433920000u); if (d_ism < 0) d_ism = -d_ism;
+		int32_t d_snd = (int32_t)(at - 403000000u); if (d_snd < 0) d_snd = -d_snd;
+		if (ism_st.active && d_ism <= 15000) sim_gen_ism_burst();
+		else if (sonde_st.active && d_snd <= 15000) sim_gen_sonde_burst();
+		sim_wait_ticks = 200; // 2.0 s between simulated bursts
+		if (sim_pcm_pos >= sim_pcm_len) return 0;
+	}
+	int n = sim_pcm_len - sim_pcm_pos;
+	if (n > 80) n = 80;
+	memcpy(o, &sim_pcm[sim_pcm_pos], (size_t)n * sizeof(int16_t));
+	sim_pcm_pos += n;
+	sim_yield = 1;
+	return n;
+}
+
+void rf_ism_rx(uint32_t hz, int is_fsk, int wide_25k)
+{
+	(void)is_fsk; (void)wide_25k;
+	at = hz; rf.hz = hz; rf.am = (uint8_t)(!is_fsk);
+	sim_ism_rx_on = 1;
+	sim_pcm_pos = 0; sim_pcm_len = 0;
+	sim_wait_ticks = 100; // first simulated packet arrives 1.0 s after tuning
+}
+void rf_ism_stop(void) { sim_ism_rx_on = 0; sim_pcm_pos = 0; sim_pcm_len = 0; }
 uint32_t board_ticks(void) { return 0; }
 uint32_t millis(void) { return 0; }	// 1.3.1 (ui_pc_note: the PC notes are drawn on the radio only)
 int sim_codec; int codec_ready(void) { return sim_codec; }
@@ -242,7 +461,8 @@ int sim_checks; int dmr_send_check(uint32_t tx_hz, int power, uint32_t dst, int 
 #include "../src/nxdn.h"
 nxdn_state_t nxdn;
 void nxdn_start(void) {} void nxdn_samples(const int16_t *x, int n) {} void nxdn_poll(void) {}
-void c7_tap(int on) {} void voice_init(void) {} void voice_stop(void) {}
+void c7_tap(int on) { extern int sim_tap_on; sim_tap_on = on; }
+void voice_init(void) {} void voice_stop(void) {}
 void rf_dmr(int on, uint32_t hz) {}
 #include "../src/p25.h"
 p25_state_t p25;
@@ -356,3 +576,10 @@ uint8_t cal_tx_center(void) { return 0x80; }
 uint16_t cal_rx_adjust(void) { return 0x80 + 384; }
 uint32_t port_frames_ok(void) { return 12; }
 uint32_t port_errors(void) { return 0; }
+int  rf_ism_tx_begin(uint32_t hz, int is_fsk, int power, uint16_t dev_hz) { (void)is_fsk; (void)power; (void)dev_hz; if (hz >= 400000000u && hz <= 406100000u) return 0; return tx_policy_ok(hz, 1); }
+void rf_ism_tx_ook(int mark) { (void)mark; }
+void rf_ism_tx_fsk(int high) { (void)high; }
+void rf_ism_tx_end(void) {}
+int  rf_ism_rssi_dbm(void) { return fake(at); }
+uint16_t rf_ism_rssi_raw(void) { int d = fake(at); return (uint16_t)((d + 160) * 2); }
+void c7_audio_flush(void) {}

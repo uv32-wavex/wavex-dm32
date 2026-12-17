@@ -860,3 +860,149 @@ int rf_counter_read(uint32_t *r0d, uint32_t *r0e)	// >0: the frequency in 10 Hz 
 	fd_wr(0x32, 0x0244); fd_wr(0x32, 0x0245);	// start the next count
 	return v >= 1600000 && v <= 130000000 ? (int)v : 0;
 }
+
+// ---- Narrowband ISM & 400-406 MHz Radiosonde RX/TX on FD6818 ----
+static uint8_t  ism_active, ism_txing, ism_fsk, ism_wide;
+static uint32_t ism_rx_hz, ism_tx_hz;
+static uint16_t ism_tx_drive;
+static uint16_t ism_f_lo_l, ism_f_lo_h, ism_f_hi_l, ism_f_hi_h;
+static uint16_t ism_saved_43, ism_saved_47, ism_saved_2b, ism_saved_7e, ism_saved_4a;
+
+void rf_ism_rx(uint32_t hz, int is_fsk, int wide_25k)
+{
+	if (section == '-') return;
+	pa_safe();
+	if (open_now) { speaker(0); open_now = 0; rf.open = 0; }
+	if (!ism_active) {
+		ism_saved_43 = fd_rd(0x43);
+		ism_saved_47 = fd_rd(0x47);
+		ism_saved_2b = fd_rd(0x2B);
+		ism_saved_7e = fd_rd(0x7E);
+		ism_saved_4a = fd_rd(0x4A);
+	}
+	pin_out(PIN_UHF_LNA, !atten && hz >= UHF_FROM);
+	pin_out(PIN_VHF_LNA, !atten && hz < UHF_FROM);
+	set_freq(hz);
+	fd_wr(0x51, 0x0000);
+	fd_wr(0x43, wide_25k ? 0x3028 : (section == 'B' ? 0x3048 : 0x4048));
+	fd_wr(0x2B, 0x0700);
+	fd_wr(0x7E, 0xB03F);
+	fd_wr(0x3F, 0x0000);
+	if (!is_fsk) {
+		fd_wr(0x47, 0x6740);
+		fd_wr(0x13, 0x03FF);
+		fd_wr(0x4A, 0x5450);
+	} else if (section == 'B') {
+		fd_wr(0x47, 0x6943);
+		fd_wr(0x48, 0xB2FD);
+		fd_wr(0x73, B_AFC_OFF);
+	} else {
+		fd_wr(0x47, 0x0140);
+		fd_wr(0x48, 0xBBBF);
+	}
+	state_rx();
+	pin_out(PIN_SPK_SRC, 0);
+	pin_out(PIN_AUDIO_SEL, 0);
+	ism_active = 1;
+	ism_fsk = (uint8_t)(is_fsk != 0);
+	ism_wide = (uint8_t)(wide_25k != 0);
+	ism_rx_hz = hz;
+	cur_hz = hz;
+	rf.hz = hz;
+	rf.am = (uint8_t)(!is_fsk);
+}
+
+void rf_ism_stop(void)
+{
+	if (ism_txing) rf_ism_tx_end();
+	if (!ism_active) return;
+	fd_wr(0x43, ism_saved_43);
+	fd_wr(0x47, ism_saved_47);
+	fd_wr(0x2B, ism_saved_2b);
+	fd_wr(0x7E, ism_saved_7e);
+	fd_wr(0x4A, ism_saved_4a);
+	fd_wr(0x13, section == 'B' ? 0x03DF : 0x037E);
+	if (section == 'B') fd_wr(0x73, B_AFC_ON);
+	ism_active = 0;
+	cur_tone = 0xFFFF;
+}
+
+uint16_t rf_ism_rssi_raw(void)
+{
+	if (section == '-') return 0;
+	return fd_rd(0x67) & 0x1FFu;
+}
+
+int rf_ism_rssi_dbm(void)
+{
+	if (section == '-') return -160;
+	return (int)(rf_ism_rssi_raw() >> 1) - 160 - (section == 'B' ? RSSI_B_DB : 0);
+}
+
+int rf_ism_tx_begin(uint32_t hz, int is_fsk, int power, uint16_t dev_hz)
+{
+	if (section == '-' || ism_txing) return 0;
+	if (hz >= 400000000u && hz <= 406100000u) return 0;
+	if (!tx_policy_ok(hz, 1)) return 0;
+	pin_out(PIN_VHF_LNA, 0);
+	pin_out(PIN_UHF_LNA, 0);
+	c7_audio_off();
+	c7_fm_idle();
+	uint16_t low_drv = cal_drive(hz, 0);
+	ism_tx_drive = (power < 0) ? (uint16_t)(low_drv / 3u) : low_drv;
+	uint32_t hz_lo = hz - dev_hz;
+	uint32_t hz_hi = hz + dev_hz;
+	uint32_t f_lo = ((uint32_t)((int64_t)hz_lo + (int64_t)hz_lo * trim_t / 10000000) + 5u) / 10u;
+	uint32_t f_hi = ((uint32_t)((int64_t)hz_hi + (int64_t)hz_hi * trim_t / 10000000) + 5u) / 10u;
+	ism_f_lo_l = (uint16_t)(f_lo & 0xFFFFu); ism_f_lo_h = (uint16_t)(f_lo >> 16);
+	ism_f_hi_l = (uint16_t)(f_hi & 0xFFFFu); ism_f_hi_h = (uint16_t)(f_hi >> 16);
+	set_freq(hz);
+	fd_wr(0x51, 0x0000);
+	fd_wr(0x52, 0x028F);
+	fd_wr(0x2B, 0x0700);
+	fd_wr(0x7E, 0xB03F);
+	fd_wr(0x43, 0x3028);
+	if (cal_valid()) fd_wr(0x40, (uint16_t)((section == 'B' ? 0x3480 : 0x3400) + cal_reg40(hz)));
+	if (section == 'A') { fd_wr(0x3F, 0x0000); fd_wr(0x37, 0x1D0F); }
+	if (section == 'B') { fd_wr(0x28, 0x0A40); fd_wr(0x37, 0x9D1F); fd_wr(0x30, 0x0200); }
+	fd_wr(0x30, 0xC1FE);
+	fd_wr(0x50, 0xBB18);
+	delay_ms(1);
+	if (!locked(10)) {
+		fd_wr(0x30, 0x0000);
+		rf.pll_fail++;
+		rf_ism_rx(ism_rx_hz, ism_fsk, ism_wide);
+		return 0;
+	}
+	DAC_PD &= ~0x02u;
+	DAC_B = is_fsk ? ism_tx_drive : 0;
+	pin_out(hz >= UHF_FROM ? PIN_UHF_PA : PIN_VHF_PA, 1);
+	ism_txing = 1;
+	ism_tx_hz = hz;
+	tx_since = millis();
+	return 1;
+}
+
+void rf_ism_tx_ook(int mark)
+{
+	DAC_B = mark ? ism_tx_drive : 0;
+}
+
+void rf_ism_tx_fsk(int high)
+{
+	fd_wr(0x38, high ? ism_f_hi_l : ism_f_lo_l);
+	if (ism_f_hi_h != ism_f_lo_h) fd_wr(0x39, high ? ism_f_hi_h : ism_f_lo_h);
+}
+
+void rf_ism_tx_end(void)
+{
+	if (!ism_txing) return;
+	DAC_B = 0;
+	pa_safe();
+	DAC_PD |= 0x02u;
+	fd_wr(0x50, 0xBB18);
+	fd_wr(0x30, 0x0000);
+	ism_txing = 0;
+	radio_duty_add(millis() - tx_since);
+	rf_ism_rx(ism_rx_hz, ism_fsk, ism_wide);
+}
