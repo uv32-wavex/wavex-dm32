@@ -9,15 +9,12 @@ import os, random, re, struct, subprocess, sys, tempfile
 
 TOP = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 QUICK = len(sys.argv) > 1 and sys.argv[1] == 'quick'
-EXTRA = os.environ.get('EXTRA', '').split()
 WORK = tempfile.mkdtemp(prefix='wx-asan-')
 SIM = os.path.join(WORK, 'sim_asan')
 
 def build():
-    mk = open(os.path.join(TOP, 'Makefile')).read()
-    m = re.search(r'-o build/sim (.*)', mk)
-    srcs = m.group(1).split()
-    cmd = ['gcc'] + EXTRA + ['-O1', '-g', '-fsanitize=address,undefined', '-fno-sanitize-recover=undefined', '-fno-omit-frame-pointer', '-w', '-o', SIM] + srcs
+    flags = '-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer -w'
+    cmd = ['make', 'sim', 'SIM_OUT=' + SIM, 'SIM_FLAGS=' + flags]
     subprocess.run(cmd, cwd=TOP, check=True)
 
 # ---- an awkward channel set: the longest names, every mode, every mix of tones, receive only, AM / SSB ----

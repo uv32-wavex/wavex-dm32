@@ -20,7 +20,10 @@ print('// Reflector data provided by DVRef - https://dvref.com/ - CC BY 4.0, com
 print('// Project; only the names are kept here. M17- first, then the others (URF...), each in order.')
 print('#pragma once')
 print('#define M17REF_N %d' % len(names))
-print('static const char m17_refl[M17REF_N][8] = {')
+print('extern const char m17_refl[M17REF_N][8];')
+print('#ifdef UI_ASSETS_IMPLEMENTATION')
+print('const char m17_refl[M17REF_N][8] = {')
 for i in range(0, len(names), 8):
     print('\t' + ', '.join('"%s"' % n for n in names[i:i + 8]) + ',')
 print('};')
+print('#endif')

@@ -13,7 +13,7 @@ typedef struct {
 
 typedef struct {
 	uint32_t magic;
-	uint8_t v[24];			// the Settings rows' values (ui.c SET_*)
+	uint8_t v[24];			// the Settings rows' values (ui/preferences.h SET_*)
 	uint8_t vfo, zone, idx, b_idx;
 	uint32_t vfo_hz, fm_khz;
 	mem_t mem[NMEM];		// your own channels (the Memories zone)
@@ -24,7 +24,7 @@ typedef struct {
 	// layout 5
 	uint16_t nxdn_id, nxdn_tg;	// NXDN: your unit ID, the group you call (0: defaults)
 	uint8_t nxdn_ran;
-	uint8_t x[255];			// later settings: reserved, zero = default ([60..63]: the SSTV app's frequency, ui.c)
+	uint8_t x[255];			// later settings: reserved, zero = default ([60..63]: the SSTV app's frequency)
 	uint32_t check;
 } saved_t;
 

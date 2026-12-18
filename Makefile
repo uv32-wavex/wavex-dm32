@@ -9,10 +9,18 @@ DEMO_PORT ?= 8766
 CC      = $(TC)gcc
 OBJCOPY = $(TC)objcopy
 SIZE    = $(TC)size
+UI_SRC  = src/ui/app_views.c src/ui/aprs_app.c src/ui/assets.c src/ui/chrome.c src/ui/clock.c src/ui/core.c src/ui/diagnostics.c src/ui/draw.c src/ui/fm.c src/ui/format.c \
+          src/ui/games.c src/ui/home.c src/ui/launcher.c src/ui/list.c src/ui/monitors.c src/ui/morse.c src/ui/navigation.c src/ui/overlay.c src/ui/pc_progress.c \
+          src/ui/pin.c src/ui/preferences.c src/ui/receiver_tools.c src/ui/settings_view.c src/ui/ssdv_app.c src/ui/sweep_tools.c src/ui/tick.c src/ui/weather_view.c \
+          src/ui/tool_menu.c src/ui/utility_tools.c src/ui/signal_meters.c src/ui/wiresx_view.c src/ui/navigation_tools.c src/ui/morse_view.c \
+          src/ui/channel_views.c src/ui/name_entry.c src/ui/number_entry.c src/ui/call_view.c src/ui/sstv_view.c \
+          src/ui/contacts_view.c src/ui/gateway_view.c src/ui/text_view.c src/ui/inbox_view.c src/ui/pager_view.c src/ui/radio_views.c
+SIM_OUT ?= build/sim
+SIM_FLAGS ?= -O1 -Wall -Wextra -Wno-unused-parameter
 CFLAGS  = $(EXTRA) -mcpu=ck803s -Os -g -ffunction-sections -fdata-sections -Wall -Wextra -Wno-unused-parameter \
-          -ffreestanding -fno-builtin -std=gnu11
+          -ffreestanding -fno-builtin -std=gnu11 -Isrc
 LDFLAGS = -nostdlib -nostartfiles -Wl,--gc-sections -Wl,-Map=build/wavex-dm32.map -T src/link.ld
-SRC     = src/start.S src/irq.S src/mini.c src/main.c src/led.c src/boot.c src/board.c src/lcd.c src/keys.c src/gfx.c src/ui.c src/gps.c src/geo.c src/region.c src/bandplan.c src/tonefind.c src/rf.c src/bcast.c src/rds.c src/radio.c src/ssdv.c src/rs8.c src/chans.c src/chmode.c src/track.c src/flash.c src/cal.c src/c7000.c src/settings.c src/repeaters.c src/contacts.c src/waypts.c src/aprs.c src/afsk.c src/ax25.c src/fx25.c src/il2p.c src/aprs_fmt.c src/pocsag.c src/flex.c src/same.c src/sstv.c src/sstvtx.c src/sats.c src/sgp4.c src/fmath.c src/codec.c src/ambe.c src/dmr.c src/voice.c src/fsk4.c src/nxdn.c src/p25.c src/p25fec.c src/p25tx.c src/phy.c src/nxdnfec.c src/nxdntx.c src/analog.c src/dpmr.c src/ysf.c src/ysf_gps.c src/ysftx.c src/conceal.c src/wxtext.c src/crypt.c src/iddb.c src/net.c src/port.c src/pcread.c src/hotspot.c src/rf/dmrFec.c src/rf/dmr_lc.c src/rf/dmrDataFrame.c src/t3.c src/m17.c src/dstar.c src/c2/codec2_fixed_3200.c src/c2/codec2_hifi_3200_dec.c src/c2/pack.c src/mbe/mbe2400.c src/mbe/mbe2400_frame.c src/mbe/mbe2400_tab.c src/mbe/mbe_dsp.c src/mbe/mbe_est.c src/mbe/mbe_q.c src/mbe/mbe_synth.c src/mbe/mbe_tab.c src/mbe/golay.c src/mbe/imbe_enc.c src/mbe/imbe_tab.c src/mbe/imbe_dec.c src/inbox.c
+SRC     = src/start.S src/irq.S src/mini.c src/main.c src/led.c src/boot.c src/board.c src/lcd.c src/keys.c src/gfx.c $(UI_SRC) src/gps.c src/geo.c src/region.c src/bandplan.c src/tonefind.c src/rf.c src/bcast.c src/rds.c src/radio.c src/ssdv.c src/rs8.c src/chans.c src/chmode.c src/track.c src/flash.c src/cal.c src/c7000.c src/settings.c src/repeaters.c src/contacts.c src/waypts.c src/aprs.c src/afsk.c src/ax25.c src/fx25.c src/il2p.c src/aprs_fmt.c src/pocsag.c src/flex.c src/same.c src/sstv.c src/sstvtx.c src/sats.c src/sgp4.c src/fmath.c src/codec.c src/ambe.c src/dmr.c src/voice.c src/fsk4.c src/nxdn.c src/p25.c src/p25fec.c src/p25tx.c src/phy.c src/nxdnfec.c src/nxdntx.c src/analog.c src/dpmr.c src/ysf.c src/ysf_gps.c src/ysftx.c src/conceal.c src/wxtext.c src/crypt.c src/iddb.c src/net.c src/port.c src/pcread.c src/hotspot.c src/rf/dmrFec.c src/rf/dmr_lc.c src/rf/dmrDataFrame.c src/t3.c src/m17.c src/dstar.c src/c2/codec2_fixed_3200.c src/c2/codec2_hifi_3200_dec.c src/c2/pack.c src/mbe/mbe2400.c src/mbe/mbe2400_frame.c src/mbe/mbe2400_tab.c src/mbe/mbe_dsp.c src/mbe/mbe_est.c src/mbe/mbe_q.c src/mbe/mbe_synth.c src/mbe/mbe_tab.c src/mbe/golay.c src/mbe/imbe_enc.c src/mbe/imbe_tab.c src/mbe/imbe_dec.c src/inbox.c
 IMBE    = $(wildcard src/imbe/*.c)
 # EA7JRS: the signal path built for speed (-O2) and the rest for size (-Os). The demodulators, the FEC and the
 # vocoders run all the time in the digital modes (Radio check's DSP %: half the CPU on P25), and the flash has room
@@ -39,7 +47,7 @@ build/fast/%.o: src/%.c src/*.h | build
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -O2 -fno-tree-loop-distribute-patterns -Wno-maybe-uninitialized -c -o $@ $<
 
-build/wavex-dm32.elf: $(filter-out $(FAST),$(SRC)) $(FASTOBJ) build/imbe.o src/*.h src/*.inc | build
+build/wavex-dm32.elf: $(filter-out $(FAST),$(SRC)) $(FASTOBJ) build/imbe.o $(wildcard src/*.h src/*.inc src/ui/*.h) | build
 	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ $(filter-out $(FAST),$(SRC)) $(FASTOBJ) build/imbe.o -lgcc
 	$(SIZE) $@
 
@@ -52,7 +60,10 @@ build/wavex-dm32-baofeng.bin: build/wavex-dm32.bin
 	open('$@','wb').write(bytes(h)+open('$<','rb').read())"
 
 sim: | build
-	gcc $(EXTRA) -O1 -Wall -Wextra -Wno-unused-parameter -o build/sim sim/sim.c sim/sim_hw.c src/rds.c src/gfx.c src/ui.c src/gps.c src/geo.c src/region.c src/bandplan.c src/tonefind.c src/radio.c src/ssdv.c src/rs8.c src/chans.c src/chmode.c src/track.c src/settings.c src/repeaters.c src/contacts.c src/waypts.c src/aprs.c src/m17meta.c src/afsk.c src/ax25.c src/fx25.c src/il2p.c src/aprs_fmt.c src/pocsag.c src/flex.c src/same.c src/sstv.c src/sstvtx.c src/sats.c src/sgp4.c src/fmath.c src/mini.c src/analog.c src/wxtext.c src/crypt.c src/t3.c src/boot.c src/iddb.c src/pcread.c src/inbox.c
+	gcc $(EXTRA) $(SIM_FLAGS) -Isrc -o "$(SIM_OUT)" sim/sim.c sim/sim_hw.c src/rds.c src/gfx.c $(UI_SRC) src/gps.c src/geo.c src/region.c src/bandplan.c src/tonefind.c src/radio.c src/ssdv.c src/rs8.c src/chans.c src/chmode.c src/track.c src/settings.c src/repeaters.c src/contacts.c src/waypts.c src/aprs.c src/m17meta.c src/afsk.c src/ax25.c src/fx25.c src/il2p.c src/aprs_fmt.c src/pocsag.c src/flex.c src/same.c src/sstv.c src/sstvtx.c src/sats.c src/sgp4.c src/fmath.c src/mini.c src/analog.c src/wxtext.c src/crypt.c src/t3.c src/boot.c src/iddb.c src/pcread.c src/inbox.c
+
+ui-sources:
+	@echo $(UI_SRC)
 
 APRS_TEST = src/ax25.c src/fx25.c src/il2p.c src/afsk.c src/aprs_fmt.c
 # EA7JRS: the WA8LMF TNC Test CD through the APRS receiver (tests/tnc_cd_test.c says how to make its tracks)
@@ -100,7 +111,7 @@ test: sim
 	./build/same_test
 	gcc -O2 -Wall -Wextra -Isrc -o build/ssdv_test tests/ssdv_test.c src/ssdv.c src/rs8.c -lm
 	./build/ssdv_test
-	gcc -O2 -Wall -Wextra -Isrc -o build/sstvtx_test tests/sstvtx_test.c src/sstvtx.c src/sstv.c -lm
+	gcc -O2 -Wall -Wextra -Isrc -o build/sstvtx_test tests/sstvtx_test.c src/sstvtx.c src/sstv.c src/ui/assets.c -lm
 	./build/sstvtx_test
 	gcc -O2 -Wall -Wextra -Isrc -o build/region_test tests/region_test.c src/region.c
 	./build/region_test
@@ -188,7 +199,7 @@ build:
 
 clean:
 	rm -rf build
-.PHONY: all sim test demo asan clean tnccd
+.PHONY: all sim test wasm demo asan clean tnccd ui-sources
 
 # the whole interface under the sanitizers, in full (a few minutes); "make test" runs the short form
 asan:

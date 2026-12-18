@@ -5,7 +5,9 @@
 // Project; only the names are kept here. M17- first, then the others (URF...), each in order.
 #pragma once
 #define M17REF_N 243
-static const char m17_refl[M17REF_N][8] = {
+extern const char m17_refl[M17REF_N][8];
+#ifdef UI_ASSETS_IMPLEMENTATION
+const char m17_refl[M17REF_N][8] = {
 	"M17-002", "M17-003", "M17-005", "M17-006", "M17-010", "M17-018", "M17-020", "M17-032",
 	"M17-033", "M17-049", "M17-070", "M17-073", "M17-097", "M17-099", "M17-104", "M17-105",
 	"M17-117", "M17-122", "M17-128", "M17-137", "M17-138", "M17-139", "M17-148", "M17-149",
@@ -38,3 +40,4 @@ static const char m17_refl[M17REF_N][8] = {
 	"URFMSK", "URFOKA", "URFPRC", "URFSIN", "URFTRK", "URFWAW", "VEX000", "VEX418",
 	"VEX777", "VEXBE", "VEXJET",
 };
+#endif

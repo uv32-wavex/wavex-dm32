@@ -62,7 +62,7 @@ void settings_load(void)
 	if (load_from(FLASH_SETTINGS_OLD, a, 0)) { saved = a->s; return; }	// an earlier WaveX's settings
 	memset(&saved, 0, sizeof saved);
 	saved.magic = MAGIC;
-	saved.v[0] = 0xFF;		// "no values yet": ui.c keeps its defaults
+	saved.v[0] = 0xFF;		// "no values yet": the UI keeps its defaults
 	saved.vfo_hz = 146520000;
 	saved.fm_khz = 100000;
 	saved.b_idx = 11;
