@@ -204,6 +204,14 @@ int main(int argc, char **argv)
 			if (!strncmp(t, "dgtype:", 7)) { radio_dgid_typed(atoi(t + 7)); continue; }	// tests: a DG-ID typed in Reflectors
 			if (!strcmp(t, "dgid")) { int f, d = radio_dgid_sent(&f); printf("%d %d %d|", d, f, radio_dgid_cmd()); continue; }	// tests: the DG-ID sent, from where, a command's
 			if (!strncmp(t, "vfo:", 4)) { radio_vfo((uint32_t)atol(t + 4)); ui_redraw(); continue; }	// tests: the VFO on a frequency, Hz
+			if (!strncmp(t, "sideb:", 6)) {	// the other side: a VFO on this Hz (PTT B). sideb:145500000
+				uint32_t hz = (uint32_t)atol(t + 6);
+				saved.x[140] = 0xB1; saved.x[141] = 1; saved.x[149] = 0; saved.x[150] = 0;
+				memcpy(&saved.x[145], &hz, 4);
+				radio_set_b_side(1, 0, 0, hz, 0);
+				ui_redraw();
+				continue;
+			}
 			if (!strcmp(t, "vfodcs")) { radio_vfo(146520000); radio_set_tone(0x8000 | 023); radio_set_rtone(0x8000 | 023); ui_redraw(); continue; }	// the VFO with DCS 023, for ARTS
 			if (!strcmp(t, "logo")) { void boot_logo(void); void boot_jingle(int, int); boot_logo(); boot_jingle(0, 1); continue; }
 			if (!strncmp(t, "sig:", 4)) { void sim_sig(char k); sim_sig(t[4]); continue; }
@@ -405,6 +413,15 @@ int main(int argc, char **argv)
 				}
 				ui_redraw(); continue; }
 			if (!strncmp(t, "rx:", 3)) { rv.rx = 1; rv.level = (uint8_t)atoi(t + 3); ui_redraw(); continue; }
+			if (!strcmp(t, "SK1DN") || !strcmp(t, "SK2DN") || !strcmp(t, "sk1dn") || !strcmp(t, "sk2dn")) {
+				int hk = t[2] == '1' ? K_SK1 : K_SK2;
+				ui_key_raw(hk); ui_key(hk);
+				continue;
+			}
+			if (!strcmp(t, "SK1UP") || !strcmp(t, "SK2UP") || !strcmp(t, "sk1up") || !strcmp(t, "sk2up")) {
+				ui_key_raw(0); radio_tick(10); ui_tick(10);
+				continue;
+			}
 			int k = key_of(t);
 			if (!strcmp(t, "watchkeys")) { fl_keys = 1; continue; }
 			if (!strcmp(t, "flkreset")) { fl_px = 0; fl_ticks = 0; continue; }	// tests: what blinked while setting up is not counted

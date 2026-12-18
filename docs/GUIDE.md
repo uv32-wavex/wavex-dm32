@@ -67,7 +67,7 @@ The numbers on the photo match the table. "Press" is a short press on the home s
 
 While you transmit: <kbd>SK1</kbd> sends a 1750 Hz burst (repeater access), and on FM <kbd>0</kbd>-<kbd>9</kbd>, <kbd>&#42;</kbd> and <kbd>&#35;</kbd> send DTMF tones.
 
-**Settings \> Keys** can change what a press of SK1 and SK2 does, and give SK1, SK2, P1 and P2 a job when held (0.7 s): FM radio, Flashlight, Monitor, Scan, Call app, S-meter, VFO / channel, Next zone, TX power, Key lock, Dual watch, Text app, GPS, Weather or Find channel. P1 and P2 holds work on the home screen only.
+**Settings \> Keys** can change what a press of SK1 and SK2 does, and give SK1, SK2, P1 and P2 a job when held (0.7 s): FM radio, Flashlight, Monitor, Scan, Call app, S-meter, VFO / channel, Next zone, TX power, Key lock, Dual watch, Text app, GPS, Weather or Find channel. **SK1 hold** and **SK2 hold** also offer **PTT B**: after 0.7 s the radio transmits on side B until you let go. A short press still does that key's normal job. P1 and P2 holds work on the home screen only.
 
 <a id="home"></a>
 
@@ -247,7 +247,11 @@ On the VFO the name line says VFO-A or VFO-B, and at its right shows the repeate
 
 The red **A** or **B** shows the side in use. Each side keeps its own channel or VFO frequency and mode. <kbd>&#42;</kbd> swaps them; the second card shows the other side.
 
-**Dual watch** (the DUAL app, <kbd>OK</kbd>) listens to the other side too and switches to it when it hears something. In the app <kbd>Up</kbd> / <kbd>Down</kbd> pick the other side's channel and <kbd>P1</kbd> / <kbd>P2</kbd> its zone. PTT talks on side A, and dual watch carries on when you let go. It stays on after the radio is turned off and on.
+**Dual watch** (the DUAL app, <kbd>OK</kbd>) listens to the other side too and switches to it when it hears 
+something. In the app <kbd>Up</kbd> / <kbd>Down</kbd> pick the other side's channel and <kbd>P1</kbd> / 
+<kbd>P2</kbd> its zone. PTT talks on side A, and dual watch carries on when you let go. It stays on after the 
+radio is turned off and on.
+**SK1 hold** or **SK2 hold** set to **PTT B** talks on side B from 0.7 s until you let go, then the side in use comes back. Dual watch carries on when you let go. It stays on after the radio is turned off and on.
 
 <a id="talk"></a>
 

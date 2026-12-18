@@ -102,6 +102,7 @@ int radio_repeater_mode_get(void);
 int radio_has_split(void);		// receive and transmit differ (a repeater channel)
 // Transmit
 int radio_ptt(int down);
+int radio_ptt_other(int down);	// transmit on the other side (dual watch's side) while down; 0 refused / ended
 void radio_mic(uint8_t fm_db, uint8_t dig_db);	// EA7JRS (#76): mic gain for FM, and for the digital modes (0xFF: as FM)		// 1 transmitting; 0 refused (see radio_tx_why)
 const char *radio_tx_why(void);
 void radio_set_power(int p);		// 0 low (1 W), 1 mid (5 W), 2 high (8-9 W)

@@ -1302,14 +1302,21 @@ static void permit_tone(void)		// two short beeps on the speaker before a digita
 // EA7JRS (#76): the mic gain for FM and, when set apart, for the digital modes (Settings > FM > Mic gain TX / Mic digital TX)
 static uint8_t mic_fm_db = 10, mic_dig_db = 0xFF;
 void radio_mic(uint8_t fm_db, uint8_t dig_db) { mic_fm_db = fm_db; mic_dig_db = dig_db; if (!txing) c7_mic_gain(fm_db); }
+static int ptt_keep_b;		// this transmission is on the other side: do not bounce back to the side in use until it ends
+static void ptt_b_done(void)	// the other-side transmission is over: the side in use on the receiver again
+{
+	if (!ptt_keep_b) return;
+	ptt_keep_b = 0;
+	b_back(1);
+}
 int radio_ptt(int down)
 {
-	if (down && !txing) { b_peek = 0; if (on_b) b_back(1); }	// dual watch: PTT talks on side A
+	if (down && !txing && !ptt_keep_b) { b_peek = 0; if (on_b) b_back(1); }	// dual watch: PTT talks on the side in use
 	if (down && !txing) { why = ""; c7_mic_gain(digital_now() && mic_dig_db != 0xFF ? mic_dig_db : mic_fm_db); }	// a new transmission: no leftover message (e.g. "Call update sent") when it ends
 	if (!down) {
 		ptt_again = 0;
 		if (mic_dig_db != 0xFF) c7_mic_gain(mic_fm_db);	// (back to FM's: VOX listens with it)
-		if (!txing) return 0;
+		if (!txing) { ptt_b_done(); return 0; }
 		if (p25_tx == 1) { p25tx_stop(); p25_tx = 2; return 0; }	// the radio_tick finishes it
 		if (p25_tx) return 0;
 		if (nx_tx == 1) { nxdntx_stop(); nx_tx = 2; return 0; }
@@ -1318,7 +1325,7 @@ int radio_ptt(int down)
 		if (nx_tx == 7) { dstartx_stop(); nx_tx = 8; return 0; }
 		if (nx_tx == 9) { dpmrtx_stop(); nx_tx = 10; return 0; }	// 1.7: dPMR (the superframe, then the end frame)
 		if (nx_tx) return 0;
-		if (dmr_active()) { dmr_tx(0, 0, 0, 0, 0, 0); txing = 0; rv.tx = 0; changed = 1; return 0; }
+		if (dmr_active()) { dmr_tx(0, 0, 0, 0, 0, 0); txing = 0; rv.tx = 0; changed = 1; ptt_b_done(); return 0; }
 		if (bursting) radio_burst(0);
 		if (dtmf_ms) { c7_dtmf(0, 0); dtmf_ms = 0; }
 		if (mdc_mode & 2) mdc_send(0x00);		// MDC-1200 PTT ID at the end
@@ -1345,6 +1352,7 @@ int radio_ptt(int down)
 		rf_tx_off();
 		txing = 0; rv.tx = 0;
 		tune();
+		ptt_b_done();
 		return 0;
 	}
 	// test4: PTT pressed again while the last digital over still sends its end: a new over follows it (until now the
@@ -1477,6 +1485,19 @@ int radio_ptt(int down)
 	txing = 1; tx_ms = 0; rv.tx = 1; rv.rx = 0;
 	changed = 1;
 	if (mdc_mode & 1) { delay_ms(60); mdc_send(0x80); }	// MDC-1200 PTT ID at the start
+	return 1;
+}
+int radio_ptt_other(int down)	// the other side (what dual watch listens to) on the air while down
+{
+	if (!down) {
+		int r = radio_ptt(0);
+		if (!txing) ptt_b_done();
+		return r;
+	}
+	if (txing) return 0;
+	if (!on_b) { sb_make(); side_get(&sa); side_put(&sb); on_b = 1; b_peek = 0; tune(); }
+	ptt_keep_b = 1;
+	if (!radio_ptt(1)) { ptt_b_done(); return 0; }
 	return 1;
 }
 void radio_burst(int on)
@@ -2233,14 +2254,15 @@ void radio_tick(uint32_t ms)
 			if (talking) why = "Transmit stopped (no slots)";
 			nx_end = 0; nx_tx = 0; txing = 0; rv.tx = 0; changed = 1;
 			tune();
-			if (ptt_again && !talking) { ptt_again = 0; radio_ptt(1); }	// test4: PTT held again meanwhile
+			if (ptt_keep_b) ptt_b_done();
+			else if (ptt_again && !talking) { ptt_again = 0; radio_ptt(1); }	// test4: PTT held again meanwhile
 		}
 		return;
 	}
 	if (text_tx) {				// a WaveX text packet on the physical layer
 		phy_poll();
 		static uint32_t tt; tt += ms;
-		if (!phy_busy() || tt > 6000) { if (phy_busy()) phy_abort(); tt = 0; text_tx = 0; txing = 0; rv.tx = 0; changed = 1; tune(); }
+		if (!phy_busy() || tt > 6000) { if (phy_busy()) phy_abort(); tt = 0; text_tx = 0; txing = 0; rv.tx = 0; changed = 1; tune(); ptt_b_done(); }
 		return;
 	}
 	if (p25_tx) {				// P25 transmit: encode, build units, the physical layer sends them
@@ -2256,7 +2278,8 @@ void radio_tick(uint32_t ms)
 				end_ms = 0;
 				p25_tx = 0; txing = 0; rv.tx = 0; changed = 1;
 				tune();
-				if (ptt_again) { ptt_again = 0; radio_ptt(1); }	// test4: PTT held again meanwhile
+				if (ptt_keep_b) ptt_b_done();
+				else if (ptt_again) { ptt_again = 0; radio_ptt(1); }	// test4: PTT held again meanwhile
 			}
 		} else if (p25_tx == 1 && !phy_busy()) {	// the watchdog stopped it
 			// test4: PTT is still held: key up again (a new header, the voice goes on after a short gap), up to three
@@ -2269,6 +2292,7 @@ void radio_tick(uint32_t ms)
 			}
 			p25_tx = 0; txing = 0; rv.tx = 0; changed = 1; why = "Transmit stopped (no slots)";
 			tune();
+			ptt_b_done();
 		}
 		return;
 	}
@@ -2360,6 +2384,7 @@ void radio_tick(uint32_t ms)
 			why = dmr_tx_failed() == 2 ? "Repeater lost" : dmr_tx_failed() ? "Repeater didn't answer" : sms_tx == 2 ? "Position sent" : sms_tx == 4 ? "" : sms_tx == 3 ? "Call update sent" : sms_tx ? "Message sent" : "Transmission ended";
 			if (sms_tx == 1) text_sent(!dmr_tx_failed());
 			sms_tx = 0;
+			ptt_b_done();
 			return;
 		}
 		if (txing && dmr_tx_woke_take()) { why = "Repeater OK"; rpt_ok = 1; changed = 1; if (rpt_st) rpt_st = 2; }

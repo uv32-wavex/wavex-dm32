@@ -77,14 +77,19 @@ static void keys11_tick(uint32_t ms)
 		pend_ms += ms;
 		if (pend_ms >= 700 && !pend_fired) {
 			int ls = long_setting(pend_key); pend_fired = 1;
-			if (ls >= 0 && settings[ls].v) key_action(settings[ls].v);
+			if ((pend_key == K_SK1 || pend_key == K_SK2) && ls >= 0 && settings[ls].v == ACT_PTTB) pttb_begin();
+			else if (ls >= 0 && settings[ls].v) key_action(settings[ls].v);
 			else if (pend_key == K_SK1 && screen == S_HOME && radio_is_vfo()) { if (rv.scan) radio_scan(0); to_channels(); home_draw(); if (!radio_is_vfo()) ch_note(); }	// 1.3
 			else if (pend_key == K_SK1 && screen == S_HOME && radio_zone_ch_jump()) { home_draw(); ch_note(); }
 		}
 		return;
 	}
 	int k = pend_key; pend_key = 0;
-	if (pend_fired) return;
+	if (pend_fired) {
+		int ls = long_setting(k);
+		if ((k == K_SK1 || k == K_SK2) && ls >= 0 && settings[ls].v == ACT_PTTB) pttb_end();
+		return;
+	}
 	// 1.1.2: a quick SK1 press does the "SK1 key" action when one is set, also with an "SK1 hold" action (it fell back
 	// to the default job then, whatever SK1 key said)
 	if (k == K_SK1 && settings[SET_SK1K].v && screen == S_HOME) { key_action(settings[SET_SK1K].v); return; }

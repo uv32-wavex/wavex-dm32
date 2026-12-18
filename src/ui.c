@@ -132,6 +132,7 @@ static char *put_fix(char *p, int32_t v, int decimals)	// 4071280, 5 -> "40.7128
 static const char *mode_name(int m) { static const char *n[] = { "FM", "DMR", "P25", "NXDN", "NXDN96", "dPMR", "YSF", "M17", "D-STAR", "SSB", "AM" }; return n[m >= 0 && m < 11 ? m : 0]; }
 static char *put_tone(char *p, uint16_t t);	// (wx11.inc)
 static int side_b_now(void);
+static int pttb_hold;		// SK1 / SK2 hold is transmitting on side B
 static color_t mode_color(int m) { static const color_t c[] = { C_GREEN, C_BLUE, C_PURPLE, C_ORANGE, C_ORANGE, C_TEAL, C_PINK, C_RED, C_CYAN, C_YELLOW }; return c[m >= 0 && m < 10 ? m : 0]; }
 
 static uint8_t lt_day, lt_month, lt_year, lt_dst, time_known;
@@ -183,6 +184,11 @@ static const char *const v_track[] = { "Off", "Every 10 s", "Every 30 s", "Every
 static const char *const v_satalarm[] = { "Off", "5 min before", "10 min before" };
 static const char *const v_keyact[] = { "Default", "FM radio", "Flashlight", "Monitor", "Scan", "Call app", "S-meter", "VFO / channel", "Next zone",
 	"TX power", "Key lock", "Dual watch", "Text app", "GPS", "Weather", "Find channel", "Quick settings" };	// (16: PR #153)
+// SK1 hold and SK2 hold only: the same list, plus PTT B (kept last so Quick settings stays 16)
+static const char *const v_holdb[] = { "Default", "FM radio", "Flashlight", "Monitor", "Scan", "Call app", "S-meter", "VFO / channel", "Next zone",
+	"TX power", "Key lock", "Dual watch", "Text app", "GPS", "Weather", "Find channel", "Quick settings", "PTT B" };
+#define ACT_PTTB ((int)(sizeof v_holdb / sizeof v_holdb[0]) - 1)
+_Static_assert(sizeof v_keyact / sizeof v_keyact[0] == 17 && ACT_PTTB == 17, "PTT B is the extra SK hold");
 static const uint32_t callch_hz[] = { 441000000, 446075000, 446500000, 433450000 };
 static const char *const v_apo[] = { "Off", "30 min", "1 h", "2 h", "4 h" };
 // Time zones by name, with daylight saving worked out from the date (US and European rules)
@@ -336,8 +342,8 @@ static setting_t settings[NSET] = {
 	[SET_SATALARM] = { "Pass alarm", IC_SAT, C_ORANGE, 3, v_satalarm, 0 },
 	[SET_TALIAS] = { "Send alias", IC_CONTACTS, C_GREEN, 2, v_onoff, 0 },
 	[SET_SK1K] = { "SK1 key", IC_RADIO, C_BLUE, 17, v_keyact, 0 },
-	[SET_SK1L] = { "SK1 hold", IC_RADIO, C_TEAL, 17, v_keyact, 0 },
-	[SET_SK2L] = { "SK2 hold", IC_RADIO, C_TEAL, 17, v_keyact, 16 },	// (PR #153: Quick settings on a new radio)
+	[SET_SK1L] = { "SK1 hold", IC_RADIO, C_TEAL, (uint8_t)(sizeof v_holdb / sizeof v_holdb[0]), v_holdb, 0 },
+	[SET_SK2L] = { "SK2 hold", IC_RADIO, C_TEAL, (uint8_t)(sizeof v_holdb / sizeof v_holdb[0]), v_holdb, 16 },	// (PR #153: Quick settings on a new radio)
 	[SET_P1L] = { "P1 hold", IC_RADIO, C_PURPLE, 17, v_keyact, 0 },
 	[SET_P2L] = { "P2 hold", IC_RADIO, C_PURPLE, 17, v_keyact, 0 },
 	[SET_TRIM] = { "Freq trim", IC_SCOPE, C_TEAL, 11, v_trim, 0 },
@@ -836,7 +842,7 @@ static void home_name(void)
 	char t[80];
 	if (rv.dual == 2 && !rv.tx) { char *p = put_s(t, side_b_now() ? "A: " : "B: "); put_s(p, rv.name); }	// (the other side on the receiver: its own state, so its own name)
 	else if (fm_on) put_s(t, "FM RADIO ON");
-	else put_s(t, rv.tx ? (rv.vox ? "VOX TX" : "TX") : rv.ch ? rv.name : side_b_now() ? "VFO-B" : "VFO-A");	// 1.2: VOX says it keyed (Discord); 1.7 (PR #180, EA7JRS): which VFO
+	else put_s(t, rv.tx ? (pttb_hold ? "TX B" : rv.vox ? "VOX TX" : "TX") : rv.ch ? rv.name : side_b_now() ? "VFO-B" : "VFO-A");	// 1.2: VOX says it keyed (Discord); 1.7 (PR #180, EA7JRS): which VFO
 	// 1.7: a name too long for the line in the small size, then cut with ".." (it was cut through a letter at the dot)
 	const font_t *f = &f_med; int dy = 0;
 	t[60] = 0; if (gfx_text_w(f, t) > 178) { f = &f_small; dy = 3; fit_dots(f, t, 178); }
@@ -900,7 +906,7 @@ static void home_pills(void)
 	else if (rv.ch) put_u(ch, rv.ch, 3, '0'); else put_s(ch, "VFO");
 	if (radio_monitoring()) { put_s(sq, "MON"); put_s(sq2, "MON"); }
 	else { p = put_s(sq, "SQ "); put_u(p, (uint32_t)radio_sq_now(), 1, '0'); p = put_s(sq2, "SQ"); put_u(p, (uint32_t)radio_sq_now(), 1, '0'); }	// the channel's own squelch
-	const char *lab[4] = { (side_b_now() ^ (rv.dual == 2)) ? "B" : "A", ch, sq, rv.am ? "AM" : mode_name(rv.mode) };
+	const char *lab[4] = { ((side_b_now() ^ (rv.dual == 2)) || (pttb_hold && rv.tx)) ? "B" : "A", ch, sq, rv.am ? "AM" : mode_name(rv.mode) };
 	const color_t col[4] = { C_RED, rv.scan ? C_RED : C_BLUE, C_ORANGE, rv.am ? C_YELLOW : mode_color(rv.mode) };
 	static const struct { uint8_t small, mode_small, pad, gap, brief; } lay[] = {
 		{ 0, 0, 8, 5, 0 }, { 0, 0, 6, 4, 0 }, { 0, 1, 6, 4, 0 }, { 1, 1, 5, 4, 0 }, { 1, 1, 4, 3, 0 }, { 1, 1, 4, 3, 1 } };
@@ -1231,7 +1237,7 @@ static void home_side_b(void)
 	} else {
 		// the side not on the receiver: while dual watch has the other side on it, the side it will come back to; its
 		// mode and what it listens for (tone or code; DMR colour code, slot, talk group)
-		int heard = rv.dual == 2, b = side_b_now() ^ heard;	// (b: this card is side A)
+		int heard = rv.dual == 2 || (pttb_hold && rv.tx && radio_on_b()), b = side_b_now() ^ heard;	// (b: this card is side A)
 		{ char lb[80], *q = put_s(lb, b ? "SIDE A" : "SIDE B");
 		  put_s(q, heard ? "  (back after the other)" : rv.dual ? "  (dual watch on)" : "  (* swaps)");
 		  SB_FIT(&f_small, 14, B_Y + 6, lb, heard ? C_ORANGE : rv.dual ? C_TEAL : C_DIM); }
@@ -3444,6 +3450,8 @@ static void dmrchk_key(int k)
 	dmrchk_draw(0);
 }
 
+static void pttb_begin(void);
+static void pttb_end(void);
 #include "wx11.inc"
 static void wp_multitap(char *s, int max, int k) { multitap(s, max, k); }	// 1.7: the waypoints' names (extras.inc)
 static void wp_tap_reset(void) { mt_tap = -1; }
@@ -4506,10 +4514,42 @@ void ui_redraw(void)
 static void fm_toggle(void);
 static void scope_off_for_tx(void);
 static void home_live(void);
+// SK1 hold / SK2 hold = PTT B: from 0.7 s until release, talk on side B. A short press stays the key's own job.
+static void pttb_begin(void)
+{
+	int ok;
+	if ((screen == S_PIN && !pin_new) || rv.tx || pttb_hold) return;
+	radio_wake();
+	if (side_b_now()) {
+		if (fm_on) fm_toggle();
+		scope_off_for_tx();
+		ok = radio_ptt(1);
+	} else if (saved.x[140] != 0xB1) {
+		toast("Side B is not set");
+		return;
+	} else {
+		if (fm_on) fm_toggle();
+		scope_off_for_tx();
+		ok = radio_ptt_other(1);
+	}
+	if (!ok) { toast(radio_tx_why()); return; }
+	pttb_hold = 1;
+	if (screen == S_HOME) home_live();
+	else toast("TX B");
+}
+static void pttb_end(void)
+{
+	if (!pttb_hold) return;
+	pttb_hold = 0;
+	if (side_b_now()) { if (rv.tx) radio_ptt(0); }
+	else radio_ptt_other(0);
+	if (screen == S_HOME) home_live();
+}
 // PTT latch (Settings): one press starts, the next stops; only with a TX limit set, so it never talks for ever
 static int latch_on(void) { return settings[SET_LATCH].v && settings[SET_TOT].v; }
 void ui_ptt(int down)
 {
+	if (pttb_hold) return;		// side B's key owns this transmission
 	if (down) radio_wake();
 	if (screen == S_PIN && !pin_new) return;		// locked until the PIN
 	if (latch_on()) { if (!down) return; down = !rv.tx; }
@@ -4841,6 +4881,7 @@ static void ui_key2(int k)
 	if (key_lock) {				// 1.5: a key whose hold job is Key lock unlocks too, held again
 		int ls = long_setting(k);
 		if (ls >= 0 && settings[ls].v == 10 && keys11_key(k)) return;
+		if (ls >= 0 && (k == K_SK1 || k == K_SK2) && settings[ls].v == ACT_PTTB && keys11_key(k)) return;
 		if (k != K_BACK) toast(ls >= 0 && settings[ls].v == 10 ? "Hold it to unlock" : "Hold Back to unlock");
 		return;
 	}
