@@ -57,12 +57,91 @@ static void stack_watch(void)
 static void read_battery(void)
 {
 	int mv = battery_mv();
-	{ extern int ui_batt_trim_mv(void); if (mv > 1000) mv += ui_batt_trim_mv(); }	// Settings > Lock & power > Battery trim
+	if (mv > 1000) mv += ui_batt_trim_mv();	// Settings > Lock & power > Battery trim
 	rv.battery_raw = (int16_t)battery_raw; rv.battery_ok = (uint8_t)battery_flag;
 	if (mv < 4000 || mv > 10000) return;		// not a plausible 2-cell pack: keep the last value
 	rv.battery_mv = (uint16_t)mv;
 	int pct = (mv - 6600) * 100 / (8300 - 6600);	// 6.6 V empty .. 8.3 V full
 	rv.battery = (uint8_t)(pct < 0 ? 0 : pct > 100 ? 100 : pct);
+}
+
+typedef struct {
+	int lit, encoder_b;
+	int ptt_down, ptt_scans;
+	int held_key, key_scans;
+	uint32_t held_ms, idle_ms;
+} front_panel_t;
+
+static int panel_wake(front_panel_t *panel)
+{
+	if (panel->lit) return 0;
+	panel->lit = 1;
+	backlight(1);
+	return 1;
+}
+
+static void panel_poll_knob(front_panel_t *panel)
+{
+	int b = pin_get(PIN_ENC_B) ? 1 : 0, a = pin_get(PIN_ENC_A) ? 1 : 0;
+	if (panel->encoder_b >= 0 && panel->encoder_b != b) {
+		if (!panel_wake(panel)) ui_knob(a == b ? -1 : 1);
+		panel->idle_ms = 0;
+	}
+	panel->encoder_b = b;
+}
+
+static int panel_scan(front_panel_t *panel)
+{
+	int key = keys_scan();
+	ui_key_raw(key);
+	// PTT has its own pin, shared with the cable's RX line. Two scans confirm a change.
+	int down = !pin_get(PIN_PTT) && !port_ptt_masked();
+	if (down == panel->ptt_down) panel->ptt_scans = 0;
+	else if (++panel->ptt_scans >= 2) {
+		panel->ptt_down = down;
+		panel->ptt_scans = 0;
+		if (down) panel_wake(panel);
+		ui_ptt(down);
+	}
+	return key == K_PTT ? K_NONE : key;
+}
+
+static void panel_update_backlight(front_panel_t *panel, int key, uint32_t ms)
+{
+	uint32_t limit = ui_backlight_ms();
+	if (!panel->lit && rv.rx && ui_wake_on_signal()) { panel_wake(panel); panel->idle_ms = 0; }
+	if (ui_pc_active()) { panel->idle_ms = 0; panel_wake(panel); }
+	if (ui_page_wake()) { panel_wake(panel); panel->idle_ms = 0; }
+	if (key != K_NONE || panel->ptt_down) panel->idle_ms = 0;
+	else {
+		panel->idle_ms += ms;
+		if (panel->lit && limit && panel->idle_ms > limit) { panel->lit = 0; backlight(0); }
+	}
+}
+
+static void panel_update_leds(const front_panel_t *panel, uint32_t ms)
+{
+	static int g_on, r_on;
+	int f = ui_led_flags(), g, r;
+	led_in_t in = { (uint8_t)ui_led_mode(), rv.tx, rv.rx, rv.blocked, (uint8_t)(f & 1), (uint8_t)((f >> 1) & 1), (uint8_t)radio_scanning(),
+		(uint8_t)(rv.battery_mv && rv.battery < 15), (uint8_t)panel->lit };
+	led_step(&in, ms, &g, &r);
+	if (r != r_on) { r_on = r; pin_out(PIN_LED_RED, r); }
+	if (g != g_on) { g_on = g; pin_out(PIN_LED_GREEN, g); }
+}
+
+static void panel_dispatch_key(front_panel_t *panel, int key, uint32_t ms)
+{
+	if (key != panel->held_key) {
+		panel->held_key = key;
+		panel->key_scans = 0;
+	} else if (key != K_NONE && ++panel->key_scans == 2) {
+		if (!panel_wake(panel)) ui_key(key);
+		panel->held_ms = 0;
+	} else if (key == K_UP || key == K_DOWN || key == K_P1 || key == K_P2) {
+		panel->held_ms += ms;
+		if (panel->held_ms > 500 && panel->key_scans % 8 == 0 && panel->lit) ui_key(key);
+	}
 }
 
 int main(void)
@@ -111,23 +190,13 @@ int main(void)
 	if (ui_watchdog_on() && keys_scan() != K_SK2) wd_start();
 	uint32_t up_ms = 0;
 
-	int held = K_NONE, count = 0, lit = 1, off_scans = 0;
-	uint32_t last = millis(), held_ms = 0, idle_ms = 0, batt_ms = 0;
+	front_panel_t panel = { .lit = 1, .encoder_b = -1, .held_key = K_NONE };
+	int off_scans = 0;
+	uint32_t last = millis(), batt_ms = 0, apo_ms = 0;
 	for (;;) {
 		gps_poll();
 		port_poll();
-		// the channel knob, read on every pass (not by interrupt): one step for each change of B, the way by A
-		{
-			static int enc_b = -1;
-			int eb = pin_get(PIN_ENC_B) ? 1 : 0, ea = pin_get(PIN_ENC_A) ? 1 : 0;
-			if (enc_b < 0) enc_b = eb;
-			else if (eb != enc_b) {
-				enc_b = eb;
-				if (!lit) { lit = 1; backlight(1); }
-				else ui_knob(ea == eb ? -1 : 1);
-				idle_ms = 0;
-			}
-		}
+		panel_poll_knob(&panel);
 		uint32_t now = millis(), dt = now - last;
 		{ static uint32_t pk; if (now - pk >= 3) { pk = now; rf_sub_peek(); } }	// 1.2.1: tone / code flags, every 3 ms
 		if (dt < 10) continue;
@@ -142,50 +211,13 @@ int main(void)
 		off_scans = pin_get(PIN_PWR_SENSE) ? off_scans + 1 : 0;
 		if (off_scans > 30) { if (rf_transmitting()) radio_ptt(0); track_flush(); settings_flush(); power_off(); }	// knob off 0.3 s
 		settings_tick(dt);
-		int k = keys_scan();
-		ui_key_raw(k);
-		// PTT: its own pin, read every scan, two scans to change (it shares the cable's RX line)
-		static int ptt_now, ptt_n;
-		int p = !pin_get(PIN_PTT) && !port_ptt_masked();	// the PC talking on the line is not PTT
-		if (p != ptt_now) { if (++ptt_n >= 2) { ptt_now = p; ptt_n = 0; if (!lit && p) { lit = 1; backlight(1); } ui_ptt(p); } }
-		else ptt_n = 0;
-		if (k == K_PTT) k = K_NONE;
-		// backlight: off after the Settings time with no key; the first key only wakes it
-		uint32_t limit = ui_backlight_ms();
-		static uint32_t apo_ms;			// Auto power off: no key, no PTT, nothing heard for this long
-		{ extern int ui_wake_on_signal(void); if (!lit && rv.rx && ui_wake_on_signal()) { lit = 1; backlight(1); idle_ms = 0; } }	// Dim, wake on signal
-		{ extern int ui_pc_active(void); if (ui_pc_active()) { idle_ms = 0; if (!lit) { lit = 1; backlight(1); } } }	// 1.3.1: the PC at work: the screen lit
-		{ extern int ui_page_wake(void); if (ui_page_wake()) { if (!lit) { lit = 1; backlight(1); } idle_ms = 0; } }	// a new page: screen on
-		if (k == K_NONE && !ptt_now) { idle_ms += dt; if (lit && limit && idle_ms > limit) { lit = 0; backlight(0); } }
-		else idle_ms = 0;
-		{	// 1.2: the top LED as on the stock firmware: green while receiving, red while transmitting; and with "RX/TX + blink"
-			// a short green blink every 5 s while the screen is dim, so you can see the radio is on (GitHub #24). With "All"
-			// (led.h) also emergencies, a muted signal, something unread, a scan and a low battery
-			extern int ui_led_mode(void); extern int ui_led_flags(void);
-			static int g_on, r_on;
-			int f = ui_led_flags(), g, r;
-			led_in_t in = { (uint8_t)ui_led_mode(), rv.tx, rv.rx, rv.blocked, (uint8_t)(f & 1), (uint8_t)((f >> 1) & 1), (uint8_t)radio_scanning(),
-				(uint8_t)(rv.battery_mv && rv.battery < 15), (uint8_t)lit };
-			led_step(&in, dt, &g, &r);
-			if (r != r_on) { r_on = r; pin_out(PIN_LED_RED, r); }
-			if (g != g_on) { g_on = g; pin_out(PIN_LED_GREEN, g); }
-		}
-		if (k != K_NONE || ptt_now || rv.rx) apo_ms = 0;
+		int key = panel_scan(&panel);
+		panel_update_backlight(&panel, key, dt);
+		panel_update_leds(&panel, dt);
+		if (key != K_NONE || panel.ptt_down || rv.rx) apo_ms = 0;
 		else if (ui_apo_ms() && (apo_ms += dt) > ui_apo_ms()) { track_flush(); settings_flush(); power_off(); }
 		if (ui_sleep_due() && !rf_transmitting()) { track_flush(); settings_flush(); power_off(); }	// 1.1: the sleep timer
 		track_tick(dt);
-		if (k == held) {
-			if (k != K_NONE && ++count == 2) {
-				if (!lit) { lit = 1; backlight(1); }
-				else ui_key(k);
-				held_ms = 0;
-			} else if (k == K_UP || k == K_DOWN || k == K_P1 || k == K_P2) {
-				held_ms += dt;
-				if (held_ms > 500 && count % 8 == 0 && lit) ui_key(k);
-			}
-		} else {
-			held = k;
-			count = 0;
-		}
+		panel_dispatch_key(&panel, key, dt);
 	}
 }

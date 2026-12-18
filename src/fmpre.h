@@ -4,7 +4,7 @@
 // is just 0..count-1.
 #pragma once
 #include <stdint.h>
-// 1.5.1: 8 slots in saved.x[169..177] (ui.c FMP_AT). 1.5 kept 10 in x[166..177], where its last three Settings rows
+// 1.5.1: 8 slots in saved.x[169..177] (FMP_AT). 1.5 kept 10 in x[166..177], where its last three Settings rows
 // (Roger level, DMR replies, Text format) are kept too: every power-on wrote those rows over the first presets
 #define FMP_N 8
 #define FMP_BYTES 9

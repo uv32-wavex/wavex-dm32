@@ -17,4 +17,4 @@ void inbox_add(int type, const char *from, const char *text);
 int inbox_unread(void);
 void inbox_read(int i);			// shown: no longer new
 const char *inbox_type_name(int type);	// "APRS", "POCSAG"...
-void inbox_clock(int hour, int minute, uint32_t minutes);	// the radio's clock (ui.c, every minute): stamps and the ten-minute check
+void inbox_clock(int hour, int minute, uint32_t minutes);	// the UI publishes the radio's clock for stamps and the ten-minute check

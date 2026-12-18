@@ -54,7 +54,7 @@ extern dmr_cap_t dmr_cap;
 typedef struct { uint32_t src, dst; uint8_t group, mine, unread, st; uint16_t at; char text[64]; } dmr_msg_t;
 enum { DMR_ST_SENDING = 1, DMR_ST_SENT, DMR_ST_FAILED };
 extern dmr_msg_t dmr_msgs[DMR_NMSG];	// the last texts heard (and sent), oldest first
-extern uint16_t dmr_clock_min;		// the radio's clock, minutes of the day (set by ui.c): the time on each text
+extern uint16_t dmr_clock_min;		// the radio's clock, minutes of the day (published by the UI tick): the time on each text
 extern int dmr_nmsg;
 extern uint32_t dmr_msg_seq;
 typedef struct { uint32_t src, dst, seq; char kind; } dmr_sig_t;
