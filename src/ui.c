@@ -951,13 +951,16 @@ static int mic_seg_now(void)
 	int n = 0; while (v) { n++; v >>= 1; }
 	return n > 15 ? 15 : n;
 }
+static int8_t pk_lv; static uint16_t pk_ms;	// the S-meter peak, held for 2 s
 static void home_meter(void)
 {
 	int lv = rv.tx ? (mic_seg >= 0 ? mic_seg : 5 + 5 * settings[SET_POWER].v) : rv.level;	// transmitting: the power level in red (FM: the mic, EA7JRS #76)
 	if (home_full) gfx_fill(10, METER_Y - 2, 204, 21, C_CARD);	// the segments are drawn over what they were
+	// the peak held: the highest segment of the last 2 s stays lit after the signal drops (the tick below lets it go)
+	if (rv.tx) pk_lv = 0; else if (lv >= pk_lv) { pk_lv = (int8_t)lv; pk_ms = 0; }
 	for (int i = 0; i < 15; i++) {
 		color_t c = rv.tx ? (mic_seg >= 0 ? s_col[i] : C_RED) : rv.blocked ? C_DIM : s_col[i];	// 1.3: grey: a signal the tone or code keeps muted
-		if (i >= lv) c = gfx_blend(c, C_CARD, 2);
+		if (i >= lv && i != pk_lv - 1) c = gfx_blend(c, C_CARD, 2);
 		int h = i < 9 ? 9 : 12;
 		gfx_round(s_seg_x(i), METER_Y + 10 - h, 10, h, 2, c, C_CARD);
 	}
@@ -5102,6 +5105,7 @@ void ui_tick(uint32_t ms)
 	  t_lv = rv.level; t_rx = rv.rx; t_bl = rv.blocked; }
 	if (live_acc >= 100 && !toast_ms) {
 		live_acc = 0;
+		if (pk_lv > rv.level && (pk_ms += 100) >= 2000) { pk_lv = 0; if (screen == S_HOME && !entry[0] && !chn_entry[0]) home_meter(); }	// the peak let go
 		{ int m = mic_seg_now(); if (m != mic_seg) { mic_seg = m; if (screen == S_HOME && !entry[0] && !chn_entry[0]) home_meter(); } }	// EA7JRS (#76): the mic, 10 times a second
 		if (radio_changed()) {
 			if (screen == S_HOME && !entry[0] && !chn_entry[0]) {
