@@ -376,10 +376,12 @@ static int aprs_type(int k, char *buf, int *len, int max, int call)	// 1 if the 
 }
 
 // ---- Setup ----
-enum { ASU_BEACON, ASU_SB, ASU_FMT, ASU_FEC, ASU_SYM, ASU_ALT, ASU_DAO, ASU_MICE, ASU_DIGI, ASU_STATUS, ASU_QUERY, ASU_CHIME, ASU_QUIET, ASU_TXD,
+enum { ASU_BEACON, ASU_SB, ASU_FMT, ASU_FEC, ASU_SYM, ASU_ALT, ASU_DAO, ASU_MICE, ASU_DIGI, ASU_STATUS, ASU_QUERY, ASU_CHIME, ASU_POPT, ASU_QUIET, ASU_TXD,
        ASU_COMMENT, ASU_STATTXT, ASU_CALL, ASU_EMERG, ASU_EAISIG, ASU_MANDOWN, ASU_EAIMIN, ASU_TOUT, ASU_TKM, ASU_TPOLL, N_ASU };
+static const char *const v_popt[7] = { "Default", "2 s", "5 s", "10 s", "30 s", "60 s", "Until a key" };
+static uint32_t pop_ms(uint32_t def) { static const uint32_t t[7] = { 0, 2000, 5000, 10000, 30000, 60000, 3600000 }; uint32_t v = t[aprs_cfg.pop_t % 7]; return v ? v : def; }
 static const char *const asu_name[N_ASU] = { "Beacon", "Smart profile", "Format", "FEC", "Symbol", "Altitude",
-	"DAO precision", "Mic-E status", "Digipeater", "Status beacon", "Answer queries", "Message chime", "Packet sound", "TX delay",
+	"DAO precision", "Mic-E status", "Digipeater", "Status beacon", "Answer queries", "Message chime", "Notice time", "Packet sound", "TX delay",
 	"Comment", "Status text", "Callsign", "Emergency", "Emerg. signal", "Man down", "Emerg. lasts",
 	"Group: OUT after", "Group: max dist.", "Group: poll" };
 static const char *const aprs_fmt_names[FMT_N] = { "Plain", "Compressed", "Mic-E" };
@@ -403,6 +405,7 @@ static void asu_row(int i, char *a, char *b)
 	case ASU_STATUS: { static const char *const n[N_STATUS_EVERY] = { "Off", "Each one", "1 in 3", "1 in 6" }; strcpy(b, n[aprs_cfg.status_n]); break; }
 	case ASU_QUERY: strcpy(b, aprs_cfg.queries ? "On" : "Off"); break;
 	case ASU_CHIME: strcpy(b, aprs_cfg.alert ? "On" : "Off"); break;
+	case ASU_POPT: strcpy(b, v_popt[aprs_cfg.pop_t % 7]); break;
 	case ASU_QUIET: strcpy(b, aprs_cfg.quiet ? "Off" : "On"); break;	// 1.5: packets on the speaker (Off: muted)
 	case ASU_TXD: p = put_u(b, aprs_txd_ms[aprs_cfg.txd], 1, ' '); put_s(p, " ms"); break;
 	case ASU_COMMENT: case ASU_STATTXT: {
@@ -478,6 +481,7 @@ static void asu_change(int dir)
 	case ASU_STATUS: CYC(aprs_cfg.status_n, N_STATUS_EVERY); break;
 	case ASU_QUERY: aprs_cfg.queries = !aprs_cfg.queries; break;
 	case ASU_CHIME: aprs_cfg.alert = !aprs_cfg.alert; break;
+	case ASU_POPT: CYC(aprs_cfg.pop_t, 7); break;
 	case ASU_QUIET: aprs_cfg.quiet = !aprs_cfg.quiet; break;
 	case ASU_TXD: CYC(aprs_cfg.txd, N_TXD); break;
 	case ASU_EAISIG: CYC(aprs_cfg.eai_local, 3); break;
@@ -901,7 +905,7 @@ static void aprs_banner(void)
 	p = put_s(t, "From "); put_s(p, m->call);
 	gfx_text(&f_small, 14, 36, t, C_TEXT, bg);
 	text_fit(&f_small, 14, 55, m->text, C_DIM, bg, SAFE_W - 14);
-	toast_ms = 5000;
+	toast_ms = pop_ms(5000);
 	if (aprs_cfg.alert) chime();
 }
 static void aprs_emerg_banner(const char *call)	// an emergency heard: a red banner over any screen, two chimes

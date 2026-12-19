@@ -86,7 +86,7 @@ typedef struct {
 	uint8_t team_out;	// index into aprs_team_out_min: OUT after so long unheard
 	uint8_t team_km;	// index into aprs_team_km: also OUT beyond this (0: any distance)
 	uint8_t team_poll;	// index into aprs_team_poll_min: a "ping" to whoever has been silent this long (0: none)
-	uint8_t spare1;		// (1.5: the tracker's "EAI <code>" by message is left out: no other station starts this radio transmitting)
+	uint8_t pop_t;		// how long a message notice stays (v_popt): 0 = default (5 s); was a 1.4/1.5 spare byte, 0 there
 	uint8_t eai_min;	// index into aprs_eai_min: how long a man-down emergency lasts
 	uint8_t eai_local;	// the signal on the channel while your emergency is on: 0 none, 1 beeps, 2 open microphone
 	uint8_t mandown;	// index into aprs_mandown_min: no key for this long starts the emergency (0: off)
