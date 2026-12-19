@@ -4617,7 +4617,7 @@ void ui_clean_start(void)	// a personal build kept clean (radio.c): the VFO's of
 #endif
 // ARS, the automatic repeater shift: the usual repeater split of a VFO frequency, as an index of the Offset row's
 // values (0: none), by the band plan of the region. Region 1 (the IARU plan): 2 m outputs 145.600-145.7875 MHz,
-// -600 kHz; 70 cm outputs 438.650-439.425 MHz, -7.6 MHz, and 430.025-430.375 MHz, +1.6 MHz (where a country uses
+// -600 kHz; 70 cm outputs 438.650-439.425 MHz, -7.6 MHz, 434.600-434.9875 MHz, -1.6 MHz (inputs 433.000-433.375), and 430.025-430.375 MHz, +1.6 MHz (where a country uses
 // them). Region 2, the US plan: 145.1-145.5 and 146.61-147.0 MHz -600 kHz, 147.0-147.4 MHz +600 kHz, 442-445 MHz
 // +5 MHz, 447-450 MHz -5 MHz. Region 3: only the 2 m splits it shares with the US plan (146.61-147.4 MHz, as in
 // Australia and New Zealand); its 70 cm splits differ from country to country.
@@ -4627,6 +4627,7 @@ static int auto_offs(int region, uint32_t hz)
 		if (hz >= 145600000 && hz < 145800000) return 2;	// -600k
 		if (hz >= 438650000 && hz < 439437500) return 6;	// -7.6M
 		if (hz >= 430025000 && hz < 430387500) return 7;	// +1.6M
+		if (hz >= 434600000 && hz < 434993750) return 8;	// -1.6M
 		return 0;
 	}
 	if (hz >= 146610000 && hz < 147000000) return 2;	// -600k

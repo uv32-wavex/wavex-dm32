@@ -3,7 +3,7 @@
 # Copyright (C) 2026 Manuel - EA7JRS
 # ARS, the automatic repeater shift, on the PC (needs build/sim): a frequency typed in the VFO takes the usual split of
 # the band plan of its region. "offs" prints the Offset row as its index: 0 Off, 1 +600k, 2 -600k, 3 +5M, 6 -7.6M,
-# 4 -5M, 7 +1.6M. Up / Down on the VFO: ARS follows. SIM_POKE: v4 the Offset row, x198 ARS (the automatic repeater shift), x156 the Region row (0 Auto, 1-3).
+# 4 -5M, 7 +1.6M, 8 -1.6M. Up / Down on the VFO: ARS follows. SIM_POKE: v4 the Offset row, x198 ARS (the automatic repeater shift), x156 the Region row (0 Auto, 1-3).
 sim=${SIM:-build/sim}; fails=0
 run() { SIM_FLASH=/nonexistent SIM_POKE="v0=0,x198=1,x156=$1" $sim "vfo:145000000 $2 # t:300 offs" /tmp/autooffs_test.rgb565 | tr -d '\n'; }
 raw() { SIM_FLASH=/nonexistent SIM_POKE="v0=0,x198=1,$1" $sim "$2" /tmp/autooffs_test.rgb565 | tr -d '\n'; }
@@ -13,6 +13,9 @@ check "Region 1, 145.7875: -600 kHz"          "$(run 1 '1 4 5 7 8 7 5')" "2|"
 check "Region 1, 145.500 (simplex): none"     "$(run 1 '1 4 5 5 0 0')"   "0|"
 check "Region 1, 438.800: -7.6 MHz"           "$(run 1 '4 3 8 8 0 0')"   "6|"
 check "Region 1, 430.200: +1.6 MHz"           "$(run 1 '4 3 0 2 0 0')"   "7|"
+check "Region 1, 434.775: -1.6 MHz"            "$(run 1 '4 3 4 7 7 5')"   "8|"
+check "Region 1, 434.500 (below the outputs): none" "$(run 1 '4 3 4 5 0 0')" "0|"
+check "Region 2, 434.775: none"               "$(run 2 '4 3 4 7 7 5')"   "0|"
 check "Region 1, 433.500 (simplex): none"     "$(run 1 '4 3 3 5 0 0')"   "0|"
 check "Region 1, 147.000 (not a repeater): none" "$(run 1 '1 4 7 0 0 0')" "0|"
 check "Region 2, 146.940: -600 kHz"           "$(run 2 '1 4 6 9 4 0')"   "2|"
