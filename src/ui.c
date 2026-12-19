@@ -2639,16 +2639,18 @@ static void fm_draw_rds(void)
 		n = (int)strlen(b); while (n && b[n - 1] == ' ') b[--n] = 0;
 	}
 	// each line in its own box, painted once (no clear first: the panel has no frame buffer, a cleared line blinks)
-	const font_t *f1 = &f_med; int y1 = 1; color_t c1 = C_TEXT;
-	if (a[0]) { if (gfx_text_w(&f_med, a) > FM_BOX_W) { f1 = &f_small; y1 = 4; fit_dots(f1, a, FM_BOX_W); } }
+	// the station name is the prominent top line now; the frequency sits below it (fm_draw_part)
+	const font_t *f1 = &f_big; int y1 = 8; color_t c1 = C_TEXT;
+	if (a[0]) { if (gfx_text_w(&f_big, a) > FM_BOX_W) { f1 = &f_med; y1 = 14;
+		if (gfx_text_w(&f_med, a) > FM_BOX_W) { f1 = &f_small; y1 = 16; fit_dots(f1, a, FM_BOX_W); } } }
 	else if (fm_on) {	// 1.5: how much RDS the chip hears here, so a station with none can be told from a weak one
 		uint16_t g = 0, c = 0; bcast_rds_counts(&g, &c);
 		if (!g) put_s(a, "Waiting for RDS: none heard yet");
 		else { p = put_s(a, "Waiting for RDS: "); p = put_u(p, g, 1, ' '); p = put_s(p, " heard, "); p = put_u(p, c, 1, ' '); put_s(p, " usable"); }
-		f1 = &f_tiny; y1 = 6; c1 = C_SEP; fit_dots(f1, a, FM_BOX_W);
+		f1 = &f_tiny; y1 = 18; c1 = C_SEP; fit_dots(f1, a, FM_BOX_W);
 	}
 	fit_dots(&f_tiny, b, FM_BOX_W);
-	gfx_text_box(f1, FM_BOX_X, 196, FM_BOX_W, 24, (FM_BOX_W - gfx_text_w(f1, a)) / 2, y1, a, c1, C_CARD);
+	gfx_text_box(f1, FM_BOX_X, 126, FM_BOX_W, 48, (FM_BOX_W - gfx_text_w(f1, a)) / 2, y1, a, c1, C_CARD);
 	gfx_text_box(&f_tiny, FM_BOX_X, 220, FM_BOX_W, 20, (FM_BOX_W - gfx_text_w(&f_tiny, b)) / 2, 4, b, C_DIM, C_CARD);
 }
 static void fm_draw_part(int full)
@@ -2699,10 +2701,10 @@ static void fm_draw_part(int full)
 		for (int i = 0; i < want; i++) { if (i == want - 1) *p++ = '.'; *p++ = i < fm_n ? fm_dig[i] : '-'; }
 		*p = 0;
 	} else { p = put_u(t, fm_khz / 1000, 1, ' '); *p++ = '.'; p = put_u(p, (fm_khz % 1000) / 100, 1, '0'); }
-	int w = gfx_text_w(&f_freq, t), x0 = (SAFE_W - w - 40) / 2;
-	{	// the frequency and "MHz" in one box, painted once (PR #162); "MHz" on the digits' baseline (1.7 UI pass)
-		gfx_item_t it[2] = { { &f_freq, (int16_t)x0, 130, fm_n ? C_ORANGE : fm_on ? C_TEXT : C_DIM, t }, { &f_small, (int16_t)(x0 + w + 6), 148, C_DIM, "MHz" } };
-		gfx_text_panel(FM_BOX_X, 126, FM_BOX_W, 48, C_CARD, it, 2);
+	int w = gfx_text_w(&f_med, t), x0 = (SAFE_W - w - 34) / 2;
+	{	// the frequency below the name, smaller now (the station name is the prominent line)
+		gfx_item_t it[2] = { { &f_med, (int16_t)x0, 196, fm_n ? C_ORANGE : fm_on ? C_TEXT : C_DIM, t }, { &f_small, (int16_t)(x0 + w + 4), 199, C_DIM, "MHz" } };
+		gfx_text_panel(FM_BOX_X, 196, FM_BOX_W, 24, C_CARD, it, 2);
 	}
 	if (fm_on) {
 		p = put_s(t, fm_stereo ? "Stereo   signal " : "Mono   signal ");
