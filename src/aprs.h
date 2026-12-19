@@ -112,6 +112,7 @@ void aprs_cfg_dirty(void);		// saved a moment later
 // ---- the radio's side ----
 void aprs_init(void);
 void aprs_samples(const int16_t *s, int n);	// 8 kHz receive audio
+void aprs_samples300(const int16_t *s, int n);	// 8 kHz receive audio (300 baud HF APRS)
 void aprs_heard_m17(const char *call, int32_t lat_e5, int32_t lon_e5, int type, int course, int speed_kmh, int alt_m, const char *text);	// EA7JRS: M17's GNSS META
 void aprs_inject(const char *tnc2, int kind);	// the simulators: a frame in TNC2 text as if heard (kind: RXK_*)
 void aprs_tick(uint32_t ms);		// from radio_tick: beacons, messages, acks, the digipeater, saving the settings

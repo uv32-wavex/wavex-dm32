@@ -1858,7 +1858,8 @@ static void pump(uint32_t ms)
 	// receive under the running DMR, garbled until the frequency changed. In DMR the route is left as it is (on, from FM
 	// before, it does no harm: only turning it on did); an app that needs the FM audio (SSTV) makes the channel FM first
 	int dmr = digital_now() == 1;
-	int want = dmr ? 0 : dec_mask | (rf.hz == aprs_freq || radio_kiss_here() ? DEC_APRS : 0)	// (EA7JRS, PR #107: and KISS on this channel)
+	int aprs_hf300 = !dmr && rv.mode == 9 && rf.hz < 30000000u;	// EA7JRS: HF APRS at 300 baud (SSB below 30 MHz); 1200 baud (FM) otherwise
+	int want = dmr ? 0 : dec_mask | (rf.hz == aprs_freq || radio_kiss_here() || aprs_hf300 ? DEC_APRS : 0)	// (EA7JRS, PR #107: and KISS; HF 300 bd on SSB)
 		 | (text_on == 2 && !digital_now() ? DEC_TEXT : 0)	// 1.2: Text alerts from the normal FM audio
 		 | (net_audio_on() && !digital_now() ? DEC_AUDIO : 0)	// someone listens on the computer
 		 | (noaa_ch(rf.hz) && !digital_now() ? DEC_SAME : 0);	// SAME on the NOAA channels
@@ -1879,7 +1880,7 @@ static void pump(uint32_t ms)
 	for (int k = 0; k < 4; k++) {		// 1.4: every half waiting (the interrupt takes them: c7000.c)
 	int n = c7_audio_half(buf);
 	if (!n) return;
-	if (want & DEC_APRS) aprs_samples(buf, n);
+	if (want & DEC_APRS) { if (aprs_hf300) aprs_samples300(buf, n); else aprs_samples(buf, n); }
 	if (want & DEC_PAGER) pager_feed(buf, n);
 	if (want & DEC_SSTV) sstv_samples(buf, n);
 	if ((want & DEC_AUDIO) && rf.open) net_audio(buf, n);	// only while the squelch is open

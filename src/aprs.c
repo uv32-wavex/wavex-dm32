@@ -627,6 +627,7 @@ static void team_message(const char *from, const char *text)
 	if (!strcmp(u, "PING") && !text[4] && aprs_cfg.queries) aprs_msg_send(from, "pong, 73!");
 }
 void aprs_samples(const int16_t *x, int n) { afsk_samples(x, n); }
+void aprs_samples300(const int16_t *x, int n) { afsk_samples300(x, n); }	// 300 baud HF APRS
 void aprs_inject(const char *tnc2, int kind)	// the simulators and the web emulator: a frame as if heard
 {
 	static uint8_t f[AX25_MAX];

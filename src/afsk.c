@@ -38,6 +38,17 @@ static const uint8_t by_tone[5] = { 0, 1, 3, 0, 2 };	// EA7JRS: 1 the tones each
 static slicer_t sl[AFSK_SLICERS];
 static ax25_fec_t fec0;			// FX.25 and IL2P on the first slicer; the other plain AX.25 (RAM)
 
+// ---- 300 baud HF APRS (1600 Hz mark / 1800 Hz space, 200 Hz shift, 8 kHz audio; 26.67 samples/bit) ----
+#define STEP_M300 858993459u		// 1600 / 8000 x 2^32
+#define STEP_S300 966367642u		// 1800 / 8000 x 2^32
+#define BIT_S300  161061274u		// 300 / 8000 x 2^32
+#define WIN300    27
+static int32_t m3i[WIN300], m3q[WIN300], s3i[WIN300], s3q[WIN300];
+static int32_t sm3i, sm3q, ss3i, ss3q, lp3, hi3, lo3, m3pk, s3pk;
+static uint32_t pm3, ps3;
+static int widx3;
+static slicer_t sl300;
+
 // the same frame from two slicers (or a digipeater's copy a moment later is a new frame: only 1 s here)
 static struct { uint16_t fcs, len; uint32_t at; } seen[6];
 static uint32_t pk_until; static uint8_t pk_done;	// (afsk_busy, below)
@@ -84,6 +95,9 @@ void afsk_init(afsk_frame_fn cb)
 	hsmi = hsmq = hssi = hssq = hlp = hhi = hlo = 0; hx[0] = hx[1] = hy[0] = hy[1] = 0; hmpk = hspk = hlp2 = hhi2 = hlo2 = 0;
 	memset(seen, 0, sizeof seen);
 	for (int i = 0; i < AFSK_SLICERS; i++) { memset(&sl[i], 0, sizeof sl[i]); ax25_rx_init(&sl[i].rx, i ? 0 : &fec0, got, 0); }
+	memset(m3i, 0, sizeof m3i); memset(m3q, 0, sizeof m3q); memset(s3i, 0, sizeof s3i); memset(s3q, 0, sizeof s3q);
+	sm3i = sm3q = ss3i = ss3q = lp3 = hi3 = lo3 = m3pk = s3pk = 0; pm3 = ps3 = 0; widx3 = 0;
+	memset(&sl300, 0, sizeof sl300); ax25_rx_init(&sl300.rx, 0, got, 0);
 }
 
 void afsk_samples(const int16_t *x, int n)
@@ -144,5 +158,36 @@ void afsk_samples(const int16_t *x, int n)
 			if (sym != z->last) { int32_t e = (int32_t)(z->clk - 0x80000000u); z->clk -= (uint32_t)(e / 4); z->last = sym; }
 			if (z->clk < before) { ax25_rx_bit(&z->rx, sym); if (!j) pk_bit(sym, &z->rx.h); }
 		}
+	}
+}
+
+
+// 300 baud HF APRS (1600 Hz mark / 1800 Hz space over SSB): one correlator pair with per-tone AGC, like the first
+// 1200-baud slicer, into a single plain-AX.25 receiver (300-baud HF does not carry FEC).
+void afsk_samples300(const int16_t *x, int n)
+{
+	for (int k = 0; k < n; k++, now++) {
+		int32_t v = x[k] >> 4;
+		sm3i -= m3i[widx3]; sm3q -= m3q[widx3]; ss3i -= s3i[widx3]; ss3q -= s3q[widx3];
+		m3i[widx3] = v * SIN(pm3) >> 14; m3q[widx3] = v * COS(pm3) >> 14;
+		s3i[widx3] = v * SIN(ps3) >> 14; s3q[widx3] = v * COS(ps3) >> 14;
+		sm3i += m3i[widx3]; sm3q += m3q[widx3]; ss3i += s3i[widx3]; ss3q += s3q[widx3];
+		widx3 = (widx3 + 1) % WIN300;
+		pm3 += STEP_M300; ps3 += STEP_S300;
+		int32_t am = sm3i < 0 ? -sm3i : sm3i, bm = sm3q < 0 ? -sm3q : sm3q;
+		int32_t as = ss3i < 0 ? -ss3i : ss3i, bs = ss3q < 0 ? -ss3q : ss3q;
+		int32_t m = am > bm ? am + bm / 2 : bm + am / 2;
+		int32_t s = as > bs ? as + bs / 2 : bs + as / 2;
+		if (m > m3pk) m3pk += (m - m3pk) >> 3; else m3pk -= m3pk >> 10;
+		if (s > s3pk) s3pk += (s - s3pk) >> 3; else s3pk -= s3pk >> 10;
+		int32_t mn = m3pk > 32 ? (m << 12) / m3pk : 0, sn = s3pk > 32 ? (s << 12) / s3pk : 0;
+		lp3 += (mn - sn - lp3) >> 2;
+		int32_t mid = (hi3 + lo3) / 2;
+		if (lp3 > mid) hi3 += (lp3 - hi3) >> 6; else lo3 += (lp3 - lo3) >> 6;
+		int sym = lp3 > mid;
+		uint32_t before = sl300.clk;
+		sl300.clk += BIT_S300;
+		if (sym != sl300.last) { int32_t e = (int32_t)(sl300.clk - 0x80000000u); sl300.clk -= (uint32_t)(e / 4); sl300.last = sym; }
+		if (sl300.clk < before) { ax25_rx_bit(&sl300.rx, sym); pk_bit(sym, &sl300.rx.h); }
 	}
 }
