@@ -2754,6 +2754,8 @@ static void fm_rds_tick(uint32_t ms)
 	int ta = rds_ta();
 	if (ta && !ta_was) toast_c("Traffic news", C_ORANGE);
 	ta_was = ta;
+	// Programme type 31, Alarm (EN 50067 annex F): an emergency announcement is on the air: said once (EA7JRS)
+	{ static uint8_t al_was; uint8_t al = (uint8_t)(rds_pty() == 31); if (al && !al_was) toast_c("RDS ALARM\nEmergency announcement", C_RED); al_was = al; }
 	{ int i = rds_on_traffic(); const rds_on_t *o = rds_on(i);
 	  if (o) { char t[40], *p = put_s(t, "Traffic: "); for (int k = 0; k < 8 && o->ps[k] != ' '; k++) *p++ = o->ps[k];
 	    uint8_t f = o->mapped ? o->mapped : o->af;

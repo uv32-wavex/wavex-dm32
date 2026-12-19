@@ -17,7 +17,7 @@ static uint16_t n_groups, n_clean;		// 1.5: groups heard since the tune, and tho
 // once the same block has come twice; PTY and the flags (block B) also want two alike
 static uint8_t pty, pty_cand, tp, ta, tp_cand, ta_cand;	// pty: the type + 1, 0 not known (no initial values: .data is full to its 1 KB step)
 static uint32_t ct_prev; static uint8_t ct_new; static uint32_t ct_mjd; static uint8_t ct_h, ct_m; static int8_t ct_off;
-static uint8_t af[RDS_NAF], n_af; static uint16_t af_cand;
+static uint8_t af[RDS_NAF], n_af; static uint16_t af_cand[8]; static uint8_t af_ci;	// (the last 8 pairs seen: a station sends its list in turn, a pair a group)
 static uint8_t rtp_grp; static uint16_t rtp_c, rtp_d; static uint8_t rtp_tag[2][3];	// the RT+ group type; [type, start, length] x2
 static uint16_t pi_now;			// the last PI read clean since the last retune (an AF's check)
 static rds_on_t on[RDS_NON]; static uint8_t on_ta_i, on_ta_new; static uint16_t eon_c[2];
@@ -30,7 +30,7 @@ void rds_reset(void)
 	memset(rds_rt, 0, sizeof rds_rt); memset(rt_cand, 0, sizeof rt_cand); rt_ab = rt_b = 0;
 	pi = pi_cand = 0; pi_n = 0; g_have = 0; call[0] = 0; n_groups = n_clean = 0;
 	pty = 0; pty_cand = 0; tp = ta = tp_cand = ta_cand = 0; ct_prev = 0; ct_new = 0;
-	n_af = 0; af_cand = 0; rtp_grp = 0; rtp_c = rtp_d = 0; memset(rtp_tag, 0, sizeof rtp_tag); pi_now = 0;
+	n_af = 0; memset(af_cand, 0, sizeof af_cand); af_ci = 0; rtp_grp = 0; rtp_c = rtp_d = 0; memset(rtp_tag, 0, sizeof rtp_tag); pi_now = 0;
 	memset(on, 0, sizeof on); on_ta_i = 0; on_ta_new = 0; eon_c[0] = eon_c[1] = 0;
 }
 void rds_retuned(void) { g_have = 0; pi_now = 0; rds_have = 0; }	// EA7JRS: an AF tried: the same station, its name and lists kept
@@ -77,7 +77,13 @@ static void pi_call(uint16_t v16)
 	else return;
 	call[1] = (char)('A' + v / 676); call[2] = (char)('A' + v / 26 % 26); call[3] = (char)('A' + v % 26); call[4] = 0;
 }
-static char printable(int c) { return c >= 32 && c <= 126 ? (char)c : ' '; }
+// The RDS character set (EN 50067 annex E, figure E.1, the table in use when no other is asked for): codes 0x80 to
+// 0xFF are the accented letters and signs of the EBU Latin repertoire, not ASCII's. They were shown as spaces
+// ("ESPA A"); now as the same letter without its accent ("ESPANA"), which the screen's font has (EA7JRS)
+static const char ebu_plain[129] =
+	"aaeeiioouuNCSs!Jaaeeiioouuncsgijaac%GenopEL$<^>vo123+Inuu?/    S"
+	"AAEEIIOOUURCSZDLAAEEIIOOUUrcszdlAAAOyYOOTNRCSZTdaaaowyootnrcszt ";
+static char printable(int c) { c &= 0xFF; return c >= 32 && c <= 126 ? (char)c : c >= 0x80 ? ebu_plain[c - 0x80] : ' '; }
 
 int rds_group(uint16_t blk, uint16_t A, uint16_t B, uint16_t C, uint16_t D)
 {
@@ -111,8 +117,12 @@ int rds_group(uint16_t blk, uint16_t A, uint16_t B, uint16_t C, uint16_t D)
 		if (type == 0) { uint8_t t = (uint8_t)(B >> 4 & 1); if (t == ta_cand && t != ta) { ta = t; news = 1; } ta_cand = t; }
 	}
 	if (type == 0 && !ver_b) {		// AF codes, each pair once it has come twice
-		if (C == af_cand) { af_add((uint8_t)(C >> 8)); af_add((uint8_t)C); }
-		af_cand = C;
+		// A pair counts once it has come twice among the last 8 pairs. (It had to come in two groups running, which a
+		// list of more than two frequencies, sent a pair a group in turn, never does: no AF list at all. EA7JRS)
+		// EN 50067 3.2.1.6: after code 250 comes an LF / MF frequency, not a VHF one: it was taken as one
+		int seen = 0; for (int i = 0; i < 8; i++) seen |= af_cand[i] == C;
+		if (seen) { af_add((uint8_t)(C >> 8)); if (C >> 8 != 250) af_add((uint8_t)C); }
+		else { af_cand[af_ci] = C; af_ci = (uint8_t)((af_ci + 1) & 7); }
 	}
 	if (type == 4 && !ver_b) {		// CT: the clock time (UTC and the local offset), taken once the next one, a minute on, agrees
 		uint32_t mjd = (uint32_t)(B & 3) << 15 | C >> 1; int h = (C & 1) << 4 | D >> 12, mi = D >> 6 & 63;
