@@ -47,10 +47,10 @@ check "0 on an empty zone: stays where it is" "$(run 0000 "$P" "$A up who open:4
 check "0 taking a zone out: stays where it is" "$(run 1001 "$P" "$A up who open:4 0 t:2000 back back who up up who")" "A2|A2|A1|"
 # the scan: "My zones" is the ticked zones when there are any
 S() { s=""; i=0; while [ $i -lt $1 ]; do s="$s t:80 who"; i=$((i+1)); done; echo "$s"; }
-check "scan, My zones, A and D ticked: only those" "$(run 1001 "$P,x211=1" "quiet $A # who $(S 6)")" "A1|A2|A3|D1|D2|A1|A2|"
-check "scan, My zones, nothing ticked: every zone of yours, as before" "$(run 0000 "$P,x211=1" "quiet $A # who $(S 8)")" "A1|A2|A3|B1|B2|D1|D2|A1|A2|"
-check "scan, This zone: the ticks change nothing" "$(run 1001 "$P" "quiet $A # who $(S 4)")" "A1|A2|A3|A1|A2|"
-check "scan, My zones, started in a zone that is not ticked: on into the ticked ones and round them" "$(run 1001 "$P,x211=1" "quiet $B # who $(S 6)")" "B1|B2|D1|D2|A1|A2|A3|"
+check "scan, My zones, A and D ticked: only those" "$(run 1001 "$P,x211=1" "quiet $A scan who $(S 6)")" "A1|A2|A3|D1|D2|A1|A2|"
+check "scan, My zones, nothing ticked: every zone of yours, as before" "$(run 0000 "$P,x211=1" "quiet $A scan who $(S 8)")" "A1|A2|A3|B1|B2|D1|D2|A1|A2|"
+check "scan, This zone: the ticks change nothing" "$(run 1001 "$P" "quiet $A scan who $(S 4)")" "A1|A2|A3|A1|A2|"
+check "scan, My zones, started in a zone that is not ticked: on into the ticked ones and round them" "$(run 1001 "$P,x211=1" "quiet $B scan who $(S 6)")" "B1|B2|D1|D2|A1|A2|A3|"
 # the mode button: a press on the VFO goes to the next mode (v0 10 = AM), SK1 held goes back to the channels
 check "SK1 from a channel, then held on the VFO: the channel again" "$(run 1001 "$P" "$A up who sk1 t:300 who hold:sk1 t:300 who")" "A2|VFO|A2|"
 check "SK1 pressed on the VFO still steps the mode" "$(run 1001 "$P" "$A sk1 t:300 sk1 t:300 who" "v0")" "VFO|v0=10 "

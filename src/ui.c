@@ -2895,19 +2895,29 @@ static void ab_swap(void)
 	home_draw();
 	toast(side_b_now() ? "Side B" : "Side A");
 }
-// * on the home screen: a press swaps A and B (on release), a hold (0.8 s) is the monitor, as before
-static int star_wait, star_fired;
+// The home-screen keys with two jobs: the short press acts when the key is let go, the hold (0.8 s) does the other.
+// *: A/B on release, monitor held. #: VFO / MR on release, scan held. OK: the apps on release, Settings held.
+static void home_live(void);
+static int star_wait, star_fired;	// star_wait: the key being waited on (0 = none)
 static void star_tick(uint32_t ms)
 {
 	static uint32_t t;
 	if (!star_wait) { t = 0; return; }
 	if (screen != S_HOME) { star_wait = 0; return; }
-	if (raw_key == K_STAR) {
-		if (!star_fired && (t += ms) >= 800) { star_fired = 1; radio_monitor(!radio_monitoring()); home_pills(); }
+	if (raw_key == star_wait) {
+		if (!star_fired && (t += ms) >= 800) {
+			star_fired = 1;
+			if (star_wait == K_STAR) { radio_monitor(!radio_monitoring()); home_pills(); }
+			else if (star_wait == K_HASH) { radio_scan(1); home_live(); }
+			else { star_wait = 0; screen = S_SETTINGS; set_grp = set_par = -1; set_i = set_top = 0; settings_draw(); }
+		}
 		return;
 	}
-	star_wait = 0;
-	if (!star_fired) ab_swap();
+	int k = star_wait; star_wait = 0;
+	if (star_fired) return;
+	if (k == K_STAR) ab_swap();
+	else if (k == K_HASH) { if (!radio_is_vfo()) { mode_button(); toast("VFO"); } else if (chan_zone() >= 0) { to_channels(); toast("MR"); } else toast("No channels loaded"); home_live(); }
+	else { screen = S_APPS; apps_draw(); }
 }
 
 // ---- dual watch ----
@@ -4699,7 +4709,7 @@ static void home_key(int k)
 		return;
 	}
 	switch (k) {
-	case K_OK: screen = S_APPS; apps_draw(); return;
+	case K_OK: star_wait = K_OK; star_fired = 0; return;	// the apps on release, Settings when held (star_tick)
 	case K_UP: case K_DOWN:
 		if (rv.scan) { radio_scan_skip(k == K_UP ? 1 : -1); home_live(); return; }	// scanning: on to the next, this way
 		{ int z0 = radio_zone(), v0 = radio_is_vfo();
@@ -4714,7 +4724,9 @@ static void home_key(int k)
 		home_pills();
 		if (radio_sq_now() != rv.sq) toast("This channel has its own squelch");	// 1.1.3: per-channel squelch wins
 		return;
-	case K_HASH: radio_scan(!radio_scanning()); home_live(); return;	// # scans (the SCAN pill shows it), as on the UV-32
+	case K_HASH:			// VFO / MR on release, the scan when held (star_tick); a scan running: # stops it
+		if (rv.scan) { radio_scan(0); home_live(); return; }
+		star_wait = K_HASH; star_fired = 0; return;
 	case K_BACK: if (rv.scan) { radio_scan(0); home_live(); } return;	// 1.7 (PR #180, EA7JRS): Back stops the scan where it is, as PTT does
 	case K_STAR:
 		if (rv.scan) {		// *: this one out until power-off; * again within 3 s: for good (1.3)
@@ -4723,7 +4735,7 @@ static void home_key(int k)
 			radio_scan_lockout(); home_live(); toast("Skipped. * again: for good");
 			return;
 		}
-		star_wait = 1; star_fired = 0; return;		// * : A/B on release, monitor when held (star_tick)
+		star_wait = K_STAR; star_fired = 0; return;	// * : A/B on release, monitor when held (star_tick)
 	case K_SK1: mode_button(); return;
 	case K_SK2:			// DMR, after a group call: talk back to that talk group (else the FM radio)
 		if (rv.mode == 1 && dmr_call.dst && dmr_call.group && radio_is_vfo()) {
