@@ -40,6 +40,7 @@ typedef struct {
 #define APRS_TEAM 5
 extern station_t stations[NSTATIONS];
 extern int nstations;
+void aprs_station_del(int i);
 extern uint32_t aprs_frames, aprs_bad;	// frames decoded; (kept for Radio check)
 int aprs_new(void);			// stations changed since the last call
 

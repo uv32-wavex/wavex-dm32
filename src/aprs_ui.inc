@@ -269,8 +269,8 @@ static void aprs_info_draw(void)
 		for (int l = 0; l < n && y < 262; l++) { gfx_text(&f_tiny, 14, y, ln[l], C_TEXT, C_CARD); y += 16; }
 	}
 	aprs_qsy_t qq; int qsy = aprs_qsy_of(st, &qq), grp = aprs_team_slot(st->call) >= 0;
-	gfx_text_c(&f_tiny, SAFE_W / 2, 288, st->flags & ST_OBJ ? (qsy ? "0: QSY  #: GO TO  Up Dn: next" : "#: GO TO   Up Dn: next   Back")
-		: qsy ? (grp ? "OK msg  0 QSY  # GO TO  * ungroup" : "OK msg  0 QSY  # GO TO  * group") : grp ? "OK: msg  #: GO TO  *: out of group" : "OK: msg  #: GO TO  *: to the group", C_DIM, C_BG);
+	gfx_text_c(&f_tiny, SAFE_W / 2, 288, st->flags & ST_OBJ ? (qsy ? "0 QSY  # GOTO  9 del  Up Dn" : "# GOTO  9 del  Up Dn  Back")
+		: qsy ? (grp ? "OK msg 0 QSY # GOTO * ungrp 9 del" : "OK msg 0 QSY # GOTO * grp 9 del") : grp ? "OK msg  # GOTO  * out  9 del" : "OK msg  # GOTO  * group  9 del", C_DIM, C_BG);
 }
 
 // ---- messages ----
@@ -797,6 +797,12 @@ static void aprs_key(int k)
 			const station_t *st = &stations[aprs_info_i];
 			if (st->lat_e5 == 0x7FFFFFFF) toast("Station has no position"); else nav_goto(1, st->call, st->lat_e5, st->lon_e5);
 			return;
+		}
+		if (k == K_9 && aprs_info_i < nstations) {		// 9: drop this station from the list
+			aprs_station_del(aprs_info_i);
+			if (!nstations) { aprs_v = AV_LIST; aprs_list_set(); aprs_draw(); }
+			else { if (aprs_info_i >= nstations) aprs_info_i = nstations - 1; aprs_info_draw(); }
+			toast("Off the list"); return;
 		}
 		if (k == K_0 && aprs_info_i < nstations) {		// QSY: to the frequency it announces
 			aprs_qsy_t q;

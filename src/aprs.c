@@ -278,6 +278,14 @@ static station_t *st_get(const char *key)
 	if (nstations < NSTATIONS) nstations++;
 	return s;
 }
+// EA7JRS: drop a station from the heard list (its card, key 9)
+void aprs_station_del(int i)
+{
+	if (i < 0 || i >= nstations) return;
+	memmove(&stations[i], &stations[i + 1], sizeof stations[0] * (size_t)(nstations - 1 - i));
+	nstations--;
+	changed = 1;
+}
 // EA7JRS (Copyright (C) 2026 Manuel - EA7JRS): an M17 radio's position (its LSF's GNSS META): on the list as a station
 // heard by M17, and for the group watch, as an APRS beacon would be. The symbol by its station type (a house fixed, a
 // car mobile, a person handheld), its course, speed and altitude when it sent them, its META text as the comment
