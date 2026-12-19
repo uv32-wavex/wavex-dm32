@@ -240,6 +240,14 @@ static void aprs_info_draw(void)
 			put_speed(p, (uint32_t)w * 10);
 			aprs_info_line(&y, "Wind", t);
 		}
+		if (st->wx_gust != 255) {		// EA7JRS: gust
+			p = t; put_speed(p, (uint32_t)st->wx_gust * 10);
+			aprs_info_line(&y, "Gust", t);
+		}
+		if (st->wx_rain != 255) {		// EA7JRS: rain in the last hour
+			p = t; p = put_u(p, (uint32_t)st->wx_rain / 10, 1, ' '); *p++ = '.'; p = put_u(p, (uint32_t)st->wx_rain % 10, 1, '0'); put_s(p, " mm/h");
+			aprs_info_line(&y, "Rain", t);
+		}
 	}
 	if (st->tl_n & 7) {		// telemetry: the analog channels, then the digital ones
 		p = t;
