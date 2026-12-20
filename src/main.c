@@ -2,6 +2,7 @@
 // WaveX for the Baofeng DM-32: the board, the screen, the keys, GPS and battery, and the WaveX screens.
 #include <stdint.h>
 #include "mini.h"
+#include "knob.h"
 #include "hw.h"
 #include "board.h"
 #include "gfx.h"
@@ -65,6 +66,17 @@ static void read_battery(void)
 	rv.battery = (uint8_t)(pct < 0 ? 0 : pct > 100 ? 100 : pct);
 }
 
+// the channel knob, read on every pass (not by interrupt), and (1.7.1) between the slow parts of a pass as well:
+// knob.h tells the steps from the two contacts
+static void knob_poll(int *lit, uint32_t *idle_ms)	// (main's: the screen lit, the time with no key)
+{
+	static knob_t kn = { -1, -1, 0 };
+	int d = knob_feed(&kn, pin_get(PIN_ENC_A) ? 1 : 0, pin_get(PIN_ENC_B) ? 1 : 0);
+	if (!d) return;
+	if (!*lit) { *lit = 1; backlight(1); }
+	else ui_knob(d);
+	*idle_ms = 0;
+}
 int main(void)
 {
 	board_init();
@@ -116,18 +128,7 @@ int main(void)
 	for (;;) {
 		gps_poll();
 		port_poll();
-		// the channel knob, read on every pass (not by interrupt): one step for each change of B, the way by A
-		{
-			static int enc_b = -1;
-			int eb = pin_get(PIN_ENC_B) ? 1 : 0, ea = pin_get(PIN_ENC_A) ? 1 : 0;
-			if (enc_b < 0) enc_b = eb;
-			else if (eb != enc_b) {
-				enc_b = eb;
-				if (!lit) { lit = 1; backlight(1); }
-				else ui_knob(ea == eb ? -1 : 1);
-				idle_ms = 0;
-			}
-		}
+		knob_poll(&lit, &idle_ms);
 		uint32_t now = millis(), dt = now - last;
 		{ static uint32_t pk; if (now - pk >= 3) { pk = now; rf_sub_peek(); } }	// 1.2.1: tone / code flags, every 3 ms
 		if (dt < 10) continue;
@@ -135,8 +136,11 @@ int main(void)
 		wd_feed();
 		if (up_ms < 10000 && (up_ms += dt) >= 10000) wd_up_10s();
 		gps_tick(dt);
+		knob_poll(&lit, &idle_ms);
 		radio_tick(dt);
+		knob_poll(&lit, &idle_ms);
 		ui_tick(dt);
+		knob_poll(&lit, &idle_ms);
 		batt_ms += dt;
 		if (batt_ms >= 5000) { batt_ms = 0; read_battery(); stack_watch(); }
 		off_scans = pin_get(PIN_PWR_SENSE) ? off_scans + 1 : 0;
