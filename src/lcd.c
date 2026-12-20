@@ -56,14 +56,15 @@ void disp_window(int x, int y, int w, int h)
 	cmd(0x2C);
 }
 
+void knob_sample(void);	// main.c: the knob read during long draws, so its clicks aren't lost
 void disp_color(color_t c, uint32_t n)
 {
 	c = gfx_out(c);
 	uint8_t hi = (uint8_t)(c >> 8), lo = (uint8_t)c;
-	while (n--) { dat(hi); dat(lo); }
+	while (n--) { dat(hi); dat(lo); if (!(n & 255)) knob_sample(); }
 }
 
 void disp_push(const color_t *px, uint32_t n)
 {
-	while (n--) { color_t c = gfx_out(*px++); dat((uint8_t)(c >> 8)); dat((uint8_t)c); }
+	while (n--) { color_t c = gfx_out(*px++); dat((uint8_t)(c >> 8)); dat((uint8_t)c); if (!(n & 255)) knob_sample(); }
 }

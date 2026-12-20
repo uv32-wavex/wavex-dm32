@@ -68,14 +68,25 @@ static void read_battery(void)
 
 // the channel knob, read on every pass (not by interrupt), and (1.7.1) between the slow parts of a pass as well:
 // knob.h tells the steps from the two contacts
+// The knob is also sampled from inside the slow work (lcd.c's pixel loops, flash.c's erase wait), so clicks that come
+// while a step is handled (a retune and a redraw, or the settings save's sector erase) are queued instead of lost;
+// knob_poll hands them over together (ui_knob_n: on the home VFO, one retune and one redraw)
+static knob_t kn = { -1, -1, 0 };
+static volatile int knob_pend;
+void knob_sample(void)
+{
+	int d = knob_feed(&kn, pin_get(PIN_ENC_A) ? 1 : 0, pin_get(PIN_ENC_B) ? 1 : 0);
+	if (d) knob_pend += d;
+}
 static void knob_poll(int *lit, uint32_t *idle_ms)	// (main's: the screen lit, the time with no key)
 {
-	static knob_t kn = { -1, -1, 0 };
-	int d = knob_feed(&kn, pin_get(PIN_ENC_A) ? 1 : 0, pin_get(PIN_ENC_B) ? 1 : 0);
-	if (!d) return;
-	if (!*lit) { *lit = 1; backlight(1); }
-	else ui_knob(d);
+	knob_sample();
+	int n = knob_pend;
+	if (!n) return;
+	knob_pend = 0;
 	*idle_ms = 0;
+	if (!*lit) { *lit = 1; backlight(1); return; }
+	ui_knob_n(n);
 }
 int main(void)
 {

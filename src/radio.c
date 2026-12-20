@@ -1167,6 +1167,17 @@ void radio_step(int dir)
 	}
 	tune(); remember();
 }
+// n VFO steps with one retune (the knob's queued clicks)
+void radio_vfo_steps(int n)
+{
+	if (!vfo || !n) return;
+	uint32_t s = vfo_ssb ? 100 : step_hz;
+	int64_t h = (int64_t)vfo_hz + (int64_t)n * s;
+	if (h < 16000000) h = 16000000;
+	if (h > rf_rx_max()) h = rf_rx_max();
+	vfo_hz = (uint32_t)h;
+	tune(); remember();
+}
 // 1.3: on a channel, to the first channel of the next zone in channel mode (SK1 held): from zone to zone without
 // stepping through every channel, and from a zone opened by hand back into the ticked ones. 0: there is no other one
 int radio_zone_ch_other(void) { return !vfo && ring_next(zone, 1) != zone; }

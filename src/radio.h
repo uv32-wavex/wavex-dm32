@@ -64,6 +64,7 @@ int radio_zone_ch_other(void);		// on a channel, and another zone in channel mod
 int radio_zone_ch_jump(void);		// to that zone's first channel; 0 if there is none
 void radio_vfo(uint32_t hz);		// VFO mode on hz
 int radio_is_vfo(void);
+void radio_vfo_steps(int n);		// n VFO steps with one retune (the knob's queued clicks)
 int radio_sq_now(void);			// 1.1.3: the squelch in use (the channel's own, else the setting)
 void radio_set_aprs_hz(uint32_t hz);	// 1.1.3: Settings > APRS frequency
 uint32_t radio_aprs_hz(void);
