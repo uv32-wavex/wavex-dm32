@@ -751,12 +751,14 @@ static void dv_load(void)
 }
 // 1 plays, 0 not for this channel (its talk group, receive list or ID), -1 sent with another code (NAC, RAN, colour
 // code, DG-ID, CAN)
+static int trunk_unverified(void);
 static int dv_gate_look(void)
 {
 	const chan_t *c = dch();
 	if (!c || txing) return 1;
 	switch (digital_now()) {
 	case 3: {
+		if (trunk_unverified()) return 0;	// a followed call stays quiet until its link control says what it is
 		int n = chm_nac_rx(c);
 		if (n >= 0 && !chm_nac_any(n) && p25.nac != n) return -1;
 		if (!chm_selective(c)) return 1;
@@ -809,13 +811,17 @@ static uint16_t trunk_lock[8]; static int trunk_nlock;
 // trunking started by a channel's Trunk setting (chmode.h): that channel's control channel only (not the P25
 // app's list of systems), and the talk groups it lets through: its own and its receive list (none: every one)
 static int trunk_by_ch;
+// the link-control count when a call was followed: until one more comes in (or the encryption sync), its voice is
+// held back, so the first LDU of an encrypted call (before its "protected" bit is known) isn't played as noise
+static uint32_t trunk_lc0, trunk_es0;
+static int trunk_unverified(void) { return trunk_on && trunk_voice && p25.lc_ok == trunk_lc0 && p25.es_ok == trunk_es0; }
 static uint16_t trunk_set[CH_RXG_N + 1]; static int trunk_set_n;
 uint8_t dsp_load;		// % of the time in the NXDN / P25 demodulator and vocoder (Radio check)
 uint8_t p25_load[3];		// EA7JRS: P25's share, demodulator / codes / vocoder (%)
 static int tap_mode;
 static int t3_on, nxt_on, roam_on, hot_on;
 static void tune(void);		// a software-demodulated mode is on (2 NXDN)
-static void tap_stop(void) { trunk_on = 0; p25_trunked(0); trunk_voice = 0; nxt_on = 0; trunk_by_ch = 0; trunk_set_n = 0; if (tap_mode) { c7_tap(0); rf_dmr(0, 0); voice_stop(); tap_mode = 0; dsp_load = 0; } }
+static void tap_stop(void) { trunk_on = 0; trunk_voice = 0; nxt_on = 0; trunk_by_ch = 0; trunk_set_n = 0; if (tap_mode) { c7_tap(0); rf_dmr(0, 0); voice_stop(); tap_mode = 0; dsp_load = 0; } }
 // P25 trunking (receive): the control channel is the VFO frequency when trunking starts; a grant that passes the
 // filter takes the receiver to its voice channel, and the end of the call (or 1.5 s of nothing) brings it back
 static uint32_t t3_tscc;
@@ -845,7 +851,7 @@ int radio_trunk(int on)
 		return 1;
 	}
 	if (on && tap_mode != 3) return 0;
-	trunk_on = on; trunk_voice = 0; p25_trunked(on);
+	trunk_on = on; trunk_voice = 0;
 	if (on) {
 		trunk_cc = vfo ? vfo_hz : zone_chan(zone, idx)->rx; memset(&p25t, 0, sizeof p25t); trunk_cur = 0; trunk_idle_ms = 0;
 		trunk_home = trunk_cc; trunk_cc_try = 0; trunk_cc_ms = 0; trunk_cc_seen = 0; trunk_nlock = 0;
@@ -930,7 +936,7 @@ static void trunk_tick(uint32_t ms)
 		while (p25t.g_tail != p25t.g_head) {
 			uint32_t hz = p25t.g[p25t.g_tail % 8].hz; uint16_t tg = p25t.g[p25t.g_tail % 8].tg;
 			p25t.g_tail++;
-			if (tg == trunk_priority && hz) { trunk_hz = hz; trunk_tg = tg; trunk_heard = 0; trunk_ms = 0; rf_quick_tune(hz); p25_rx_reset(); changed = 1; return; }
+			if (tg == trunk_priority && hz) { trunk_hz = hz; trunk_tg = tg; trunk_heard = 0; trunk_ms = 0; trunk_lc0 = p25.lc_ok; trunk_es0 = p25.es_ok; rf_quick_tune(hz); p25_rx_reset(); changed = 1; return; }
 		}
 	}
 	if (!trunk_voice) {				// the control channel still there?
@@ -967,7 +973,7 @@ static void trunk_tick(uint32_t ms)
 			if (trunk_locked(tg)) continue;
 			if (hz < 30000000u || hz > 1000000000u) continue;
 			trunk_hz = hz; trunk_tg = tg; trunk_voice = 1; trunk_heard = 0; trunk_ms = 0; trunk_idle_ms = 0;
-			rf_quick_tune(hz); p25_rx_reset();
+			trunk_lc0 = p25.lc_ok; trunk_es0 = p25.es_ok; rf_quick_tune(hz); p25_rx_reset();
 			changed = 1;
 			break;
 		}
@@ -975,7 +981,7 @@ static void trunk_tick(uint32_t ms)
 	}
 	trunk_ms += ms;
 	if (p25.active) { trunk_heard = 1; trunk_ms = 0; }
-	if (trunk_heard && p25_encrypted()) trunk_ms = 5000;	// encrypted (no P25 keys here): nothing to hear, back at once (1.7, #178: by the link control too)
+	if (trunk_heard && p25_encrypted()) { trunk_ms = 5000; p25t_enc_mark(trunk_tg); }	// encrypted (no P25 keys here): nothing to hear, back at once (1.7, #178: by the link control too)
 	if (trunk_ms > (trunk_heard ? 800u : 1500u)) {	// the call ended (or never came): back to the control channel
 		trunk_voice = 0;
 		p25t.g_tail = p25t.g_head;		// grants that came meanwhile are stale
