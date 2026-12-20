@@ -66,6 +66,8 @@ static int home_layout(void)		// the layout changed: the whole card drawn again;
 }
 // (a function of its own: PR #246 saw csky GCC -Os reuse side_b_now()'s condition flag after another compare)
 static __attribute__((noinline)) const char *side_letter(int other) { return side_b_now() ^ other ? "B" : "A"; }
+// while trunking follows a call, the voice channel it is on (purple), not the control channel; 0: none
+static uint32_t trunk_voice_hz(void) { uint32_t h = 0; uint16_t g; return !rv.tx && radio_trunk_voice(&h, &g) ? h : 0; }
 static void home_zone_card(const char *name, const char *sh, const char *tn)
 {
 	char z[40], n[64], fq[24], sub[3] = "";
@@ -81,13 +83,13 @@ static void home_zone_card(const char *name, const char *sh, const char *tn)
 	gfx_text_panel(14, NAME_Y + 17, 180, 31, C_CARD, it, 1);
 	gfx_round(194, NAME_Y + 26, 12, 12, 6, rv.tx ? C_RED : rv.rx ? C_GREEN : C_CARD, C_CARD);
 	// the frequency, its 10 Hz digits or "MHz", and at the right the shift and the tone (as the name line has them)
-	uint32_t hz = rv.tx ? rv.tx_hz : rv.hz;
+	uint32_t tv = trunk_voice_hz(), hz = tv ? tv : rv.tx ? rv.tx_hz : rv.hz;
 	put_freq(fq, hz, 4);
 	if (hz % 100) { sub[0] = (char)('0' + hz % 100 / 10); if (hz % 10) sub[1] = (char)('0' + hz % 10); }
 	int x = 14 + gfx_text_w(&f_med, fq), fy = NAME_Y + 49;
 	int tw = tn[0] ? gfx_text_w(&f_small, tn) : 0, sw = sh[0] ? gfx_text_w(&f_med, sh) + 6 : 0;
-	gfx_item_t fi[4] = { { &f_med, 14, (int16_t)fy, rv.tx ? C_RED : C_TEXT, fq },
-		{ &f_small, (int16_t)(x + (sub[0] ? 2 : 5)), (int16_t)(fy + 4), sub[0] ? C_TEXT : C_DIM, sub[0] ? sub : "MHz" },
+	gfx_item_t fi[4] = { { &f_med, 14, (int16_t)fy, rv.tx ? C_RED : tv ? C_PURPLE : C_TEXT, fq },
+		{ &f_small, (int16_t)(x + (sub[0] ? 2 : 5)), (int16_t)(fy + 4), sub[0] ? tv ? C_PURPLE : C_TEXT : C_DIM, sub[0] ? sub : "MHz" },
 		{ &f_small, (int16_t)(206 - tw), (int16_t)(fy + 4), C_CYAN, tn },
 		{ &f_med, (int16_t)(206 - tw - sw), (int16_t)fy, sh[0] == '+' ? C_GREEN : C_ORANGE, sh } };
 	gfx_text_panel(10, fy, 206, 24, C_CARD, fi, sh[0] ? 4 : tn[0] ? 3 : 2);
@@ -123,6 +125,7 @@ void home_draw_frequency(const ui_home_entry_t *entry)
 {
 	char t[80];
 	home_ent = entry; home_typing = entry->channel[0] || entry->frequency[0];
+	uint32_t tv = trunk_voice_hz();
 	if (home_layout() || zl_shown == 1) return;	// (the zone card has its frequency with the name)
 	if (entry->channel[0]) {
 		int n = (int)strlen(entry->channel);
@@ -141,14 +144,14 @@ void home_draw_frequency(const ui_home_entry_t *entry)
 		int n = (int)strlen(entry->frequency);
 		for (int i = 0; i < 7; i++) { if (i == (entry->wide ? 4 : 3)) *p++ = '.'; *p++ = i < n ? entry->frequency[i] : '-'; }
 		*p = 0;
-	} else put_freq(t, rv.tx ? rv.tx_hz : rv.hz, 4);
+	} else put_freq(t, tv ? tv : rv.tx ? rv.tx_hz : rv.hz, 4);
 	// 1.7: the 10 Hz digits a 6.25 kHz channel has (446.10625, 446.103125) small after the fourth decimal, where "MHz"
 	// goes: they were dropped, so 446.10625 read 446.1062. The digits are all one width (fonts.h), so "MHz" fits
 	// after any frequency under 1000 MHz (it was left out after 446.0000 and 462.5625)
-	char sub[3] = ""; uint32_t hz = rv.tx ? rv.tx_hz : rv.hz;
+	char sub[3] = ""; uint32_t hz = tv ? tv : rv.tx ? rv.tx_hz : rv.hz;
 	if (!entry->frequency[0] && hz % 100) { sub[0] = (char)('0' + hz % 100 / 10); if (hz % 10) sub[1] = (char)('0' + hz % 10); }
 	int x = 12 + gfx_text_w(&f_freq, t);
-	color_t fc = rv.tx ? C_RED : entry->frequency[0] ? C_CYAN : C_TEXT;
+	color_t fc = rv.tx ? C_RED : entry->frequency[0] ? C_CYAN : tv ? C_PURPLE : C_TEXT;
 	// 1.8: with the wider tabular digits (PR #205) "MHz" in the small type no longer fitted after 146.5200 and was left
 	// out: the tiny type then, which fits
 	const font_t *uf = x + 5 + gfx_text_w(&f_small, sub[0] ? sub : "MHz") <= 214 ? &f_small : &f_tiny;

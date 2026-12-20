@@ -1015,12 +1015,15 @@ typedef struct {
 	uint32_t hz, src, tg, dmr_call_seq;
 	uint8_t scan, dual, tx, mode, level, rx;
 	int roaming;
+	uint32_t trunk_hz;
 } ui_receiver_display_t;
 
 static void receiver_display_update(ui_receiver_display_t *seen)
 {
 	if (radio_changed()) {
 		if (screen == S_HOME && !home_entry.frequency[0] && !home_entry.channel[0]) {
+			{ uint32_t h; uint16_t g; uint32_t cur = radio_trunk_voice(&h, &g) ? h : 0;
+			  if (cur != seen->trunk_hz) { seen->trunk_hz = cur; home_name(); home_freq(); } }	// (the zone card draws it with the name)
 			if (rv.level != seen->level || rv.rx != seen->rx) { home_meter(); home_info(); home_name(); }
 			{ int rk = radio_roam_kept();	// (EA7JRS: roaming keeps the TG: the label changes)
 			  if (rv.mode == 1 && (rv.src != seen->src || rv.tg != seen->tg || rv.rx != seen->rx || dmr_call.seq != seen->dmr_call_seq || rk != seen->roaming)) { seen->dmr_call_seq = dmr_call.seq; seen->roaming = rk; home_side_b(); } }
