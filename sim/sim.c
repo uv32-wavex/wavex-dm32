@@ -3,6 +3,7 @@
 // Keys: 0-9 * # ok back up down p1 p2 sk1 sk2. Writes the 240 x 320 panel as RGB565, little endian.
 #include "../src/fmpre.h"
 #include "../src/pcread.h"
+#include "../src/flash.h"
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
