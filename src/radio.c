@@ -806,12 +806,16 @@ static uint32_t trunk_idle_ms;
 static uint16_t trunk_tg, trunk_filter;		// 0 every talk group
 static uint32_t trunk_home, trunk_cc_ms, trunk_cc_seen; static int trunk_cc_try;
 static uint16_t trunk_lock[8]; static int trunk_nlock;
+// trunking started by a channel's Trunk setting (chmode.h): that channel's control channel only (not the P25
+// app's list of systems), and the talk groups it lets through: its own and its receive list (none: every one)
+static int trunk_by_ch;
+static uint16_t trunk_set[CH_RXG_N + 1]; static int trunk_set_n;
 uint8_t dsp_load;		// % of the time in the NXDN / P25 demodulator and vocoder (Radio check)
 uint8_t p25_load[3];		// EA7JRS: P25's share, demodulator / codes / vocoder (%)
 static int tap_mode;
 static int t3_on, nxt_on, roam_on, hot_on;
 static void tune(void);		// a software-demodulated mode is on (2 NXDN)
-static void tap_stop(void) { trunk_on = 0; p25_trunked(0); trunk_voice = 0; nxt_on = 0; if (tap_mode) { c7_tap(0); rf_dmr(0, 0); voice_stop(); tap_mode = 0; dsp_load = 0; } }
+static void tap_stop(void) { trunk_on = 0; p25_trunked(0); trunk_voice = 0; nxt_on = 0; trunk_by_ch = 0; trunk_set_n = 0; if (tap_mode) { c7_tap(0); rf_dmr(0, 0); voice_stop(); tap_mode = 0; dsp_load = 0; } }
 // P25 trunking (receive): the control channel is the VFO frequency when trunking starts; a grant that passes the
 // filter takes the receiver to its voice channel, and the end of the call (or 1.5 s of nothing) brings it back
 static uint32_t t3_tscc;
@@ -854,7 +858,7 @@ int radio_trunk(int on)
 int radio_trunking(void) { return trunk_on || t3_on || nxt_on; }
 int radio_trunk_voice(uint32_t *hz, uint16_t *tg) { *hz = trunk_hz; *tg = trunk_tg; return trunk_voice; }
 uint32_t radio_trunk_cc(void) { return trunk_cc; }
-void radio_trunk_filter(uint16_t tg) { trunk_filter = tg; }
+void radio_trunk_filter(uint16_t tg) { trunk_filter = tg; trunk_set_n = 0; }
 uint16_t radio_trunk_filter_tg(void) { return trunk_filter; }
 // Systems to scan (up to four control channels): idle on one for 5 s without a grant, then the next
 void radio_trunk_systems(const uint32_t *hz, int n) { trunk_nsys = n > 4 ? 4 : n; for (int i = 0; i < trunk_nsys; i++) trunk_sys[i] = hz[i]; }
@@ -873,6 +877,33 @@ int radio_trunk_lockouts(void) { return trunk_nlock; }
 static int trunk_locked(uint16_t tg) { for (int i = 0; i < trunk_nlock; i++) if (trunk_lock[i] == tg) return 1; return 0; }
 uint16_t trunk_priority;			// a grant to this talk group takes the receiver from any other call
 void radio_trunk_priority(uint16_t tg) { trunk_priority = tg; }
+// a grant passes: the channel's set when it has one, else the single talk group of the P25 app's filter
+static int trunk_pass(uint16_t tg)
+{
+	if (trunk_set_n) { for (int i = 0; i < trunk_set_n; i++) if (trunk_set[i] == tg) return 1; return 0; }
+	return !trunk_filter || tg == trunk_filter;
+}
+// a P25 channel was tuned (tune): with Trunk on, follow the system whose control channel it is. Hear = My calls
+// follows only its talk group and receive list; Every call follows all, its talk group first. A channel without Trunk
+// ends trunking a Trunk channel started (trunking turned on by hand in the P25 app is left as it was)
+static void ch_trunk_apply(void)
+{
+	const chan_t *c = vfo ? 0 : zone_chan(zone, idx);
+	if (!c || !chm_trunk(c)) {
+		if (trunk_by_ch) { trunk_by_ch = 0; trunk_set_n = 0; trunk_priority = 0; trunk_on = 0; trunk_voice = 0; changed = 1; }
+		return;
+	}
+	uint16_t own = c->group && c->tg && c->tg < 0xFFFF ? (uint16_t)c->tg : 0;
+	trunk_filter = 0; trunk_set_n = 0;
+	if (chm_selective(c)) {
+		if (own) trunk_set[trunk_set_n++] = own;
+		for (int i = 0; i < dv_rx_n && trunk_set_n < (int)(sizeof trunk_set / sizeof trunk_set[0]); i++)
+			if (dv_rx[i] && dv_rx[i] < 0xFFFF && (uint16_t)dv_rx[i] != own) trunk_set[trunk_set_n++] = (uint16_t)dv_rx[i];
+	}
+	trunk_priority = chm_selective(c) ? 0 : own;
+	radio_trunk(1);
+	trunk_by_ch = 1;
+}
 static void nxt_tick(uint32_t ms)	// NXDN Type-C: as P25's below, grants from the CAC's VCALL_ASSGN
 {
 	if (!trunk_voice) {
@@ -904,7 +935,7 @@ static void trunk_tick(uint32_t ms)
 	}
 	if (!trunk_voice) {				// the control channel still there?
 		if (p25t.tsbks != trunk_cc_seen) { trunk_cc_seen = p25t.tsbks; trunk_cc_ms = 0; }
-		else if ((trunk_cc_ms += ms) > 3000 && trunk_nsys <= 1) {
+		else if ((trunk_cc_ms += ms) > 3000 && (trunk_nsys <= 1 || trunk_by_ch)) {
 			uint32_t next = 0;			// the next of: the site's secondary channels, then the one tuned
 			for (int k = 0; k < 3 && !next; k++) {
 				trunk_cc_try = (trunk_cc_try + 1) % 3;
@@ -916,7 +947,7 @@ static void trunk_tick(uint32_t ms)
 			changed = 1;
 		}
 	}
-	if (!trunk_voice && trunk_nsys > 1) {		// scanning systems: move on after 5 s with nothing to follow
+	if (!trunk_voice && trunk_nsys > 1 && !trunk_by_ch) {		// scanning systems: move on after 5 s with nothing to follow
 		trunk_idle_ms += ms;
 		if (trunk_idle_ms > 5000 && p25t.g_tail == p25t.g_head) {
 			trunk_idle_ms = 0;
@@ -932,7 +963,7 @@ static void trunk_tick(uint32_t ms)
 		while (p25t.g_tail != p25t.g_head) {
 			uint32_t hz = p25t.g[p25t.g_tail % 8].hz; uint16_t tg = p25t.g[p25t.g_tail % 8].tg;
 			p25t.g_tail++;
-			if (trunk_filter && tg != trunk_filter) continue;
+			if (!trunk_pass(tg)) continue;
 			if (trunk_locked(tg)) continue;
 			if (hz < 30000000u || hz > 1000000000u) continue;
 			trunk_hz = hz; trunk_tg = tg; trunk_voice = 1; trunk_heard = 0; trunk_ms = 0; trunk_idle_ms = 0;
@@ -1105,7 +1136,7 @@ static void tune(void)
 		voice_init();
 		tap_mode = digital_now() == 7 ? 8 : digital_now() == 8 ? 9 : digital_now();	// (tap 7 is WaveX TEXT)
 		dv_load(); voice_gate = dv_gate_fn;	// 1.7
-		if (tap_mode == 3) p25_start(); else if (tap_mode == 5) dpmr_start(); else if (tap_mode == 6) ysf_start();
+		if (tap_mode == 3) { p25_start(); ch_trunk_apply(); } else if (tap_mode == 5) dpmr_start(); else if (tap_mode == 6) ysf_start();
 		else if (tap_mode == 8) m17_start(); else if (tap_mode == 9) dstar_start(); else nxdn_start_rate(tap_mode == 4);
 		rf.hz = hz;
 		view();

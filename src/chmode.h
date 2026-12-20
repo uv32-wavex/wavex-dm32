@@ -52,6 +52,10 @@ void chm_set_own_id(chan_t *c, uint32_t id);
 // P25, NXDN, dPMR: only our talk group, the all call, calls to us and the receive list play (0: every call, as 1.6)
 int chm_selective(const chan_t *c);
 void chm_set_selective(chan_t *c, int on);
+// P25 only: the channel's receive frequency is a trunked system's control channel, followed when it is selected
+// (Hear = My calls: only its talk group and receive list; Every call: all, its talk group first)
+int chm_trunk(const chan_t *c);
+void chm_set_trunk(chan_t *c, int on);
 
 // YSF: TX DG-ID -1 the radio's, else 0-99 (kept in the talk group field as 1.6 had it: 1-99, 100 = 00);
 // RX DG-ID 0 open (every DG-ID), else 1-99 only that one; the channel's WIRES-X room (0 none, 1-99999)
