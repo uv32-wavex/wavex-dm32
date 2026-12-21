@@ -18,6 +18,7 @@ static void p25p2_sig_make(uint8_t *d, int facch, uint8_t *b)
 static int fails;
 static void check(const char *what, int ok) { printf("%s %s\n", ok ? "ok  " : "FAIL", what); fails += !ok; }
 static uint32_t rs = 12345; static uint32_t rnd(void) { rs ^= rs << 13; rs ^= rs >> 17; rs ^= rs << 5; return rs; }
+static p2sig_t sg;
 static int ask(int facch, const uint8_t *pdu, int nerr, int *crypt)	// nerr: 6-bit symbols spoiled on the air
 {
 	uint8_t d[170], b[24]; int at[60], n = 0;
@@ -25,12 +26,12 @@ static int ask(int facch, const uint8_t *pdu, int nerr, int *crypt)	// nerr: 6-b
 	memcpy(b, pdu, 24); p25p2_sig_make(d, facch, b);
 	for (int s = 11; s <= 168; s++) if (!(s == 47 || s == 132 || (facch && s >= 79 && s <= 99))) { if (n % 3 == 0) at[n / 3] = s; n++; }
 	for (int e = 0; e < nerr; e++) d[at[(e * 7 + 2) % (n / 3)]] ^= 1 + rnd() % 3;
-	return p25p2_sig(d, facch, crypt);
+	int op = p25p2_sig(d, facch, &sg); *crypt = sg.crypt; return op;
 }
 int main(void)
 {
 	int c;
-	uint8_t ptt[24] = { P2_MAC_PTT << 5 | 7 << 2 }; ptt[10] = 0x80; ptt[16] = 3; ptt[17] = 0xE8;
+	uint8_t ptt[24] = { P2_MAC_PTT << 5 | 7 << 2 }; ptt[10] = 0x80; ptt[13] = 0x12; ptt[14] = 0xD6; ptt[15] = 0x87; ptt[16] = 3; ptt[17] = 0xE8;
 	uint8_t act[24] = { P2_MAC_ACTIVE << 5, 0x01, 0x04, 3, 0xE8, 0x12, 0xD6, 0x87 };	// group voice channel user: options 04, talk group 1000
 	uint8_t end[24] = { P2_MAC_END << 5 };
 	for (int f = 0; f < 2; f++) {
@@ -39,13 +40,17 @@ int main(void)
 		check(f ? "FACCH: clear, read with up to 9 symbols wrong" : "SACCH: clear, read with up to 11 symbols wrong", !bad);
 		ptt[10] = 0x84; check("an encrypted transmission", ask(f, ptt, 2, &c) == P2_MAC_PTT && c == 2); ptt[10] = 0x80;
 		check("in a call: its service options say clear", ask(f, act, 2, &c) == P2_MAC_ACTIVE && c == 1);
+		check("... its talk group and radio", sg.tg == 1000 && sg.src == 1234567);
+		ask(f, ptt, 1, &c); check("a transmission's talk group and radio", sg.tg == 1000 && sg.src == 1234567);
+		uint8_t mot[24] = { P2_MAC_ACTIVE << 5, 0x80, 0x90, 0x40, 3, 0xE8, 0x12, 0xD6, 0x87 };
+		check("a patch's, protected", ask(f, mot, 0, &c) == P2_MAC_ACTIVE && c == 2 && !sg.tg && sg.src == 1234567);
 		act[2] = 0x44; check("... or protected", ask(f, act, 2, &c) == P2_MAC_ACTIVE && c == 2); act[2] = 0x04;
 		uint8_t odd[24] = { P2_MAC_ACTIVE << 5, 0x3F, 0x01, 0x04 };
 		check("another message: nothing said", ask(f, odd, 0, &c) == P2_MAC_ACTIVE && c == 0);
 		check("the end says nothing about encryption", ask(f, end, 0, &c) == P2_MAC_END && c == 0);
 	}
 	int taken = 0; uint8_t d[170];
-	for (int k = 0; k < 300000; k++) { for (int i = 0; i < 170; i++) d[i] = (uint8_t)(rnd() & 3); if (p25p2_sig(d, k & 1, &c) >= 0 || c) taken++; }
+	for (int k = 0; k < 300000; k++) { for (int i = 0; i < 170; i++) d[i] = (uint8_t)(rnd() & 3); if (p25p2_sig(d, k & 1, &sg) >= 0 || sg.crypt || sg.tg || sg.src) taken++; }
 	check("300,000 bursts of noise: none taken", !taken);
 	printf("p25p2sig_test: %d failed\n", fails); return fails != 0;
 }

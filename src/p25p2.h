@@ -15,5 +15,7 @@ void p25p2_start(uint32_t wacn, uint16_t sysid, uint16_t nac, int slot);	// a ca
 void p25p2_samples(const int16_t *x, int n);
 // a signalling burst (p25p2sig.c): its MAC message, -1 unreadable; crypt: 1 it says clear, 2 encrypted, 0 nothing about it
 enum { P2_MAC_PTT = 1, P2_MAC_END = 2, P2_MAC_IDLE = 3, P2_MAC_ACTIVE = 4, P2_MAC_HANG = 6 };
-int p25p2_sig(const uint8_t *d, int facch, int *crypt);
+typedef struct { uint8_t crypt; uint16_t tg; uint32_t src; } p2sig_t;	// tg, src: 0 not said
+int p25p2_sig(const uint8_t *d, int facch, p2sig_t *s);
+extern uint16_t p25p2_tg; extern uint32_t p25p2_src;	// the call's, by its signalling (0: not heard yet)
 int p25p2_frame(uint8_t f[9]);			// the next voice frame (as DMR's 72 bits), only once the voice is proved clear: 1, or 0

@@ -24,6 +24,8 @@ static int32_t gain, dc;			// one level's step, and the middle
 static uint32_t best_t; static int32_t best_c; static int best_n;
 static int miss, sf, sync_n;			// slots since a sync; superframe position (0..11) of the current slot; hunt fill
 static uint8_t place[12];
+uint16_t p25p2_tg; uint32_t p25p2_src;
+static int mark_off;				// a marker's place that isn't ours, once: + 1
 static uint8_t mask[SLOT / SYM * 12 / 4];	// two bits a symbol, 2160 symbols
 static int my_slot, ess_n, gap, said;		// said: our slot's bursts since its signalling told of the encryption
 static uint8_t ess[12];
@@ -70,7 +72,7 @@ void p25p2_start(uint32_t wacn, uint16_t sysid, uint16_t nac, int slot)
 		uint32_t b = (o ^ hi >> 1 ^ lo >> 19 ^ lo >> 14 ^ lo >> 8 ^ lo >> 3) & 1;
 		hi = (hi << 1 | lo >> 31) & 0xFFF; lo = lo << 1 | b;
 	}
-	my_slot = slot; wr = 0; hunt_t = 10 * 96; sync_n = 0; best_c = 0; gap = 0; said = 0;
+	my_slot = slot; wr = 0; hunt_t = 10 * 96; sync_n = 0; best_c = 0; gap = 0; said = 0; mark_off = 0; p25p2_tg = 0; p25p2_src = 0;
 	memset(place, 0, sizeof place);
 	q_h = q_t = q_ok = 0; voice_reset();
 }
@@ -94,6 +96,26 @@ static int whole(const uint8_t f[9])
 	for (int b = 23; b >= 12; b--) if (c >> b & 1) c ^= 0xC75u << (b - 11);
 	return !(c & 0xFFE);
 }
+// The marker before every third pair of time slots (the others have the sync): 9 bits in a (40,9) code, two of them the
+// logical channel, two the third of the superframe. The slot's place 0..11, -1 none. The code's rows are the standard's
+// (TIA-102.BBAC), their numbers taken from RadioFoundry's source (MIT)
+static int marker(int32_t lim)
+{
+	static const uint8_t row[9][5] = {	// the bits 100, 80 ... 1
+		{ 0x88, 0x16, 0xCE, 0x36, 0xD7 }, { 0x20, 0x1D, 0xFD, 0x4F, 0x64 }, { 0x10, 0x0F, 0x4B, 0x17, 0x58 }, { 0x0C, 0x00, 0xDE, 0xD1, 0x8E },
+		{ 0x02, 0x08, 0x07, 0xF7, 0xFF }, { 0x09, 0x04, 0x8D, 0x9B, 0x72 }, { 0x00, 0x9D, 0xA3, 0xA1, 0x71 }, { 0x00, 0x58, 0xCB, 0xAA, 0x4E },
+		{ 0x00, 0x34, 0x3D, 0x85, 0x97 } };
+	uint8_t w[5] = { 0x18, 0x42, 0x29, 0xD4, 0x61 };
+	int best = 6, at = -1;
+	for (uint32_t k = 0; k < 20; k++) { int32_t v = y_at(at_t + k * SYM) - dc; w[k >> 2] ^= (uint8_t)((v > 0 ? (v > lim ? 1 : 0) : v < -lim ? 3 : 2) << (6 - 2 * (k & 3))); }
+	for (int i = 0; i < 88; i++) {		// (the top two bits are 0; the channel 0 or 1, the third 0 to 2)
+		if ((i >> 3 & 3) == 3 || i >> 5 > 1) continue;
+		int n = 0;
+		for (int b = 0; b < 5; b++) { uint8_t x = w[b]; for (int r = 0; r < 7; r++) if (i >> r & 1) x ^= row[8 - r][b]; n += ones8(x); }
+		if (n < best) { best = n; at = 4 * (i >> 3 & 3) + (i >> 5); }
+	}
+	return at;
+}
 static void burst(void)				// the slot at at_t: its symbols are in
 {
 	uint8_t d[170];
@@ -103,6 +125,12 @@ static void burst(void)				// the slot at at_t: its symbols are in
 	uint32_t ty = (uint32_t)(d[10] << 6 | d[47] << 4 | d[132] << 2 | d[169]);
 	int v4 = ones8(ty) <= 1, v2 = ones8(ty ^ 0x65) <= 1;
 	p25p2.slots++;
+	int mk = marker(lim);			// our place by the site's marker: at once when not known, else when two agree
+	if (mk >= 0) {
+		int off = (mk - sf + 12) % 12;
+		if (off && (!p25p2.placed || mark_off == off + 1)) { sf = mk; if (p25p2.placed) voice_reset(); mark_off = 0; } else mark_off = off ? off + 1 : 0;
+		if (sf == mk && !p25p2.placed) { p25p2.placed = 1; memset(place, 0, sizeof place); place[0] = 4; }
+	}
 	uint8_t f[9];
 	if (v4) {				// where in the superframe? the scrambler that makes the voice code words whole
 		for (int k = 0; k < 12; k++) {
@@ -122,13 +150,15 @@ static void burst(void)				// the slot at at_t: its symbols are in
 		if (++gap == 3) { p25p2.voice = 0; voice_reset(); }	// (what is proved still plays out)
 		if (++said > SAID_KEEP && gap > 3) voice_reset();
 		// what the signalling says: a transmission begins (its algorithm), or goes on (its service options), or is over
-		int facch = ones8(ty ^ 0x9A) <= 1 || ones8(ty ^ 0xFF) <= 1, sacch = ones8(ty ^ 0x39) <= 1 || ones8(ty ^ 0xC6) <= 1, crypt;
+		int facch = ones8(ty ^ 0x9A) <= 1 || ones8(ty ^ 0xFF) <= 1, sacch = ones8(ty ^ 0x39) <= 1 || ones8(ty ^ 0xC6) <= 1;
 		if (!facch && !sacch) return;
 		if (ones8(ty ^ 0x9A) <= 1 || ones8(ty ^ 0x39) <= 1) for (int i = 11; i < 169; i++) d[i] ^= (uint8_t)mask_at(sf, i);
-		int op = p25p2_sig(d, facch, &crypt);
+		p2sig_t sg; int op = p25p2_sig(d, facch, &sg), crypt = sg.crypt;
 		if (op < 0) return;
 		p25p2.sigs++;
 		if (op == P2_MAC_PTT || op == P2_MAC_END || op == P2_MAC_IDLE || op == P2_MAC_HANG) voice_reset();	// voice held from before is another's
+		if (sg.tg) p25p2_tg = sg.tg;
+		if (sg.src) p25p2_src = sg.src;
 		if (crypt) said = 0;
 		if (crypt == 1 && !p25p2.enc) { p25p2.clear = 1; q_ok = q_h; }
 		else if (crypt == 2) { p25p2.enc = 1; p25p2.clear = 0; q_t = q_h = q_ok; }

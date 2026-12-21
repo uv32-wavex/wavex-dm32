@@ -987,13 +987,14 @@ int radio_p2_cmd(const uint8_t *p, int n, const uint8_t **r)
 }
 // to a call's voice channel: Phase 1 as before, Phase 2 through p25p2.c
 static uint16_t trunk_nac;
+static int trunk_wrong;			// the Phase 2 channel followed carries a talk group that isn't for this channel
 static uint32_t trunk_fr0;		// P25 frames counted when the call was followed: any more, and its channel is alive
 static void trunk_go(uint32_t hz, uint16_t tg, uint32_t src, int p2)
 {
 	call_end();
 	trunk_hz = hz; trunk_tg = tg; trunk_voice = 1; trunk_heard = 0; trunk_ms = 0; trunk_idle_ms = 0; trunk_p2 = p2;
 	trunk_lc0 = p25.lc_ok; trunk_es0 = p25.es_ok;
-	trunk_nac = p25.nac; trunk_fr0 = p25.frames;
+	trunk_nac = p25.nac; trunk_fr0 = p25.frames; trunk_wrong = 0;
 	call_begin(hz, tg, p2);
 	rf_quick_tune(hz); p25_rx_reset();
 	if (p2) {
@@ -1007,7 +1008,13 @@ static void p2_poll(void)
 {
 	static uint8_t last[49]; static int rep;
 	uint8_t f[9], b[49]; static int16_t pcm[160];
+	if (p25p2_src && p25p2_src != p25.src) { p25.src = p25p2_src; changed = 1; }	// who talks, as the call itself says
+	if (p25p2_tg && p25p2_tg != p25.tg) {	// the channel was given to another talk group before we got there
+		p25.tg = p25p2_tg; changed = 1;
+		if (trunk_pass(p25p2_tg) && !trunk_locked(p25p2_tg)) trunk_tg = p25p2_tg; else trunk_wrong = 1;
+	}
 	for (int k = 0; k < 2 && voice_room() && p25p2_frame(f); k++) {
+		if (trunk_wrong) continue;
 		int e0, r = ambe_decode_e0(f, b, &e0);
 		if (r >= 0 && r <= 5) { memcpy(last, b, 49); rep = 0; p25p2.errs += (uint32_t)r; }
 		else { p25p2.bad++; if (++rep > 2) { memset(pcm, 0, sizeof pcm); voice_out(pcm); continue; } }
@@ -1068,9 +1075,10 @@ static void trunk_tick(uint32_t ms)
 	}
 	trunk_ms += ms;
 	if (p25.active) { trunk_heard = 1; trunk_ms = 0; }
+	if (trunk_wrong) trunk_ms = 5000;		// not for us: back at once
 	if (trunk_heard && p25_encrypted()) { trunk_ms = 5000; p25t_enc_mark(trunk_tg); }	// encrypted (no P25 keys here): nothing to hear, back at once (1.7, #178: by the link control too)
 	if (trunk_ms > (trunk_heard ? trunk_p2 ? 1000u : 800u : trunk_p2 ? 2200u : 1500u)) {	// the call ended (or never came): back to the control channel
-		p25t_visit(trunk_tg, trunk_hz, trunk_heard || (trunk_p2 ? p25p2.syncs != 0 : p25.frames != trunk_fr0), millis());
+		p25t_visit(trunk_tg, trunk_hz, !trunk_wrong && (trunk_heard || (trunk_p2 ? p25p2.syncs != 0 : p25.frames != trunk_fr0)), millis());
 		call_end();
 		trunk_voice = 0;
 		p25t.g_tail = p25t.g_head;		// grants that came meanwhile are stale

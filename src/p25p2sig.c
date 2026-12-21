@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// a signalling burst of a P25 Phase 2 time slot (TIA-102.BBAC): is the call it belongs to clear or encrypted? Only
-// that is read. The burst is a Reed-Solomon word over GF(64), 28 parity symbols of which the last 9 (FACCH) or 6 (SACCH)
+// a signalling burst of a P25 Phase 2 time slot (TIA-102.BBAC): is the call it belongs to clear or encrypted, who
+// talks and to which group. The burst is a Reed-Solomon word over GF(64), 28 parity symbols of which the last 9 (FACCH) or 6 (SACCH)
 // aren't sent, with a CRC inside. (RadioFoundry reads these messages too, which gave the idea)
 #include "p25p2.h"
 #include "mini.h"
@@ -56,11 +56,12 @@ static int correct(uint8_t *w, int n, int gone)
 	}
 	return found == deg && !syndromes(w, n, s);
 }
-int p25p2_sig(const uint8_t *d, int facch, int *crypt)
+static uint32_t id24(const uint8_t *b) { return (uint32_t)b[0] << 16 | (uint32_t)b[1] << 8 | b[2]; }
+int p25p2_sig(const uint8_t *d, int facch, p2sig_t *o)
 {
 	uint8_t w[58] = { 0 }, b[24] = { 0 };
 	int gone = facch ? 9 : 6, n = facch ? 54 : 58, k = n - NP, i = 0;
-	*crypt = 0;
+	memset(o, 0, sizeof *o);
 	for (int y = 11; y < 169; y++) if (y != 47 && y != 132 && !(facch && y > 78 && y < 100)) { w[i / 3] = (uint8_t)(w[i / 3] << 2 | (d[y] & 3)); i++; }
 	if (!correct(w, n, gone)) return -1;
 	uint32_t c = 0;					// the CRC, sent inverted
@@ -71,10 +72,14 @@ int p25p2_sig(const uint8_t *d, int facch, int *crypt)
 		else { if ((c >> 11 ^ v ^ 1) & 1) return -1; c <<= 1; }
 	}
 	int op = b[0] >> 5;
-	if (op == P2_MAC_PTT) *crypt = b[10] == 0x80 ? 1 : 2;			// the algorithm: 80 is none
+	const uint8_t *p = 0;							// where the talk group is, the radio's ID behind it
+	if (op == P2_MAC_PTT) { o->crypt = b[10] == 0x80 ? 1 : 2; o->src = id24(b + 13); o->tg = (uint16_t)(b[16] << 8 | b[17]); }	// the algorithm: 80 is none
 	if (op == P2_MAC_ACTIVE) {						// the voice channel's user, the first message: its service options
-		int m = b[1], v = m == 1 || m == 0x21 || m == 2 || m == 0x22 ? b[2] : m == 0x80 && b[2] == 0x90 ? b[3] : -1;	// (0x80: Motorola's, a patch)
-		if (v >= 0) *crypt = v & 0x40 ? 2 : 1;
+		int m = b[1];
+		if (m == 1 || m == 0x21) p = b + 3;
+		else if (m == 0x80 && b[2] == 0x90) { o->crypt = b[3] & 0x40 ? 2 : 1; o->src = id24(b + 6); }	// Motorola's, a patch: its group isn't the one granted
+		else if (m == 2 || m == 0x22) { o->crypt = b[2] & 0x40 ? 2 : 1; o->src = id24(b + 6); }	// from one radio to another
+		if (p) { o->crypt = p[-1] & 0x40 ? 2 : 1; o->tg = (uint16_t)(p[0] << 8 | p[1]); o->src = id24(p + 2); }
 	}
 	return op;
 }

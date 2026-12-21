@@ -24,6 +24,8 @@ int main(void)
 	n = play("tests/data/p2-clear-then-encrypted.raw", 1, &bad, &enc); check("clear, then encrypted: only the clear part (72 frames)", n >= 60 && n <= 72); check("the change is noticed", enc);
 	// with the call's setup on the air first (p25p2sig.c), and a call in the other time slot
 	n = play("tests/data/p2-setup-clear.raw", 1, &bad, &enc); check("a clear call's setup: every one of its 90 frames played, from the first", n == 90 && !enc);
+	n = play("tests/data/p2-setup-alone.raw", 1, &bad, &enc); check("the same with nothing in the other time slot (the site's markers give the place)", n == 90 && !enc);
+	check("its talk group and radio", p25p2_tg == 1000 && p25p2_src == 1234567);
 	n = play("tests/data/p2-setup-encrypted.raw", 1, &bad, &enc); check("an encrypted call's setup: nothing played", n == 0 && enc);
 	n = play("tests/data/p2-setup-clear-stale.raw", 1, &bad, &enc); check("a clear setup, no voice, then an encrypted call without one: nothing played", n == 0 && enc);
 	n = play("tests/data/p2-setup-clear-lie.raw", 1, &bad, &enc); check("a setup that says clear for encrypted voice: stopped by the encryption sync", n <= 28 && enc);
