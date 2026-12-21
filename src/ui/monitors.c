@@ -18,7 +18,7 @@
 
 // ---- P25: a live monitor of the receiver (conventional, Phase 1) ----
 #define P25_LOG 3
-static struct { uint16_t tg; uint32_t src; uint8_t group, enc, h, m; } p25_log[P25_LOG];
+static struct { uint16_t tg; uint32_t src; uint8_t group, enc, h, m, p2; } p25_log[P25_LOG];	// p2: Phase 2
 static int p25_nlog;
 void p25_track(void)		// once a second: a new call (or a new talker) goes to the top of the log
 {
@@ -34,6 +34,7 @@ void p25_track(void)		// once a second: a new call (or a new talker) goes to the
 	for (int i = P25_LOG - 1; i > 0; i--) p25_log[i] = p25_log[i - 1];
 	p25_log[0].tg = p25.group ? p25.tg : 0; p25_log[0].src = p25.src; p25_log[0].group = p25.group;
 	p25_log[0].enc = p25_encrypted(); p25_log[0].h = clock_has_time() ? rv.hour : 99; p25_log[0].m = rv.minute;
+	{ uint16_t tg; p25_log[0].p2 = radio_trunk_phase(&tg) == 2; }
 	if (p25_nlog < P25_LOG) p25_nlog++;
 }
 static uint32_t p25_tg_edit; static int p25_editing;	// typing a talk group: * starts, OK sets
@@ -113,6 +114,7 @@ void p25_draw(int full)
 		if (lnm) p = put_s(p, lnm);			// 1.3: its name in place of the number and the caller
 		else if (p25_log[i].group) { p = put_s(p, "TG "); p = put_u(p, p25_log[i].tg, 1, ' '); } else p = put_s(p, "Private");
 		if (!lnm && p25_log[i].src) { p = put_s(p, "  "); p = put_u(p, p25_log[i].src, 1, ' '); }
+		if (p25_log[i].p2) p = put_s(p, "  P2");
 		if (p25_log[i].enc) p = put_s(p, "  enc");
 		*p = 0;
 		P_ADD(&f_small, 14, 166 + i * 20, t, i ? C_DIM : C_TEXT);

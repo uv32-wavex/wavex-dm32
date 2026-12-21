@@ -1,0 +1,15 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// P25 Phase 2 receive (TDMA voice channels of a trunked system), in software from the 8 kHz FM tap
+#pragma once
+#include <stdint.h>
+typedef struct {
+	uint8_t lock, placed, clear, enc;	// on the slots' sync; the superframe position known; this voice proved clear / encrypted
+	uint8_t voice;				// voice bursts on our slot now
+	uint32_t syncs, slots, lost, frames, bad, errs;	// frames: voice frames taken, bad: beyond correction, errs: bits corrected
+} p25p2_t;
+extern p25p2_t p25p2;
+#define P25P2_RING 1024
+void p25p2_mem(int16_t *m);			// before the first start: P25P2_RING samples to work in
+void p25p2_start(uint32_t wacn, uint16_t sysid, uint16_t nac, int slot);	// a call on this time slot (0 / 1)
+void p25p2_samples(const int16_t *x, int n);
+int p25p2_frame(uint8_t f[9]);			// the next voice frame (as DMR's 72 bits), only once the voice is proved clear: 1, or 0

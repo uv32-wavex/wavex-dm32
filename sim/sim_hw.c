@@ -399,3 +399,8 @@ void rf_dcs_probe(uint16_t code) { dcs_asked = code; }
 int rf_dcs_probe_read(void) { return dcs_asked ? sim_dcs_way : 0; }
 void rf_sub_scan(int on) { (void)on; }
 int rf_sub_scan_read(uint16_t *v) { (void)v; return 0; }
+// Phase 2 receive needs these (nothing is received here)
+int16_t *fsk4_mem(void) { static int16_t m[1024]; return m; }
+void codec_decode(const uint8_t *b, int16_t *p) { (void)b; memset(p, 0, 320); }
+void c7_audio_flush(void) {}
+volatile uint32_t c7_tap_lost;

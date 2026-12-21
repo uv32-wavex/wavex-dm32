@@ -21,6 +21,7 @@ typedef struct {
 	int sync_every;
 } fsk4_cfg_t;
 void fsk4_start(const fsk4_cfg_t *cfg);
+int16_t *fsk4_mem(void);
 void fsk4_samples(const int16_t *x, int n);
 int fsk4_locked(void);
 void fsk4_resync(void);

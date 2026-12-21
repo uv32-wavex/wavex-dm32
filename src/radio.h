@@ -206,6 +206,8 @@ int radio_trunking(void);
 int radio_trunk_cc_lost(void);		// P25: no control channel for 3 s (trying the others)
 int radio_trunk_lockout(void);		// P25: skip the talk group playing now (returns how many are skipped, 0: none playing)
 int radio_trunk_lockouts(void);
+int radio_p2_cmd(const uint8_t *p, int n, const uint8_t **r);	// port.c's 'q': Phase 2 and the last calls, for the PC
+int radio_trunk_phase(uint16_t *tg);	// 1 on a Phase 1 voice channel, 2 on a Phase 2 one, 3 a Phase 2 call is up (not followed), 0
 int radio_trunk_voice(uint32_t *hz, uint16_t *tg);	// 1 on a voice channel now
 uint32_t radio_trunk_cc(void);
 void radio_trunk_filter(uint16_t tg);		// follow only this talk group (0 all)

@@ -5,6 +5,7 @@
 #include "boot.h"
 #include "m17.h"
 #include "dstar.h"
+#include "fsk4.h"
 #include "t3.h"
 #include "rf.h"
 #include "iddb.h"
@@ -46,6 +47,8 @@ static void pager_feed(const int16_t *b, int n) { if (pager_mode != 2) pocsag_sa
 static int c4fm_gps;			// EA7JRS: Settings > Share GPS: our position in C4FM too, and in M17's LSF META (PR #113)
 #include "dmr.h"
 #include "nxdn.h"
+#include "p25p2.h"
+#include "ambe.h"
 #include "p25.h"
 #include "port.h"
 
@@ -801,7 +804,8 @@ static int dv_gate_fn(void)
 	return r > 0;
 }
 int radio_gate_why(void) { return gate_why; }
-static int trunk_on, trunk_voice, trunk_heard;
+static int trunk_on, trunk_voice, trunk_heard, trunk_p2;	// trunk_p2: the call is Phase 2 (its time slot + 1)
+static uint32_t p2_ticks_max, p2_ticks_sum, p2_halves;	// what Phase 2 costs, for the PC (84 MHz ticks a 32 ms half)
 static uint32_t trunk_cc, trunk_hz, trunk_ms;
 static uint32_t trunk_sys[4]; static int trunk_nsys, trunk_cur;
 static uint32_t trunk_idle_ms;
@@ -821,7 +825,8 @@ uint8_t p25_load[3];		// EA7JRS: P25's share, demodulator / codes / vocoder (%)
 static int tap_mode;
 static int t3_on, nxt_on, roam_on, hot_on;
 static void tune(void);		// a software-demodulated mode is on (2 NXDN)
-static void tap_stop(void) { trunk_on = 0; trunk_voice = 0; nxt_on = 0; trunk_by_ch = 0; trunk_set_n = 0; if (tap_mode) { c7_tap(0); rf_dmr(0, 0); voice_stop(); tap_mode = 0; dsp_load = 0; } }
+static void call_end(void);	// the history of calls
+static void tap_stop(void) { call_end(); trunk_on = 0; trunk_voice = 0; nxt_on = 0; trunk_by_ch = 0; trunk_set_n = 0; if (tap_mode) { c7_tap(0); rf_dmr(0, 0); voice_stop(); tap_mode = 0; dsp_load = 0; } }
 // P25 trunking (receive): the control channel is the VFO frequency when trunking starts; a grant that passes the
 // filter takes the receiver to its voice channel, and the end of the call (or 1.5 s of nothing) brings it back
 static uint32_t t3_tscc;
@@ -862,6 +867,14 @@ int radio_trunk(int on)
 	return 1;
 }
 int radio_trunking(void) { return trunk_on || t3_on || nxt_on; }
+int radio_trunk_phase(uint16_t *tg)
+{
+	if (!trunk_on || tap_mode != 3) return 0;
+	*tg = trunk_tg;
+	if (trunk_voice) return trunk_p2 ? 2 : 1;
+	*tg = p25t.phase2_tg;
+	return p25t.phase2 && p25t.tsbks - p25t.phase2_at < 80 ? 3 : 0;	// (about 2 s of control channel)
+}
 int radio_trunk_voice(uint32_t *hz, uint16_t *tg) { *hz = trunk_hz; *tg = trunk_tg; return trunk_voice; }
 uint32_t radio_trunk_cc(void) { return trunk_cc; }
 void radio_trunk_filter(uint16_t tg) { trunk_filter = tg; trunk_set_n = 0; }
@@ -876,6 +889,7 @@ int radio_trunk_lockout(void)		// the talk group playing now: skipped from here 
 {
 	if (!trunk_on || !trunk_voice || !trunk_tg) return 0;
 	if (trunk_nlock < 8) trunk_lock[trunk_nlock++] = trunk_tg;
+	call_end();
 	trunk_voice = 0; p25t.g_tail = p25t.g_head; rf_quick_tune(trunk_cc); p25_rx_reset(); changed = 1;
 	return trunk_nlock;
 }
@@ -930,13 +944,87 @@ static void nxt_tick(uint32_t ms)	// NXDN Type-C: as P25's below, grants from th
 	if (nxdn.active) { trunk_heard = 1; trunk_ms = 0; }
 	if (trunk_ms > (trunk_heard ? 1000u : 2000u)) { trunk_voice = 0; nxdn.gq_t = nxdn.gq_h; rf_quick_tune(trunk_cc); changed = 1; }
 }
+// the last calls followed, for the PC (port.c 'q'): how each was received
+#define NCALLS 16
+typedef struct { uint32_t at, hz; uint16_t tg, tenths, frames, bad, fixed, syncs, slots; uint8_t p2, flags; } callrec_t;	// at: ms since the start; flags: 1 clear, 2 encrypted, 4 voice came
+_Static_assert(sizeof(callrec_t) == 24, "the PC reads 24-byte records (wavexcli)");
+static callrec_t calls[NCALLS]; static uint32_t ncalls;
+static uint32_t call_v0, call_b0; static int call_on, call_clear;
+static uint16_t cap16(uint32_t v) { return (uint16_t)(v > 65535u ? 65535u : v); }
+static void call_begin(uint32_t hz, uint16_t tg, int p2)
+{
+	callrec_t *c = &calls[ncalls % NCALLS];
+	memset(c, 0, sizeof *c); c->at = millis(); c->hz = hz; c->tg = tg; c->p2 = (uint8_t)p2;
+	call_v0 = p25.voice; call_b0 = p25.bad; call_on = 1; call_clear = 0;
+}
+static void call_end(void)
+{
+	if (!call_on) return;
+	callrec_t *c = &calls[ncalls % NCALLS];
+	call_on = 0; c->tenths = cap16((millis() - c->at) / 100);
+	int enc = trunk_heard && p25_encrypted();
+	if (c->p2) {
+		c->frames = cap16(p25p2.frames); c->bad = cap16(p25p2.bad); c->fixed = cap16(p25p2.errs);
+		c->syncs = cap16(p25p2.syncs); c->slots = cap16(p25p2.slots); enc = p25p2.enc;
+	} else {
+		c->frames = cap16(p25.voice - call_v0); c->bad = cap16(p25.bad - call_b0);
+		call_clear = !enc && (p25.lc_ok != trunk_lc0 || p25.es_ok != trunk_es0);
+	}
+	c->flags = (uint8_t)((call_clear && !enc) | enc << 1 | (c->frames != 0) << 2);
+	ncalls++;
+}
+// The PC asks: 6: the calls (count, the time now, then 16 records, a ring), 5: this Phase 2 call and its cost (1: afresh)
+int radio_p2_cmd(const uint8_t *p, int n, const uint8_t **r)
+{
+	static uint32_t o[2 + sizeof calls / 4];
+	memset(o, 0, sizeof o); *r = (const uint8_t *)o;
+	if (n && p[0] == 6) { o[0] = ncalls; o[1] = millis(); memcpy(o + 2, calls, sizeof calls); return sizeof o; }
+	_Static_assert(sizeof p25p2 <= 32, "p25p2 in the PC's answer");
+	memcpy(o, &p25p2, sizeof p25p2);
+	o[8] = p2_halves; o[9] = p2_halves ? p2_ticks_sum / p2_halves * 64 : 0; o[10] = p2_ticks_max; o[11] = c7_tap_lost;
+	if (n > 1 && p[1]) p2_ticks_max = p2_ticks_sum = p2_halves = 0;
+	return 48;
+}
+// to a call's voice channel: Phase 1 as before, Phase 2 through p25p2.c
+static uint16_t trunk_nac;
+static void trunk_go(uint32_t hz, uint16_t tg, uint32_t src, int p2)
+{
+	call_end();
+	trunk_hz = hz; trunk_tg = tg; trunk_voice = 1; trunk_heard = 0; trunk_ms = 0; trunk_idle_ms = 0; trunk_p2 = p2;
+	trunk_lc0 = p25.lc_ok; trunk_es0 = p25.es_ok;
+	trunk_nac = p25.nac;
+	call_begin(hz, tg, p2);
+	rf_quick_tune(hz); p25_rx_reset();
+	if (p2) {
+		c7_audio_flush(); p25p2_mem(fsk4_mem()); p25p2_start(p25t.wacn, p25t.sysid, trunk_nac, p2 - 1);
+		p25.tg = tg; p25.group = 1; p25.src = src;	// (for the screen: there is no link control here)
+	}
+	changed = 1;
+}
+// The voice of a Phase 2 call: DMR's codec, frames beyond correction repeated twice and then left silent
+static void p2_poll(void)
+{
+	static uint8_t last[49]; static int rep;
+	uint8_t f[9], b[49]; static int16_t pcm[160];
+	for (int k = 0; k < 2 && voice_room() && p25p2_frame(f); k++) {
+		int e0, r = ambe_decode_e0(f, b, &e0);
+		if (r >= 0 && r <= 5) { memcpy(last, b, 49); rep = 0; p25p2.errs += (uint32_t)r; }
+		else { p25p2.bad++; if (++rep > 2) { memset(pcm, 0, sizeof pcm); voice_out(pcm); continue; } }
+		codec_decode(last, pcm); voice_out(pcm);
+	}
+	voice_idle_check();
+	uint8_t a = p25p2.voice, e = p25p2.enc;
+	if (a != p25.active || e != p25.prot) changed = 1;
+	p25.active = a; p25.prot = e; p25.nac = trunk_nac;
+	if (p25p2.clear && !call_clear) { call_clear = 1; p25.lc_ok++; }	// (the screens wait for a link control: the call is known and clear)
+}
 static void trunk_tick(uint32_t ms)
 {
 	if (trunk_voice && trunk_priority && trunk_tg != trunk_priority) {	// a priority call pre-empts this one
 		while (p25t.g_tail != p25t.g_head) {
-			uint32_t hz = p25t.g[p25t.g_tail % 8].hz; uint16_t tg = p25t.g[p25t.g_tail % 8].tg;
+			uint32_t hz = p25t.g[p25t.g_tail % 8].hz, src = p25t.g[p25t.g_tail % 8].src; uint16_t tg = p25t.g[p25t.g_tail % 8].tg; int p2 = p25t.g[p25t.g_tail % 8].p2;
 			p25t.g_tail++;
-			if (tg == trunk_priority && hz) { trunk_hz = hz; trunk_tg = tg; trunk_heard = 0; trunk_ms = 0; trunk_lc0 = p25.lc_ok; trunk_es0 = p25.es_ok; rf_quick_tune(hz); p25_rx_reset(); changed = 1; return; }
+			if (tg == trunk_priority && hz) { trunk_go(hz, tg, src, p2); return; }
 		}
 	}
 	if (!trunk_voice) {				// the control channel still there?
@@ -967,14 +1055,12 @@ static void trunk_tick(uint32_t ms)
 	}
 	if (!trunk_voice) {
 		while (p25t.g_tail != p25t.g_head) {
-			uint32_t hz = p25t.g[p25t.g_tail % 8].hz; uint16_t tg = p25t.g[p25t.g_tail % 8].tg;
+			uint32_t hz = p25t.g[p25t.g_tail % 8].hz, src = p25t.g[p25t.g_tail % 8].src; uint16_t tg = p25t.g[p25t.g_tail % 8].tg; int p2 = p25t.g[p25t.g_tail % 8].p2;
 			p25t.g_tail++;
 			if (!trunk_pass(tg)) continue;
 			if (trunk_locked(tg)) continue;
 			if (hz < 30000000u || hz > 1000000000u) continue;
-			trunk_hz = hz; trunk_tg = tg; trunk_voice = 1; trunk_heard = 0; trunk_ms = 0; trunk_idle_ms = 0;
-			trunk_lc0 = p25.lc_ok; trunk_es0 = p25.es_ok; rf_quick_tune(hz); p25_rx_reset();
-			changed = 1;
+			trunk_go(hz, tg, src, p2);
 			break;
 		}
 		return;
@@ -982,7 +1068,8 @@ static void trunk_tick(uint32_t ms)
 	trunk_ms += ms;
 	if (p25.active) { trunk_heard = 1; trunk_ms = 0; }
 	if (trunk_heard && p25_encrypted()) { trunk_ms = 5000; p25t_enc_mark(trunk_tg); }	// encrypted (no P25 keys here): nothing to hear, back at once (1.7, #178: by the link control too)
-	if (trunk_ms > (trunk_heard ? 800u : 1500u)) {	// the call ended (or never came): back to the control channel
+	if (trunk_ms > (trunk_heard ? trunk_p2 ? 1000u : 800u : trunk_p2 ? 2200u : 1500u)) {	// the call ended (or never came): back to the control channel
+		call_end();
 		trunk_voice = 0;
 		p25t.g_tail = p25t.g_head;		// grants that came meanwhile are stale
 		rf_quick_tune(trunk_cc); p25_rx_reset();
@@ -2408,18 +2495,27 @@ void radio_tick(uint32_t ms)
 	if (tap_mode) {				// NXDN / P25: samples from the tap, frames to voice
 		static int16_t buf[256];
 		static uint32_t busy, span_ms;
+		if (tap_mode == 3 && trunk_on) {	// the phase on the home card
+			static int shown; static uint16_t shown_tg; uint16_t t = 0; int ph = radio_trunk_phase(&t);
+			if (ph != shown || (ph && t != shown_tg)) { shown = ph; shown_tg = t; changed = 1; }
+		}
 		uint32_t t0 = board_ticks();
 		// 1.4: every half the interrupt took (after a long pass several wait), up to four a pass
 		int n = c7_audio_half(buf);
 		for (int more = 0; n && more < 3; more++) {
-			if (tap_mode == 3) p25_samples(buf, n); else if (tap_mode == 5) dpmr_samples(buf, n); else if (tap_mode == 6) ysf_samples(buf, n);
+			if (tap_mode == 3 && trunk_on && trunk_voice && trunk_p2) {	// Phase 2
+				uint32_t t = board_ticks(); p25p2_samples(buf, n); t = board_ticks() - t;
+				p2_halves++; p2_ticks_sum += t / 64; if (t > p2_ticks_max) p2_ticks_max = t;
+			}
+			else if (tap_mode == 3) p25_samples(buf, n); else if (tap_mode == 5) dpmr_samples(buf, n); else if (tap_mode == 6) ysf_samples(buf, n);
 			else if (tap_mode == 8) m17_samples(buf, n); else if (tap_mode == 9) dstar_samples(buf, n); else if (tap_mode == 10) pager_feed(buf, n);
 			else if (tap_mode == 11) { if (tone_sig) tonefind_samples(buf, n); } else if (tap_mode == 12) ssdvrx_samples(buf, n);
 			else if (tap_mode == 7) wxtext_samples(buf, n); else nxdn_samples(buf, n);
 			n = c7_audio_half(buf);
 		}
 		uint8_t on;
-		if (tap_mode == 3) { if (n) p25_samples(buf, n); p25_poll(); on = p25.active; rv.nac = p25.nac; if (trunk_on) trunk_tick(ms); }
+		if (tap_mode == 3 && trunk_on && trunk_voice && trunk_p2) { if (n) p25p2_samples(buf, n); p2_poll(); on = p25.active; rv.nac = p25.nac; trunk_tick(ms); }
+		else if (tap_mode == 3) { if (n) p25_samples(buf, n); p25_poll(); on = p25.active; rv.nac = p25.nac; if (trunk_on) trunk_tick(ms); }
 		else if (tap_mode == 5) {
 			// 1.8 (#213, #237, queztor): on an empty channel the sync hunt ran on every sample and slowed the whole
 			// radio (keys, menus, the knob). Hunt only while a carrier is there: the signal a few dB over this

@@ -355,12 +355,14 @@ void p25t_grant(uint32_t ch, uint16_t tg, uint32_t src, int full, uint8_t svc)
 	p25t.grants++;
 	if (svc & 0x40) { p25t.enc++; p25t_enc_mark(tg); return; }	// an encrypted call: nothing to hear, the receiver stays here
 	if (enc_held(tg)) { p25t.enc++; return; }			// an update for a call already known to be encrypted
-	if (p25t.tdma & (1u << ((ch >> 12) & 15))) { p25t.phase2++; p25t.phase2_tg = tg; return; }	// Phase 2: can't follow
-	uint32_t hz = p25t_hz(ch);
+	if (p25t.tdma & (1u << ((ch >> 12) & 15))) { p25t.phase2++; p25t.phase2_tg = tg; p25t.phase2_at = p25t.tsbks; }
+	int p2 = p25t.tdma >> ((ch >> 12) & 15) & 1;		// Phase 2 (p25p2.c): two time slots a frequency
+	if (p2 && !p25t.wacn) return;				// (its scrambler needs the system's WACN: sent every second or so)
+	uint32_t hz = p25t_hz(p2 ? (ch & 0xF000u) | (ch & 0xFFFu) >> 1 : ch);
 	if (!hz) return;
 	if (hz > rf_rx_max()) { p25t.oob++; p25t.oob_hz = hz; return; }	// 700 / 800 MHz: beyond this receiver (unless Wide receive)
 	if (p25t.g_head - p25t.g_tail < 8) {
-		p25t.g[p25t.g_head % 8].hz = hz; p25t.g[p25t.g_head % 8].tg = tg; p25t.g[p25t.g_head % 8].src = full ? src : 0;
+		p25t.g[p25t.g_head % 8].hz = hz; p25t.g[p25t.g_head % 8].tg = tg; p25t.g[p25t.g_head % 8].src = full ? src : 0; p25t.g[p25t.g_head % 8].p2 = (uint8_t)(p2 ? (ch & 1) + 1 : 0);
 		p25t.g_head++;
 	}
 }

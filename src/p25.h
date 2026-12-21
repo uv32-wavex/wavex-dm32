@@ -23,12 +23,13 @@ extern uint8_t p25_load[3];		// the same as % of the last second (radio.c), for 
 typedef struct {
 	uint32_t base[16], spacing[16];		// channel identifiers: base and spacing in Hz
 	uint16_t idens, tdma;			// identifiers known; the Phase 2 (TDMA) ones (bit per id)
+	uint32_t phase2_at;			// the block count (tsbks) at the last such grant
 	uint32_t phase2; uint16_t phase2_tg;	// grants on Phase 2 channels (not followed), the last one's talk group
 	uint32_t wacn; uint16_t sysid; uint8_t rfss, site, seen;
 	uint32_t tsbks, bad, grants;
 	uint32_t enc, oob, oob_hz;		// grants skipped: encrypted, on a band the radio can't receive (and the last such)
 	uint32_t alt[2];			// secondary control channels the site announced (Hz)
-	struct { uint32_t hz, src; uint16_t tg; } g[8];
+	struct { uint32_t hz, src; uint16_t tg; uint8_t p2; } g[8];	// p2: 0 Phase 1, else the Phase 2 time slot + 1
 	uint32_t g_head, g_tail;
 } p25_trunk_t;
 extern p25_trunk_t p25t;
