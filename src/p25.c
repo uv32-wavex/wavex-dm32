@@ -4,6 +4,7 @@
 // four Golay (23,12) words (the last three scrambled from the first's data), three Hamming (15,11) words (scrambled),
 // seven plain bits; the 88 data bits go to the IMBE decoder.
 #include "p25.h"
+#include "p25p2.h"	// p25_rs
 #include "board.h"
 #include "p25_bits.h"
 #include "fsk4.h"
@@ -195,6 +196,14 @@ static int rs_clean(const uint8_t *w, int nroots)	// all syndromes zero, w[0] th
 	}
 	return 1;
 }
+uint32_t p25_known;
+// a hex word's Hamming (10,6) code: one wrong bit put right (its data, or in the parity: nothing to do)
+static uint8_t ham10(uint32_t v)
+{
+	uint32_t s = (fec_ham10((uint8_t)(v >> 4)) ^ v) & 15;
+	for (uint32_t b = 1; b < 64; b <<= 1) if (s == (fec_ham10((uint8_t)b) & 15u)) v ^= b << 4;
+	return (uint8_t)(v >> 4);
+}
 static void link_data(const uint8_t *bits, int ldu1)
 {
 	uint8_t w[24];
@@ -202,7 +211,12 @@ static void link_data(const uint8_t *bits, int ldu1)
 	if (!rs_clean(w, ldu1 ? 12 : 8)) {	// either power order (the data words are sent first both ways)
 		uint8_t r[24];
 		for (int j = 0; j < 24; j++) r[j] = w[23 - j];
-		if (!rs_clean(r, ldu1 ? 12 : 8)) { p25.lc_bad++; return; }
+		if (!rs_clean(r, ldu1 ? 12 : 8)) {
+			// put right, not thrown away: a call with a few wrong bits in each was kept silent, not proved
+			// clear. Fewer symbols than the code could (5 of 6, 3 of 4), so noise isn't taken for one
+			for (int j = 0; j < 24; j++) { uint32_t v = 0; for (int b = 0; b < 10; b++) v = v << 1 | bits[lc_pos[10 * j + b]]; w[j] = ham10(v); }
+			if (p25_rs(w, 24, ldu1 ? 12 : 8, 0, ldu1 ? 5 : 3) < 0) { p25.lc_bad++; return; }
+		}
 	}
 	uint8_t d[12];					// the data words' bits as bytes
 	int nd = ldu1 ? 12 : 16;
@@ -213,7 +227,7 @@ static void link_data(const uint8_t *bits, int ldu1)
 		// 1.7 (GitHub #178): the service options' "protected" bit (0x40) says the call is encrypted from its first LDU1,
 		// before the LDU2 with the algorithm: its voice was played as loud noise until then (a trunked encrypted call
 		// followed by a grant update that doesn't say so). Only the two standard voice formats (MFID 0 or 1) count
-		if ((lcf == 0x00 || lcf == 0x03) && d[1] <= 1) p25.prot = (d[2] & 0x40) != 0;
+		if ((lcf == 0x00 || lcf == 0x03) && d[1] <= 1) { p25.prot = (d[2] & 0x40) != 0; p25_known++; }
 		if (lcf == 0x00) {			// group voice: LCF, MFID, options, reserved, talkgroup (16), source (24)
 			p25.tg = (uint16_t)(d[4] << 8 | d[5]); p25.src = (uint32_t)d[6] << 16 | d[7] << 8 | d[8]; p25.group = 1;
 		} else if (lcf == 0x03) {		// unit to unit: LCF, MFID, options, target (24), source (24)
@@ -222,7 +236,7 @@ static void link_data(const uint8_t *bits, int ldu1)
 		p25.lc_ok++;
 	} else {					// MI (72), algorithm (8), key (16): 0x80 is clear
 		p25.alg = d[9]; p25.key = (uint16_t)(d[10] << 8 | d[11]);
-		p25.es_ok++;
+		p25.es_ok++; p25_known++;
 	}
 }
 
@@ -373,6 +387,11 @@ int p25t_dead(uint16_t tg, uint32_t hz, uint32_t now)
 	for (int i = 0; i < 4; i++) if (dead_ch[i].n > 1 && dead_ch[i].tg == tg && dead_ch[i].hz == hz) return now - dead_ch[i].at < DEAD_MS;
 	return 0;
 }
+// a call that was heard is over, and the site goes on sending its updates a little: not a call to go to. A grant
+// that names the radio talking is a new one
+static struct { uint32_t hz, at; uint16_t tg; } last_call;
+void p25t_left(uint16_t tg, uint32_t hz, uint32_t now) { last_call.tg = tg; last_call.hz = hz; last_call.at = now; }
+int p25t_after(uint16_t tg, uint32_t hz, uint32_t src, uint32_t now) { return !src && tg && tg == last_call.tg && hz == last_call.hz && now - last_call.at < 1000; }
 void p25t_grant(uint32_t ch, uint16_t tg, uint32_t src, int full, uint8_t svc)
 {
 	if (!tg) return;
@@ -432,7 +451,7 @@ static int head(const int8_t *sy, int n)
 			tr_decode(in, out);
 			for (int i = 0; i < 12; i++) blk[i] = (uint8_t)(out[4 * i] << 6 | out[4 * i + 1] << 4 | out[4 * i + 2] << 2 | out[4 * i + 3]);
 			if (fec_crc_ccitt(blk, 10) != (uint16_t)(blk[10] << 8 | blk[11])) { p25t.bad++; break; }
-			nb = k + 1;
+			nb = k + 1; p25t.nac = nac;
 			tsbk(blk);
 			if (blk[0] & 0x80) break;		// the last block
 		}

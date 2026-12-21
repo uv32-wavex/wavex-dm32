@@ -25,6 +25,7 @@ typedef struct {
 	uint16_t idens, tdma;			// identifiers known; the Phase 2 (TDMA) ones (bit per id)
 	uint32_t phase2_at;			// the block count (tsbks) at the last such grant
 	uint32_t phase2; uint16_t phase2_tg;	// grants on Phase 2 channels (not followed), the last one's talk group
+	uint16_t nac;				// the control channel's, from its last good block
 	uint32_t wacn; uint16_t sysid; uint8_t rfss, site, seen;
 	uint32_t tsbks, bad, grants;
 	uint32_t enc, oob, oob_hz;		// grants skipped: encrypted, on a band the radio can't receive (and the last such)
@@ -36,4 +37,7 @@ extern p25_trunk_t p25t;
 uint32_t p25t_hz(uint32_t ch);
 void p25t_visit(uint16_t tg, uint32_t hz, int alive, uint32_t now);	// back from a call's channel: was anything heard there
 int p25t_dead(uint16_t tg, uint32_t hz, uint32_t now);		// silent twice running: not followed for a while
+extern uint32_t p25_known;	// link controls and encryption syncs that said whether the call is encrypted
+void p25t_left(uint16_t tg, uint32_t hz, uint32_t now);			// a call heard is over: its last updates are not a new one
+int p25t_after(uint16_t tg, uint32_t hz, uint32_t src, uint32_t now);
 void p25t_enc_mark(uint16_t tg);		// this talk group's call is encrypted (its grants skipped while it lasts)

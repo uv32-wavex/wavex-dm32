@@ -1015,15 +1015,15 @@ typedef struct {
 	uint32_t hz, src, tg, dmr_call_seq;
 	uint8_t scan, dual, tx, mode, level, rx;
 	int roaming;
-	uint32_t trunk_hz; uint16_t trunk_tg; int trunk_phase;
+	uint32_t trunk_hz; uint16_t trunk_tg; int trunk_phase, trunk_lock, trunk_dbm;
 } ui_receiver_display_t;
 
 static void receiver_display_update(ui_receiver_display_t *seen)
 {
 	if (radio_changed()) {
 		if (screen == S_HOME && !home_entry.frequency[0] && !home_entry.channel[0]) {
-			{ uint32_t h; uint16_t g, t = 0; uint32_t cur = radio_trunk_voice(&h, &g) ? h : 0; int ph = radio_trunk_phase(&t);
-			  if (ph != seen->trunk_phase || (ph && t != seen->trunk_tg)) { seen->trunk_phase = ph; seen->trunk_tg = t; home_info(); }	// the phase, at once
+			{ uint32_t h; uint16_t g, t = 0; uint32_t cur = radio_trunk_voice(&h, &g) ? h : 0; int ph = radio_trunk_phase(&t), db = 0, sg = radio_trunk_signal(&db);
+			  if (ph != seen->trunk_phase || (ph && t != seen->trunk_tg) || sg != seen->trunk_lock || db != seen->trunk_dbm) { seen->trunk_phase = ph; seen->trunk_tg = t; seen->trunk_lock = sg; seen->trunk_dbm = db; home_info(); }	// the phase, the lock and the signal, at once
 			  if (cur != seen->trunk_hz) { seen->trunk_hz = cur; home_name(); home_freq(); } }	// (the zone card draws it with the name)
 			if (rv.level != seen->level || rv.rx != seen->rx) { home_meter(); home_info(); home_name(); }
 			{ int rk = radio_roam_kept();	// (EA7JRS: roaming keeps the TG: the label changes)

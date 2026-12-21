@@ -155,7 +155,7 @@ test: sim
 	sh tests/quick_test.sh
 	gcc -O1 -w -Isrc -o build/dmr_host tests/dmr_host.c tests/dmr_host_c7.c
 	./build/dmr_host
-	gcc -O1 -w -Isrc -o build/conceal_test tests/conceal_test.c tests/conceal_stubs.c src/conceal.c src/p25.c src/p25fec.c src/ambe.c src/mini.c
+	gcc -O1 -w -Isrc -o build/conceal_test tests/conceal_test.c tests/conceal_stubs.c src/conceal.c src/p25.c src/p25p2sig.c src/p25fec.c src/ambe.c src/mini.c
 	./build/conceal_test
 	gcc -O1 -w -Isrc -o build/txpace_test tests/txpace_test.c src/p25tx.c src/p25fec.c src/mbe/*.c src/mini.c -lm
 	./build/txpace_test
@@ -199,7 +199,7 @@ test: sim
 	gcc -O1 -w -Isrc -o build/dpmr_loop tests/dpmr_loop.c src/dpmr.c src/dpmrtx.c src/dpmrfec.c src/fsk4.c src/ambe.c src/conceal.c src/mini.c -lm
 	./build/dpmr_loop
 	sh tests/dpmrtx_test.sh
-	gcc -O2 -w -DP25_AIRTEST -Isrc -o build/p25_air_test tests/p25_air_test.c src/p25.c src/fsk4.c src/p25fec.c src/conceal.c src/mini.c -lm
+	gcc -O2 -w -DP25_AIRTEST -Isrc -o build/p25_air_test tests/p25_air_test.c src/p25.c src/p25p2sig.c src/fsk4.c src/p25fec.c src/conceal.c src/mini.c -lm
 	gcc -O2 -w -DYSFTX_TEST -Isrc -o build/wiresx_test tests/wiresx_test.c src/ysftx.c src/ysf_gps.c src/ambe.c src/conceal.c src/p25fec.c -lm
 	./build/wiresx_test
 	./build/p25_air_test -c

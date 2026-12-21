@@ -804,6 +804,7 @@ static int dv_gate_fn(void)
 	return r > 0;
 }
 int radio_gate_why(void) { return gate_why; }
+static int sig_state, sig_dbm; static uint32_t sig_ms, sig_ok, sig_bad; static int sig_was;
 static int trunk_on, trunk_voice, trunk_heard, trunk_p2;	// trunk_p2: the call is Phase 2 (its time slot + 1)
 static uint32_t p2_ticks_max, p2_ticks_sum, p2_halves;	// what Phase 2 costs, for the PC (84 MHz ticks a 32 ms half)
 static uint32_t trunk_cc, trunk_hz, trunk_ms;
@@ -817,16 +818,17 @@ static uint16_t trunk_lock[8]; static int trunk_nlock;
 static int trunk_by_ch;
 // the link-control count when a call was followed: until one more comes in (or the encryption sync), its voice is
 // held back, so the first LDU of an encrypted call (before its "protected" bit is known) isn't played as noise
-static uint32_t trunk_lc0, trunk_es0;
-static int trunk_unverified(void) { return trunk_on && trunk_voice && p25.lc_ok == trunk_lc0 && p25.es_ok == trunk_es0; }
+static uint32_t trunk_kn0;
+static int trunk_unverified(void) { return trunk_on && trunk_voice && p25_known == trunk_kn0; }
 static uint16_t trunk_set[CH_RXG_N + 1]; static int trunk_set_n;
 uint8_t dsp_load;		// % of the time in the NXDN / P25 demodulator and vocoder (Radio check)
 uint8_t p25_load[3];		// EA7JRS: P25's share, demodulator / codes / vocoder (%)
 static int tap_mode;
+extern uint16_t trunk_priority;
 static int t3_on, nxt_on, roam_on, hot_on;
 static void tune(void);		// a software-demodulated mode is on (2 NXDN)
 static void call_end(void);	// the history of calls
-static void tap_stop(void) { call_end(); trunk_on = 0; trunk_voice = 0; nxt_on = 0; trunk_by_ch = 0; trunk_set_n = 0; if (tap_mode) { c7_tap(0); rf_dmr(0, 0); voice_stop(); tap_mode = 0; dsp_load = 0; } }
+static void tap_stop(void) { call_end(); if (trunk_on) rv.level = 0; trunk_on = 0; trunk_voice = 0; nxt_on = 0; trunk_by_ch = 0; trunk_set_n = 0; trunk_priority = 0; if (tap_mode) { c7_tap(0); rf_dmr(0, 0); voice_stop(); tap_mode = 0; dsp_load = 0; } }
 // P25 trunking (receive): the control channel is the VFO frequency when trunking starts; a grant that passes the
 // filter takes the receiver to its voice channel, and the end of the call (or 1.5 s of nothing) brings it back
 static uint32_t t3_tscc;
@@ -856,7 +858,8 @@ int radio_trunk(int on)
 		return 1;
 	}
 	if (on && tap_mode != 3) return 0;
-	trunk_on = on; trunk_voice = 0;
+	call_end();		// a call cut off by a new channel is still logged
+	trunk_on = on; trunk_voice = 0; sig_state = 1; sig_was = 0;
 	if (on) {
 		trunk_cc = vfo ? vfo_hz : zone_chan(zone, idx)->rx; memset(&p25t, 0, sizeof p25t); trunk_cur = 0; trunk_idle_ms = 0;
 		trunk_home = trunk_cc; trunk_cc_try = 0; trunk_cc_ms = 0; trunk_cc_seen = 0; trunk_nlock = 0;
@@ -910,7 +913,7 @@ static void ch_trunk_apply(void)
 {
 	const chan_t *c = vfo ? 0 : zone_chan(zone, idx);
 	if (!c || !chm_trunk(c)) {
-		if (trunk_by_ch) { trunk_by_ch = 0; trunk_set_n = 0; trunk_priority = 0; trunk_on = 0; trunk_voice = 0; changed = 1; }
+		if (trunk_by_ch) { call_end(); trunk_by_ch = 0; trunk_set_n = 0; trunk_priority = 0; trunk_on = 0; trunk_voice = 0; rv.level = 0; changed = 1; }
 		return;
 	}
 	uint16_t own = c->group && c->tg && c->tg < 0xFFFF ? (uint16_t)c->tg : 0;
@@ -968,7 +971,7 @@ static void call_end(void)
 		c->syncs = cap16(p25p2.syncs); c->slots = cap16(p25p2.slots); enc = p25p2.enc;
 	} else {
 		c->frames = cap16(p25.voice - call_v0); c->bad = cap16(p25.bad - call_b0);
-		call_clear = !enc && (p25.lc_ok != trunk_lc0 || p25.es_ok != trunk_es0);
+		call_clear = !enc && p25_known != trunk_kn0;
 	}
 	c->flags = (uint8_t)((call_clear && !enc) | enc << 1 | (c->frames != 0) << 2);
 	ncalls++;
@@ -993,8 +996,8 @@ static void trunk_go(uint32_t hz, uint16_t tg, uint32_t src, int p2)
 {
 	call_end();
 	trunk_hz = hz; trunk_tg = tg; trunk_voice = 1; trunk_heard = 0; trunk_ms = 0; trunk_idle_ms = 0; trunk_p2 = p2;
-	trunk_lc0 = p25.lc_ok; trunk_es0 = p25.es_ok;
-	trunk_nac = p25.nac; trunk_fr0 = p25.frames; trunk_wrong = 0;
+	trunk_kn0 = p25_known;
+	trunk_nac = p25t.nac ? p25t.nac : p25.nac; trunk_fr0 = p25.frames; trunk_wrong = 0;
 	call_begin(hz, tg, p2);
 	rf_quick_tune(hz); p25_rx_reset();
 	if (p2) {
@@ -1024,10 +1027,28 @@ static void p2_poll(void)
 	uint8_t a = p25p2.voice, e = p25p2.enc;
 	if (a != p25.active || e != p25.prot) changed = 1;
 	p25.active = a; p25.prot = e; p25.nac = trunk_nac;
-	if (p25p2.clear && !call_clear) { call_clear = 1; p25.lc_ok++; }	// (the screens wait for a link control: the call is known and clear)
+	if (p25p2.clear && !call_clear) { call_clear = 1; p25.lc_ok++; p25_known++; }	// (the screens wait for a link control: the call is known and clear)
+}
+// the signal and the lock for the screen, once a second: on the control channel its good blocks and the bad ones
+int radio_trunk_signal(int *dbm) { *dbm = sig_dbm; return trunk_on && tap_mode == 3 ? sig_state : 0; }
+static uint8_t level_of(int dbm);
+static void trunk_signal(uint32_t ms)
+{
+	if (sig_was != trunk_voice + 1) { sig_was = trunk_voice + 1; sig_ms = trunk_voice ? 700 : 500; sig_ok = p25t.tsbks; sig_bad = p25t.bad; if (trunk_voice) sig_state = 4; }
+	if ((sig_ms += ms) < 1000) return;
+	sig_ms = 0; sig_dbm = rf_level();
+	if (!trunk_voice) {
+		uint32_t ok = p25t.tsbks - sig_ok, bad = p25t.bad - sig_bad;
+		sig_state = !ok ? 1 : bad * 5 > ok ? 2 : 3;		// a bad one costs up to three blocks
+		sig_ok = p25t.tsbks; sig_bad = p25t.bad;
+	}
+	uint8_t l = sig_state == 1 ? 0 : level_of(sig_dbm);
+	if (l != rv.level) rv.level = l;
+	changed = 1;
 }
 static void trunk_tick(uint32_t ms)
 {
+	trunk_signal(ms);
 	if (trunk_voice && trunk_priority && trunk_tg != trunk_priority) {	// a priority call pre-empts this one
 		while (p25t.g_tail != p25t.g_head) {
 			uint32_t hz = p25t.g[p25t.g_tail % 8].hz, src = p25t.g[p25t.g_tail % 8].src; uint16_t tg = p25t.g[p25t.g_tail % 8].tg; int p2 = p25t.g[p25t.g_tail % 8].p2;
@@ -1066,7 +1087,7 @@ static void trunk_tick(uint32_t ms)
 			uint32_t hz = p25t.g[p25t.g_tail % 8].hz, src = p25t.g[p25t.g_tail % 8].src; uint16_t tg = p25t.g[p25t.g_tail % 8].tg; int p2 = p25t.g[p25t.g_tail % 8].p2;
 			p25t.g_tail++;
 			if (!trunk_pass(tg)) continue;
-			if (trunk_locked(tg) || p25t_dead(tg, hz, millis())) continue;
+			if (trunk_locked(tg) || p25t_dead(tg, hz, millis()) || p25t_after(tg, hz, src, millis())) continue;
 			if (hz < 30000000u || hz > 1000000000u) continue;
 			trunk_go(hz, tg, src, p2);
 			break;
@@ -1078,6 +1099,7 @@ static void trunk_tick(uint32_t ms)
 	if (trunk_wrong) trunk_ms = 5000;		// not for us: back at once
 	if (trunk_heard && p25_encrypted()) { trunk_ms = 5000; p25t_enc_mark(trunk_tg); }	// encrypted (no P25 keys here): nothing to hear, back at once (1.7, #178: by the link control too)
 	if (trunk_ms > (trunk_heard ? trunk_p2 ? 1000u : 800u : trunk_p2 ? 2200u : 1500u)) {	// the call ended (or never came): back to the control channel
+		if (trunk_heard && !trunk_wrong) p25t_left(trunk_tg, trunk_hz, millis());
 		p25t_visit(trunk_tg, trunk_hz, !trunk_wrong && (trunk_heard || (trunk_p2 ? p25p2.syncs != 0 : p25.frames != trunk_fr0)), millis());
 		call_end();
 		trunk_voice = 0;
@@ -1170,11 +1192,18 @@ void radio_hotspot(int on, uint32_t hz, int cc)	// the MMDVM hotspot owns the re
 	tune();
 }
 int radio_power(void) { return power; }
+// P25 trunking ends on a channel of another mode (tap_stop did this only on the way to FM or DMR: between the software
+// modes it ran on, S-meter and all). Turned on by hand in the P25 app it stays on P25 channels (ch_trunk_apply)
+static void trunks_end(void)
+{
+	if (trunk_on && digital_now() != 3) { call_end(); trunk_on = 0; trunk_voice = 0; trunk_by_ch = 0; trunk_set_n = 0; trunk_priority = 0; rv.level = 0; changed = 1; }
+}
 static void tune(void)
 {
 	if (dg_over && dg_over_at != dg_here()) dg_over = 0;	// another channel: the typed DG-ID goes
 	if (ov.on && (vfo || ov.z != zone || ov.i != (int)idx)) ov.on = 0;	// Quick settings (PR #153): left that channel
 	if (txing) return;
+	trunks_end();
 	if (hot_on) {
 		tap_stop();
 		if (dmr_active()) dmr_stop();
@@ -1239,7 +1268,8 @@ static void tune(void)
 		voice_init();
 		tap_mode = digital_now() == 7 ? 8 : digital_now() == 8 ? 9 : digital_now();	// (tap 7 is WaveX TEXT)
 		dv_load(); voice_gate = dv_gate_fn;	// 1.7
-		if (tap_mode == 3) { p25_start(); ch_trunk_apply(); } else if (tap_mode == 5) dpmr_start(); else if (tap_mode == 6) ysf_start();
+		if (tap_mode == 3) { call_end(); p25_start(); ch_trunk_apply(); }	// (the call cut off is logged before its counts are cleared)
+		else if (tap_mode == 5) dpmr_start(); else if (tap_mode == 6) ysf_start();
 		else if (tap_mode == 8) m17_start(); else if (tap_mode == 9) dstar_start(); else nxdn_start_rate(tap_mode == 4);
 		rf.hz = hz;
 		view();
@@ -2615,7 +2645,8 @@ void radio_tick(uint32_t ms)
 			p25_load[0] = (uint8_t)(p25_t_dem / pc); p25_load[1] = (uint8_t)(p25_t_fec / pc); p25_load[2] = (uint8_t)(p25_t_voc / pc);
 			p25_t_dem = p25_t_fec = p25_t_voc = 0;
 		}
-		{ uint8_t lv = digital_level(on); if (on != rv.rx || lv != rv.level) { rv.rx = on; rv.level = lv; changed = 1; } }
+		{ uint8_t lv = tap_mode == 3 && trunk_on ? rv.level : digital_level(on);	// (trunking has its own meter, trunk_signal: the control channel's level too)
+		  if (on != rv.rx || lv != rv.level) { rv.rx = on; rv.level = lv; changed = 1; } }
 		if (tap_mode != 7 && tap_mode != 10 && tap_mode != 12 && scan_digital(ms, on)) changed = 1;	// (the Text, Pager and SSDV taps have no "call")
 		if (tap_mode >= 2 && tap_mode <= 9 && tap_mode != 7) dual_tick(ms, on);	// dual watch with a digital side in use (bug 25)
 		return;

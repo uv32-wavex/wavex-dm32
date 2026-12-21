@@ -49,14 +49,15 @@ static void imbe_cw(const int16_t *u, uint8_t *cw)	// the encoder side, as p25tx
 static uint16_t info_air(uint16_t i) { uint16_t k = i >> 1; return (uint16_t)(2 * (k + k / 35) + (i & 1)); }
 // 1.7 (GitHub #178): an LDU1 with a real link control, group voice with these service options (-1: random bits, as
 // before: no link control read). 0x40 is "protected": an encrypted call, known from its first LDU1
-static int lc_opts = -1;
+static int lc_opts = -1, lc_hurt;	// lc_hurt: this many of its hex words with two wrong bits, and one in each of the others
 static void lc_put(uint8_t *a, uint8_t opts)
 {
 	uint8_t d[12] = { 0x00, 0x00, opts, 0x00, 0x0F, 0xA0, 0x12, 0x34, 0x56 }, hex[24];	// TG 4000 from 0x123456
 	for (int i = 0; i < 12; i++) { uint8_t v = 0; for (int b = 0; b < 6; b++) { int bit = 6 * i + b; v = (uint8_t)(v << 1 | ((d[bit >> 3] >> (7 - (bit & 7))) & 1)); } hex[i] = v; }
 	fec_rs(hex, 24, 12);
 	static const uint16_t words_at[6] = { 400, 584, 768, 952, 1136, 1320 };
-	for (int w = 0; w < 24; w++) { uint16_t v = fec_ham10(hex[w]), pos = (uint16_t)(words_at[w / 4] + 10 * (w % 4)); for (int b = 9; b >= 0; b--) a[info_air(pos++)] = (uint8_t)((v >> b) & 1); }
+	for (int w = 0; w < 24; w++) { uint16_t v = fec_ham10(hex[w]), pos = (uint16_t)(words_at[w / 4] + 10 * (w % 4)); for (int b = 9; b >= 0; b--) a[info_air(pos++)] = (uint8_t)((v >> b) & 1);
+		if (lc_hurt) { a[info_air((uint16_t)(pos - 10 + rand() % 5))] ^= 1; if ((w * 7 + 3) % 24 < lc_hurt) a[info_air((uint16_t)(pos - 5 + rand() % 5))] ^= 1; } }
 }
 static void ldu(int duid, int8_t *sym)		// 864 symbols
 {
@@ -184,6 +185,13 @@ static void run(double cn_db, double doppler, int seconds, int seed)
 static int fails;
 #define CHECK(c, ...) do { if (c) printf("ok   "); else { printf("FAIL "); fails++; } printf(__VA_ARGS__); printf("\n"); } while (0)
 
+static void after_call(void)
+{
+	p25t_left(307, 408012500u, 5000);
+	CHECK(p25t_after(307, 408012500u, 0, 5600), "a call just over: its last updates not followed");
+	CHECK(!p25t_after(307, 408012500u, 30341, 5600), "... a new grant is, at once");
+	CHECK(!p25t_after(307, 408012500u, 0, 6000) && !p25t_after(305, 408012500u, 0, 5600) && !p25t_after(307, 408412500u, 0, 5600), "... and so is anything a second later, or elsewhere");
+}
 // a call's channel found silent twice running is left alone for 5 s, then looked at once more; a pause isn't silence
 static void dead_channel(void)
 {
@@ -203,7 +211,7 @@ static void dead_channel(void)
 }
 int main(int argc, char **argv)
 {
-	dead_channel();
+	dead_channel(); after_call();
 	double dop = 0; int secs = 20, n = 0; double cn[32];
 	for (int i = 1; i < argc; i++) {
 		if (!strcmp(argv[i], "-f") && i + 1 < argc) dop = atof(argv[++i]);
@@ -224,6 +232,14 @@ int main(int argc, char **argv)
 		CHECK(ncw_all > 150 && ncw_enc == ncw_all && p25.prot, "an encrypted call by its link control: %d of %d code words muted, from the first", ncw_enc, ncw_all);
 		lc_opts = 0x00; ncw_enc = ncw_all = 0; run(30, 0, 4, 7);
 		CHECK(ncw_all > 150 && ncw_enc == 0 && !p25.prot && p25.lc_ok > 5, "a clear call with its link control: none muted (%d of %d)", ncw_enc, ncw_all);
+		// with wrong bits in it, it is put right
+		lc_hurt = 5; run(20, 0, 4, 8);
+		CHECK(p25.lc_ok > 5 && !p25.prot && p25.tg == 4000 && p25.src == 0x123456, "damaged in every word: clear, its talk group and radio read (%u of %u)", (unsigned)p25.lc_ok, (unsigned)p25.ldus);
+		lc_opts = 0x40; ncw_enc = ncw_all = 0; run(20, 0, 4, 9);
+		CHECK(p25.prot && ncw_enc == ncw_all, "the same, encrypted: %d of %d code words muted", ncw_enc, ncw_all);
+		lc_hurt = 14; p25_known = 0; run(20, 0, 4, 10); CHECK(!p25_known, "too damaged: nothing said");
+		lc_hurt = 0; lc_opts = -1; p25_known = 0; run(12, 0, 60, 11); run(6, 0, 60, 12);
+		CHECK(!p25_known, "two minutes of random bits in its place: never taken for one");
 		lc_opts = -1;
 		printf("%d failed\n", fails);
 		return fails != 0;

@@ -249,14 +249,18 @@ void home_info(void)
 		if (rv.level > 9) { p = put_s(p, "+"); p = put_u(p, (uint32_t)(rv.level - 9) * 10, 2, '0'); }
 	}
 	strncpy(l, t, sizeof l - 1); l[sizeof l - 1] = 0;
-	color_t lc = rv.tx ? C_RED : rv.blocked ? C_ORANGE : rv.level ? s_col[(rv.level > 15 ? 15 : rv.level) - 1] : C_DIM;	// APRS+: the reading in its segment's colour
+	color_t tc = C_DIM, lc = rv.tx ? C_RED : rv.blocked ? C_ORANGE : rv.level ? s_col[(rv.level > 15 ? 15 : rv.level) - 1] : C_DIM;	// APRS+: the reading in its segment's colour
 	p = t;
 	if (rv.mode == 1) { p = put_s(p, "TS"); p = put_u(p, rv.ts, 1, '0'); p = put_s(p, " CC"); put_u(p, rv.cc, 1, '0'); }
 	else if (rv.mode == 2) { static const char hx[] = "0123456789ABCDEF"; int nac = rv.rx ? rv.nac : radio_p25_nac_now();
-		uint16_t tg; int ph = radio_trunk_phase(&tg);	// trunking: which phase
-		if (ph) p = put_s(p, ph == 1 ? "PHASE 1  " : "PHASE 2  ");
+		uint16_t tg; int dbm = 0, ph = radio_trunk_phase(&tg), sg = rv.tx ? 0 : radio_trunk_signal(&dbm);	// trunking: the phase, the lock and the signal, for the NAC sent (nothing is)
+		if (sg) {
+			tc = sg == 1 ? C_ORANGE : sg == 2 ? C_YELLOW : C_GREEN;
+			p = put_s(p, sg == 1 ? "NO LOCK" : sg == 2 ? "WEAK  " : sg == 3 ? "LOCK  " : ph == 2 ? "PH 2  " : "PH 1  ");
+			if (sg > 1) { if (dbm < 0) { *p++ = '-'; dbm = -dbm; } p = put_u(p, (uint32_t)dbm, 1, ' '); put_s(p, " dBm"); }
+		} else {
 		p = put_s(p, "NAC ");	// 1.7: idle, the one sent
-		*p++ = hx[(nac >> 8) & 15]; *p++ = hx[(nac >> 4) & 15]; *p++ = hx[nac & 15]; *p = 0; }
+		*p++ = hx[(nac >> 8) & 15]; *p++ = hx[(nac >> 4) & 15]; *p++ = hx[nac & 15]; *p = 0; } }
 	else if (rv.am) put_s(p, rv.hz < 30000000 ? "AM  CB, RX only" : rv.hz >= 108000000 && rv.hz < 137000000 ? "AM air band" : "AM  RX only");
 	else if (rv.mode == 3) put_s(p, "NXDN 4800");
 	else if (rv.mode == 4) put_s(p, "NXDN 9600");
@@ -282,7 +286,7 @@ void home_info(void)
 	// the details go to the tiny type, and if they still don't fit they are cut with ".."
 	const font_t *rf_ = &f_small; int lw = gfx_text_w(&f_small, l), room = 206 - 14 - lw - 8;
 	if (gfx_text_w(rf_, t) > room) { rf_ = &f_tiny; if (gfx_text_w(rf_, t) > room) fit_dots(rf_, t, room > 20 ? room : 20); }
-	gfx_item_t it[2] = { { &f_small, 14, INFO_Y, lc, l }, { rf_, (int16_t)(206 - gfx_text_w(rf_, t)), (int16_t)(INFO_Y + (rf_ == &f_tiny ? 3 : 0)), C_DIM, t } };
+	gfx_item_t it[2] = { { &f_small, 14, INFO_Y, lc, l }, { rf_, (int16_t)(206 - gfx_text_w(rf_, t)), (int16_t)(INFO_Y + (rf_ == &f_tiny ? 3 : 0)), tc, t } };
 	gfx_text_panel(10, INFO_Y, 204, 18, C_CARD, it, 2);	// both in one go (issue #74)
 }
 

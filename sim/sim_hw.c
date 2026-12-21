@@ -292,6 +292,9 @@ void p25_rx_reset(void) { p25.alg = 0x80; p25.prot = 0; }	// 1.5: (as p25.c: the
 int p25_encrypted(void) { return p25.prot || (p25.es_ok && p25.alg != 0x80); }
 void p25t_visit(uint16_t tg, uint32_t hz, int alive, uint32_t now) { (void)tg; (void)hz; (void)alive; (void)now; }	// as p25.c
 int p25t_dead(uint16_t tg, uint32_t hz, uint32_t now) { (void)tg; (void)hz; (void)now; return 0; }
+uint32_t p25_known;
+void p25t_left(uint16_t tg, uint32_t hz, uint32_t now) { (void)tg; (void)hz; (void)now; }
+int p25t_after(uint16_t tg, uint32_t hz, uint32_t src, uint32_t now) { (void)tg; (void)hz; (void)src; (void)now; return 0; }
 void p25t_enc_mark(uint16_t tg) { (void)tg; }	// as p25.c (no trunking in the simulator)	// 1.7 (GitHub #178): as p25.c
 #include "../src/nxdntx.h"
 nxdntx_stats_t nxdntx_stats;
