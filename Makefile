@@ -33,7 +33,7 @@ FAST    = src/p25p2.c src/fsk4.c src/p25.c src/p25fec.c src/p25tx.c src/phy.c sr
           src/mbe/mbe_synth.c src/mbe/golay.c src/mbe/imbe_enc.c src/mbe/imbe_dec.c
 FASTOBJ = $(patsubst src/%.c,build/fast/%.o,$(FAST))
 # 1.7: dPMR transmit, and the channel coding it shares with the receiver
-SRC    += src/dpmrfec.c src/dpmrtx.c
+SRC    += src/dpmrfec.c src/dpmrtx.c src/p25p2sig.c
 
 all: build/wavex-dm32.bin build/wavex-dm32-baofeng.bin
 
@@ -60,7 +60,7 @@ build/wavex-dm32-baofeng.bin: build/wavex-dm32.bin
 	open('$@','wb').write(bytes(h)+open('$<','rb').read())"
 
 sim: | build
-	gcc $(EXTRA) $(SIM_FLAGS) -Isrc -o "$(SIM_OUT)" sim/sim.c sim/sim_hw.c src/p25p2.c src/ambe.c src/rds.c src/gfx.c $(UI_SRC) src/gps.c src/geo.c src/region.c src/bandplan.c src/tonefind.c src/radio.c src/ssdv.c src/rs8.c src/chans.c src/chmode.c src/track.c src/settings.c src/repeaters.c src/contacts.c src/waypts.c src/aprs.c src/m17meta.c src/afsk.c src/ax25.c src/fx25.c src/il2p.c src/aprs_fmt.c src/pocsag.c src/flex.c src/same.c src/sstv.c src/sstvtx.c src/sats.c src/sgp4.c src/fmath.c src/mini.c src/analog.c src/wxtext.c src/crypt.c src/t3.c src/boot.c src/iddb.c src/pcread.c src/inbox.c
+	gcc $(EXTRA) $(SIM_FLAGS) -Isrc -o "$(SIM_OUT)" sim/sim.c sim/sim_hw.c src/p25p2.c src/p25p2sig.c src/ambe.c src/rds.c src/gfx.c $(UI_SRC) src/gps.c src/geo.c src/region.c src/bandplan.c src/tonefind.c src/radio.c src/ssdv.c src/rs8.c src/chans.c src/chmode.c src/track.c src/settings.c src/repeaters.c src/contacts.c src/waypts.c src/aprs.c src/m17meta.c src/afsk.c src/ax25.c src/fx25.c src/il2p.c src/aprs_fmt.c src/pocsag.c src/flex.c src/same.c src/sstv.c src/sstvtx.c src/sats.c src/sgp4.c src/fmath.c src/mini.c src/analog.c src/wxtext.c src/crypt.c src/t3.c src/boot.c src/iddb.c src/pcread.c src/inbox.c
 
 ui-sources:
 	@echo $(UI_SRC)
@@ -168,8 +168,10 @@ test: sim
 	sh tests/rows_test.sh
 	sh tests/aprsf_test.sh
 	sh tests/dmrroute_test.sh
-	gcc -O2 -Wall -Wextra -Isrc -fsanitize=address,undefined -fno-sanitize-recover=undefined -o build/p25p2_test tests/p25p2_test.c src/p25p2.c src/ambe.c src/mini.c
+	gcc -O2 -Wall -Wextra -Isrc -fsanitize=address,undefined -fno-sanitize-recover=undefined -o build/p25p2_test tests/p25p2_test.c src/p25p2.c src/p25p2sig.c src/ambe.c src/mini.c
 	./build/p25p2_test
+	gcc -O2 -Wall -Wextra -Isrc -fsanitize=address,undefined -fno-sanitize-recover=undefined -o build/p25p2sig_test tests/p25p2sig_test.c src/p25p2sig.c src/mini.c
+	./build/p25p2sig_test
 	sh tests/beeplvl_test.sh
 	sh tests/notes_test.sh
 	sh tests/privcall_test.sh

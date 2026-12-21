@@ -5,7 +5,7 @@
 // time slot 180 symbols. A slot: 20 symbols of sync (or the inter-slot signalling) around its start, then the burst;
 // its type is in four symbols of its own; the rest is XORed with a sequence made from WACN, system and NAC (every
 // receiver of the system knows it: not encryption). The voice frames are laid out as DMR's. Voice is handed over only
-// when its encryption sync says clear; encrypted voice is counted and dropped.
+// when its signalling (p25p2sig.c) or its encryption sync says clear; encrypted voice is counted and dropped.
 #include "p25p2.h"
 #include "mini.h"
 #include "p25p2_tab.h"
@@ -25,7 +25,7 @@ static uint32_t best_t; static int32_t best_c; static int best_n;
 static int miss, sf, sync_n;			// slots since a sync; superframe position (0..11) of the current slot; hunt fill
 static uint8_t place[12];
 static uint8_t mask[SLOT / SYM * 12 / 4];	// two bits a symbol, 2160 symbols
-static int my_slot, ess_n, gap;
+static int my_slot, ess_n, gap, said;		// said: our slot's bursts since its signalling told of the encryption
 static uint8_t ess[12];
 static uint8_t q[HOLD][9]; static uint32_t q_h, q_t, q_ok;	// in, out, and up to where the voice is proved clear
 
@@ -56,6 +56,7 @@ static int32_t fit_at(uint32_t t, int32_t *g, int32_t *m)
 	for (uint32_t k = 0; k < 20; k++) y[k] = y_at(t + k * SYM);
 	return fit(y, 1, g, m);
 }
+#define SAID_KEEP 12			// two superframes: a call told of but not heard isn't taken for the next one
 static void voice_reset(void) { q_h = q_ok; ess_n = -1; p25p2.clear = p25p2.enc = 0; }
 
 void p25p2_start(uint32_t wacn, uint16_t sysid, uint16_t nac, int slot)
@@ -69,7 +70,7 @@ void p25p2_start(uint32_t wacn, uint16_t sysid, uint16_t nac, int slot)
 		uint32_t b = (o ^ hi >> 1 ^ lo >> 19 ^ lo >> 14 ^ lo >> 8 ^ lo >> 3) & 1;
 		hi = (hi << 1 | lo >> 31) & 0xFFF; lo = lo << 1 | b;
 	}
-	my_slot = slot; wr = 0; hunt_t = 10 * 96; sync_n = 0; best_c = 0; gap = 0;
+	my_slot = slot; wr = 0; hunt_t = 10 * 96; sync_n = 0; best_c = 0; gap = 0; said = 0;
 	memset(place, 0, sizeof place);
 	q_h = q_t = q_ok = 0; voice_reset();
 }
@@ -119,6 +120,18 @@ static void burst(void)				// the slot at at_t: its symbols are in
 	if (ch != my_slot) return;
 	if (!v4 && !v2) {			// no voice: a new stretch has to prove itself again
 		if (++gap == 3) { p25p2.voice = 0; voice_reset(); }	// (what is proved still plays out)
+		if (++said > SAID_KEEP && gap > 3) voice_reset();
+		// what the signalling says: a transmission begins (its algorithm), or goes on (its service options), or is over
+		int facch = ones8(ty ^ 0x9A) <= 1 || ones8(ty ^ 0xFF) <= 1, sacch = ones8(ty ^ 0x39) <= 1 || ones8(ty ^ 0xC6) <= 1, crypt;
+		if (!facch && !sacch) return;
+		if (ones8(ty ^ 0x9A) <= 1 || ones8(ty ^ 0x39) <= 1) for (int i = 11; i < 169; i++) d[i] ^= (uint8_t)mask_at(sf, i);
+		int op = p25p2_sig(d, facch, &crypt);
+		if (op < 0) return;
+		p25p2.sigs++;
+		if (op == P2_MAC_PTT || op == P2_MAC_END || op == P2_MAC_IDLE || op == P2_MAC_HANG) voice_reset();	// voice held from before is another's
+		if (crypt) said = 0;
+		if (crypt == 1 && !p25p2.enc) { p25p2.clear = 1; q_ok = q_h; }
+		else if (crypt == 2) { p25p2.enc = 1; p25p2.clear = 0; q_t = q_h = q_ok; }
 		return;
 	}
 	gap = 0; p25p2.voice = 1;

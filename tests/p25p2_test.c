@@ -22,5 +22,10 @@ int main(void)
 	n = play("tests/data/p2-clear.raw", 0, &bad, &enc); check("the other time slot: nothing", n == 0);
 	n = play("tests/data/p2-encrypted.raw", 1, &bad, &enc); check("an encrypted call: not one frame played", n == 0); check("and known as encrypted", enc);
 	n = play("tests/data/p2-clear-then-encrypted.raw", 1, &bad, &enc); check("clear, then encrypted: only the clear part (72 frames)", n >= 60 && n <= 72); check("the change is noticed", enc);
+	// with the call's setup on the air first (p25p2sig.c), and a call in the other time slot
+	n = play("tests/data/p2-setup-clear.raw", 1, &bad, &enc); check("a clear call's setup: every one of its 90 frames played, from the first", n == 90 && !enc);
+	n = play("tests/data/p2-setup-encrypted.raw", 1, &bad, &enc); check("an encrypted call's setup: nothing played", n == 0 && enc);
+	n = play("tests/data/p2-setup-clear-stale.raw", 1, &bad, &enc); check("a clear setup, no voice, then an encrypted call without one: nothing played", n == 0 && enc);
+	n = play("tests/data/p2-setup-clear-lie.raw", 1, &bad, &enc); check("a setup that says clear for encrypted voice: stopped by the encryption sync", n <= 28 && enc);
 	printf("p25p2_test: %d failed\n", fails); return fails != 0;
 }
