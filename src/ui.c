@@ -281,7 +281,7 @@ static const uint32_t tg_ids[] = { 91, 93, 3100, 92, 95, 8, 9, 2, 310, 311, 9990
 enum { SET_MODE, SET_SQ, SET_STEP, SET_BW, SET_OFFS, SET_TONE, SET_DCS, SET_CC, SET_TS, SET_TG, SET_POWER, SET_TOT, SET_ROGER, SET_BUSY, SET_MIC,
        SET_LIGHT, SET_GPS, SET_TZ, SET_HOURS, SET_VOX, SET_DECODE, SET_MDC, SET_PERMIT, SET_PORT, SET_TRUNK, SET_ROAM, SET_TEXTBG, SET_BOOTSND, SET_THEME, SET_AUTOLOCK, SET_PIN, SET_DLEVEL, SET_APO, SET_LATCH, SET_CALLCH, SET_SCANRES, SET_SCANBOOT, SET_BTRIM, SET_AUTOOFS, SET_WIDERX, SET_SHAREPOS, SET_SK2, SET_TRIM, SET_BRIGHT, SET_DIM, SET_ENDBEEP,
        SET_SCANALL, SET_PRIOW, SET_SAVER, SET_SLEEP, SET_WXALERT, SET_TRACK, SET_SATALARM, SET_TALIAS, SET_SK1K, SET_SK1L, SET_SK2L, SET_P1L, SET_P2L, SET_WDOG,
-       SET_APRSF, SET_CBREG, SET_ZWX, SET_ZOLD, SET_LED, SET_APATH, SET_RTONE, SET_RDCS, SET_CTCSSM, SET_DCSM, SET_REGION, SET_PAGEALERT, SET_PAGERMODE, SET_MICD, SET_DRXG, SET_ROAMLVL, SET_ROAMT, SET_DTMFLEAD, SET_HIPOW, SET_FMRXG, SET_ROGLVL, SET_DREPLY, SET_TXTFMT, SET_ABOUT, SET_BEEPLVL, SET_KISSF, NSET };	// 1.2.1: the two receive rows	// 1.1.3: the four before About (saved at x[225..228])	// 1.3: APRS path and later rows at x[151..]
+       SET_APRSF, SET_CBREG, SET_ZWX, SET_ZOLD, SET_LED, SET_APATH, SET_RTONE, SET_RDCS, SET_CTCSSM, SET_DCSM, SET_REGION, SET_PAGEALERT, SET_PAGERMODE, SET_MICD, SET_DRXG, SET_ROAMLVL, SET_ROAMT, SET_DTMFLEAD, SET_HIPOW, SET_FMRXG, SET_ROGLVL, SET_DREPLY, SET_TXTFMT, SET_ABOUT, SET_BEEPLVL, SET_KISSF, SET_ZONECARD, NSET };	// 1.2.1: the two receive rows	// 1.1.3: the four before About (saved at x[225..228])	// 1.3: APRS path and later rows at x[151..]
 static setting_t settings[NSET] = {
 	[SET_MODE] = { "Mode", IC_RADIO, C_BLUE, 11, v_mode, 0 },
 	[SET_SQ] = { "Squelch", IC_SCOPE, C_BLUE, 10, v_sq, 4 },	// 1.1.3: 4 to start (2 before)
@@ -370,6 +370,7 @@ static setting_t settings[NSET] = {
 	[SET_DREPLY] = { "DMR replies", IC_P25, C_PURPLE, 2, v_onrev, 0 },	// 1.5 (#75): answer private-call requests, checks, alerts, texts (x[167])
 	[SET_TXTFMT] = { "Text format", IC_CHAT, C_PURPLE, 3, v_txtfmt, 0 },	// 1.5 (#75): DMR standard (UTF-16LE), ETSI (BE, as 1.4) or Motorola TMS texts (x[168])
 	[SET_ABOUT] = { "About", IC_RADIO, C_GRAY, 0, 0, 0 },
+	[SET_ZONECARD] = { "Zone name", IC_ZONES, C_TEAL, 2, v_onoff, 0 },	// #212: the zone over the channel name on the home card (x[45] bit 6)
 	[SET_KISSF] = { "KISS on", IC_RADIO, C_BLUE, 2, v_kissf, 0 },	// EA7JRS (PR #107): KISS on the APRS frequency or on the channel tuned (x[45] bit 5)
 };
 // The IARU region for the band plan of what sends by itself: the one chosen, or (Auto) the one of the GPS position,
@@ -395,10 +396,11 @@ _Static_assert(NSET <= 102, "no room for another Settings row: x[151..187] is fu
 // 1.5.1: the FM presets (fmpre.h) right after the rows, the weather codes after them (weather.inc: x[178..187]). Rows 65 and
 // up take x[151 + (row - 65)] and the last row (About) is never kept: a new row needs room found first
 _Static_assert(FMP_N == 8, "the FM app says 8 presets (full, two columns of four)");
-_Static_assert(SET_ABOUT == NSET - 3 && SET_BEEPLVL == NSET - 2 && SET_KISSF == NSET - 1 && 86 + SET_ABOUT - 1 < FMP_AT, "no room for another Settings row: x[151..168] is full (x[169..177]: the FM presets); rows after About are kept in bits (slot)");
+_Static_assert(SET_ABOUT == NSET - 4 && SET_BEEPLVL == NSET - 3 && SET_KISSF == NSET - 2 && SET_ZONECARD == NSET - 1 && 86 + SET_ABOUT - 1 < FMP_AT, "no room for another Settings row: x[151..168] is full (x[169..177]: the FM presets); rows after About are kept in bits (slot)");
 _Static_assert(FMP_AT + FMP_BYTES <= 178, "the FM presets run into the weather codes");
-static uint8_t beep_row, kiss_row;	// 1.6: Beep level is kept in x[45] bits 1-2 (no byte left for a row), 1.7 KISS on in bit 5: their slots are these stand-ins (settings_apply, settings_restore)
-static uint8_t *slot(int i) { return i == SET_BEEPLVL ? &beep_row : i == SET_KISSF ? &kiss_row : i < 19 ? &saved.v[i] : i < 28 ? &saved.x[32 + i] : i < 40 ? &saved.x[160 + i] : i < 65 ? &saved.x[165 + i] : &saved.x[86 + i]; }	// 1.3: rows 65 and up at x[151..187] (they ran into the waypoints at x[230..253])	// (x[200..204]: the PIN)	// where row i is kept (x[64..121] are taken)
+static uint8_t beep_row, kiss_row, zcard_row;	// 1.6: Beep level is kept in x[45] bits 1-2 (no byte left for a row), 1.7 KISS on in bit 5: their slots are these stand-ins (settings_apply, settings_restore); #212 Zone name in bit 6
+static int zone_card;	// #212: Settings > Display & sound > Zone name
+static uint8_t *slot(int i) { return i == SET_BEEPLVL ? &beep_row : i == SET_KISSF ? &kiss_row : i == SET_ZONECARD ? &zcard_row : i < 19 ? &saved.v[i] : i < 28 ? &saved.x[32 + i] : i < 40 ? &saved.x[160 + i] : i < 65 ? &saved.x[165 + i] : &saved.x[86 + i]; }	// 1.3: rows 65 and up at x[151..187] (they ran into the waypoints at x[230..253])	// (x[200..204]: the PIN)	// where row i is kept (x[64..121] are taken)
 // 1.5: the new features' few bytes, packed (saved.x has 41 left): x[41..50] and, from x[187] down, x[166..187]. The
 // Settings rows take x[156..] going up (row 70 on), so a list kept from the top meets them last. A field is n bits from
 // bit b of x[at] on (little-endian bit order)
@@ -495,6 +497,7 @@ static void settings_apply(int i)	// a row's value to the radio, and kept for th
 	case SET_POWER: radio_set_power(v); break;
 	case SET_TOT: radio_set_tot(tot_s[v]); break;
 	case SET_BEEPLVL: beep_level(v); if (!restoring) xbits_set(45, 1, 2, (uint32_t)v); break;
+	case SET_ZONECARD: zone_card = v == 1; if (!restoring) xbits_set(45, 6, 1, (uint32_t)v); break;	// #212
 	case SET_KISSF: radio_set_kiss_here(v == 1); if (!restoring) { xbits_set(45, 5, 1, (uint32_t)v); if (v == 1) toast("KISS on this channel: Winlink, packet"); } break;	// EA7JRS (PR #107)	// (x[45] bit 0: DCS read upside down)
 	case SET_ROGER: radio_set_roger(v); break;
 	case SET_HIPOW: cal_set_high_full(v == 0); break;	// 1.5 (PR #86, EA7JRS): 0 Full (as stock), 1 5 W
@@ -567,6 +570,7 @@ static void settings_restore(void)	// at power-on: the saved values (if any) to 
 	// once, so it starts on Mid (x[254] 5: done)
 	if (saved.x[254] < 5) { saved.x[45] &= 1u; saved.x[254] = 5; settings_dirty(); }
 	settings[SET_BEEPLVL].v = (uint8_t)(xbits(45, 1, 2) % 3);
+	settings[SET_ZONECARD].v = (uint8_t)xbits(45, 6, 1);	// #212 (0 on every radio until set: x[45] was cleared by step 5)
 	settings[SET_KISSF].v = (uint8_t)xbits(45, 5, 1);	// (1.7, PR #107: cleared with the rest of x[45] by step 5: APRS to start)
 #ifndef WAVEX_VOX
 	// 1.5: VOX is out of this build: a level kept from 1.4.1 is cleared, so a later build with VOX starts it Off (a
@@ -831,9 +835,42 @@ static void pc_tick(void)			// from ui_tick: back to the screen it was on
 // panel as a blink). The cards themselves only on a full drawing
 static int home_full;
 static void fit_dots(const font_t *f, char *s, int w);
+static void home_draw(void);
+// #212: on a channel, the zone's name over the channel's, the name large and the frequency under it in the medium size
+// (Settings > Display > Zone name). Not on the VFO, while a number is typed, on FM radio or with the other side shown
+static int zl_shown = -1;	// the layout on the screen now (-1: none yet)
+static int home_zl(void) { return zone_card && rv.ch && !entry[0] && !chn_entry[0] && !fm_on && !(rv.dual == 2 && !rv.tx); }
+static void home_zone_card(const char *name, const char *sh, const char *tn)
+{
+	char z[40], n[64], fq[24], sub[3] = "";
+	strncpy(z, zone_name(radio_zone()), sizeof z - 1); z[sizeof z - 1] = 0; fit_dots(&f_small, z, 178);
+	strncpy(n, name, sizeof n - 1); n[sizeof n - 1] = 0;
+	const font_t *f = &f_big; int dy = 0;	// a long name: the medium size, then the small one cut with ".."
+	if (gfx_text_w(f, n) > 178) { f = &f_med; dy = 4; if (gfx_text_w(f, n) > 178) { f = &f_small; dy = 7; fit_dots(f, n, 178); } }
+	// the zone, and in the card's top right corner the side this card is (A or B, as the red pill says)
+	const char *sd = side_b_now() ? "B" : "A";
+	fit_dots(&f_small, z, 164);
+	gfx_item_t zr[2] = { { &f_small, 14, NAME_Y - 1, C_TEAL, z }, { &f_small, (int16_t)(205 - gfx_text_w(&f_small, sd)), NAME_Y - 1, C_DIM, sd } };
+	gfx_text_panel(14, NAME_Y - 1, 192, 18, C_CARD, zr, 2);
+	gfx_item_t it[1] = { { f, 14, (int16_t)(NAME_Y + 17 + dy), rv.tx ? C_RED : C_TEXT, n } };
+	gfx_text_panel(14, NAME_Y + 17, 180, 31, C_CARD, it, 1);
+	gfx_round(194, NAME_Y + 26, 12, 12, 6, rv.tx ? C_RED : rv.rx ? C_GREEN : C_CARD, C_CARD);
+	// the frequency, its 10 Hz digits or "MHz", and at the right the shift and the tone (as the name line has them)
+	uint32_t hz = rv.tx ? rv.tx_hz : rv.hz;
+	put_freq(fq, hz, 4);
+	if (hz % 100) { sub[0] = (char)('0' + hz % 100 / 10); if (hz % 10) sub[1] = (char)('0' + hz % 10); }
+	int x = 14 + gfx_text_w(&f_med, fq), fy = NAME_Y + 49;
+	int tw = tn[0] ? gfx_text_w(&f_small, tn) : 0, sw = sh[0] ? gfx_text_w(&f_med, sh) + 6 : 0;
+	gfx_item_t fi[4] = { { &f_med, 14, (int16_t)fy, rv.tx ? C_RED : C_TEXT, fq },
+		{ &f_small, (int16_t)(x + 5), (int16_t)(fy + 4), C_DIM, sub[0] ? sub : "MHz" },
+		{ &f_small, (int16_t)(206 - tw), (int16_t)(fy + 4), C_CYAN, tn },
+		{ &f_med, (int16_t)(206 - tw - sw), (int16_t)fy, sh[0] == '+' ? C_GREEN : C_ORANGE, sh } };
+	gfx_text_panel(10, fy, 206, 24, C_CARD, fi, sh[0] ? 4 : tn[0] ? 3 : 2);
+}
 static void home_name(void)
 {
 	char t[80];
+	{ int zl = home_zl(); if (zl != zl_shown) { int first = zl_shown < 0; zl_shown = zl; if (!first && !home_full) { home_draw(); return; } } }	// the layout changed: the card drawn again
 	if (rv.dual == 2 && !rv.tx) { char *p = put_s(t, side_b_now() ? "A: " : "B: "); put_s(p, rv.name); }	// (the other side on the receiver: its own state, so its own name)
 	else if (fm_on) put_s(t, "FM RADIO ON");
 	else put_s(t, rv.tx ? (rv.vox ? "VOX TX" : "TX") : rv.ch ? rv.name : side_b_now() ? "VFO-B" : "VFO-A");	// 1.2: VOX says it keyed (Discord); 1.7 (PR #180, EA7JRS): which VFO
@@ -846,6 +883,7 @@ static void home_name(void)
 	const char *sh = !rv.tx && !fm_on && rv.tx_hz && rv.tx_hz != rv.hz ? (rv.tx_hz > rv.hz ? "+" : "-") : "";
 	uint16_t txt = rv.tx_hz ? radio_tx_tone() : 0, rxt = rv.tone;
 	const char *tn = fm_on || rv.mode || rv.am ? "" : (txt | rxt) & 0x8000 ? "DCS" : txt && rxt ? "TSQ" : txt ? "T" : rxt ? "SQL" : "";
+	if (zl_shown == 1) { home_zone_card(t, sh, tn); return; }
 	int tw = tn[0] ? gfx_text_w(&f_small, tn) : 0, sw = sh[0] ? gfx_text_w(&f_med, sh) + 6 : 0;
 	gfx_item_t it[3] = { { f, 14, (int16_t)(NAME_Y + dy), rv.tx ? C_RED : rv.dual == 2 ? C_ORANGE : fm_on ? C_PINK : C_TEXT, t },
 		{ &f_small, (int16_t)(186 - tw), NAME_Y + 4, C_CYAN, tn }, { &f_med, (int16_t)(186 - tw - sw), NAME_Y, sh[0] == '+' ? C_GREEN : C_ORANGE, sh } };
@@ -856,6 +894,7 @@ static void home_name(void)
 
 static void home_freq(void)
 {
+	if (zl_shown == 1) return;	// #212: drawn with the name (home_zone_card)
 	char t[80];
 	if (chn_entry[0]) {		// 1.1.3: typing a channel number: "CH" small, the digits big (the frequency font is digits only)
 		int x = 44 + gfx_text_w(&f_freq, chn_entry);
@@ -1132,11 +1171,15 @@ static void mute_text(char *t, int why, const char *code, uint32_t v, int hex)
 	if (hex) { static const char hx[] = "0123456789ABCDEF"; for (int i = 8; i >= 0; i -= 4) *p++ = hx[(v >> i) & 15]; *p = 0; }
 	else put_u(p, v, code[0] == 'D' ? 2 : 1, '0');
 }
+// #212: the side card's letter in a function of its own. Worked out inline, csky GCC -Os (fork8) kept side_b_now()
+// only in the condition flag, compared rv.dual in between and read the flag back as if it were still side_b_now():
+// the card said "B" whichever side was in use. A call returns the answer in a register
+static __attribute__((noinline)) const char *other_side_letter(void) { return side_b_now() ^ (rv.dual == 2) ? "A" : "B"; }
 static void home_side_b(void)
 {
 	char t[80], *p;
 	if (home_full) gfx_round(CARD_X, B_Y, CARD_W, 66, 14, C_CARD, C_BG);
-	gfx_item_t it[3]; char bf[3][64]; int ni = 0;	// issue #74: the three lines are drawn in one go at the end
+	gfx_item_t it[4]; char bf[4][64]; int ni = 0;	// issue #74: the three lines (#212: and the side letter) are drawn in one go at the end
 #define SB_FIT(f_, x_, y_, s_, c_) do { if (ni < 3) { fit_item(&it[ni], bf[ni], f_, x_, y_, s_, c_, 206); ni++; } } while (0)
 	int sm = rv.dual == 1 && !rv.rx && !rv.tx ? 0 : rv.mode;	// dual watch on and nothing heard: the other side's card, whatever the mode in use
 	int mu = rv.rx && sm == rv.mode && voice_gated() ? radio_gate_why() : 0;	// 1.7 test2: muted by the channel (mute_text)
@@ -1232,15 +1275,23 @@ static void home_side_b(void)
 		// the side not on the receiver: while dual watch has the other side on it, the side it will come back to; its
 		// mode and what it listens for (tone or code; DMR colour code, slot, talk group)
 		int heard = rv.dual == 2, b = side_b_now() ^ heard;	// (b: this card is side A)
-		{ char lb[80], *q = put_s(lb, b ? "SIDE A" : "SIDE B");
-		  put_s(q, heard ? "  (back after the other)" : rv.dual ? "  (dual watch on)" : "  (* swaps)");
-		  SB_FIT(&f_small, 14, B_Y + 6, lb, heard ? C_ORANGE : rv.dual ? C_TEAL : C_DIM); }
+		{ char lb[80], *q;
+		  // #212 (Zone name on): the other side's zone (or VFO) where "SIDE B" was, and its letter in the corner
+		  const char *oz = zone_card && saved.x[140] == 0xB1 ? (saved.x[141] ? "VFO" : zone_name(saved.x[142])) : 0;
+		  put_s(lb, oz ? oz : b ? "SIDE A" : "SIDE B"); lb[40] = 0; q = lb + strlen(lb);
+		  if (oz) put_s(q, heard ? "  (back after)" : rv.dual ? "  (dual watch)" : "  (* swaps)");	// (shorter: the zone takes room)
+		  else put_s(q, heard ? "  (back after the other)" : rv.dual ? "  (dual watch on)" : "  (* swaps)");
+		  if (oz) {
+			const char *sd = other_side_letter();
+			fit_item(&it[ni], bf[ni], &f_small, 14, B_Y + 6, lb, heard ? C_ORANGE : rv.dual ? C_TEAL : C_DIM, 190); ni++;
+			it[ni++] = (gfx_item_t){ &f_small, (int16_t)(205 - gfx_text_w(&f_small, sd)), B_Y + 6, C_DIM, sd };
+		  } else SB_FIT(&f_small, 14, B_Y + 6, lb, heard ? C_ORANGE : rv.dual ? C_TEAL : C_DIM); }
 		p = put_freq(t, rv.b_hz, 3); p = put_s(p, "  "); put_s(p, rv.b_name);
 		SB_FIT(&f_med, 14, B_Y + 24, t, C_TEXT);
 		p = put_s(t, mode_name(rv.b_mode));
 		if (rv.b_mode == 1) { p = put_s(p, "  CC"); p = put_u(p, rv.b_cc, 1, ' '); p = put_s(p, " TS"); p = put_u(p, rv.b_ts, 1, ' '); p = put_s(p, " TG "); put_u(p, rv.b_tg, 1, ' '); }
 		else if (rv.b_tone && (rv.b_mode == 0 || rv.b_mode == 10)) { p = put_s(p, rv.b_tone & 0x8000 ? "  code " : "  tone "); put_tone(p, rv.b_tone); }
-		SB_FIT(&f_small, 14, B_Y + 46, t, mode_color(rv.b_mode));
+		if (ni < 4) { fit_item(&it[ni], bf[ni], &f_small, 14, B_Y + 46, t, mode_color(rv.b_mode), 206); ni++; }	// (#212: the fourth item when the letter is in)
 	}
 	gfx_text_panel(13, B_Y + 5, 194, 60, C_CARD, it, ni);
 #undef SB_FIT
@@ -4151,7 +4202,7 @@ static const int8_t grp_rows[][18] = {
 	{ SET_CTCSSM, SET_DCSM, SET_ROGER, SET_ROGLVL, SET_MIC, SET_FMRXG, SET_MDC, SET_DTMFLEAD, SET_DECODE, -1 },	// 1.7: Decoders here (DTMF, MDC-1200, Morse: FM)
 #endif
 	{ SET_CC, SET_TS, SET_TG, SET_TRUNK, SET_ROAM, SET_ROAMLVL, SET_ROAMT, SET_PERMIT, SET_MICD, SET_DLEVEL, SET_DRXG, SET_CALLCH, SET_SHAREPOS, SET_TALIAS, SET_DREPLY, SET_TXTFMT, -1 },
-	{ SET_THEME, SET_BRIGHT, SET_LIGHT, SET_DIM, SET_LED, SET_HOURS, SET_TZ, SET_BOOTSND, SET_ENDBEEP, SET_BEEPLVL, SET_PAGERMODE, SET_PAGEALERT, -1 },
+	{ SET_THEME, SET_BRIGHT, SET_LIGHT, SET_DIM, SET_LED, SET_HOURS, SET_TZ, SET_BOOTSND, SET_ENDBEEP, SET_BEEPLVL, SET_PAGERMODE, SET_PAGEALERT, SET_ZONECARD, -1 },
 	{ SET_AUTOLOCK, SET_PIN, SET_APO, SET_SLEEP, SET_SAVER, SET_WDOG, SET_LATCH, SET_BTRIM, -1 },
 	{ SET_SCANRES, SET_SCANALL, SET_PRIOW, SET_SCANBOOT, SET_WXALERT, SET_TRACK, SET_SATALARM, SET_WIDERX, SET_TRIM, SET_GPS, SET_TEXTBG, SET_PORT, SET_KISSF, -1 },
 	{ SET_SK1K, SET_SK2, SET_SK1L, SET_SK2L, SET_P1L, SET_P2L, -1 },
