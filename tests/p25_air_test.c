@@ -184,8 +184,26 @@ static void run(double cn_db, double doppler, int seconds, int seed)
 static int fails;
 #define CHECK(c, ...) do { if (c) printf("ok   "); else { printf("FAIL "); fails++; } printf(__VA_ARGS__); printf("\n"); } while (0)
 
+// a call's channel found silent twice running is left alone for 5 s, then looked at once more; a pause isn't silence
+static void dead_channel(void)
+{
+	const uint32_t hz = 408412500u;
+	CHECK(!p25t_dead(307, hz, 0), "never visited: followed");
+	p25t_visit(307, hz, 0, 1000); CHECK(!p25t_dead(307, hz, 1001), "one silent visit: followed again");
+	p25t_visit(307, hz, 0, 3000); CHECK(p25t_dead(307, hz, 3001) && p25t_dead(307, hz, 7999), "two running: held for 5 s");
+	CHECK(!p25t_dead(307, 408012500u, 3001) && !p25t_dead(311, hz, 3001), "another channel or talk group isn't");
+	CHECK(!p25t_dead(307, hz, 8000), "then one more look");
+	p25t_visit(307, hz, 0, 9500); CHECK(p25t_dead(307, hz, 9501), "still silent: held again");
+	p25t_visit(307, hz, 1, 15000); CHECK(!p25t_dead(307, hz, 15001), "something heard: forgotten");
+	p25t_visit(307, hz, 0, 20000); p25t_visit(307, hz, 1, 22000); p25t_visit(307, hz, 0, 24000);
+	CHECK(!p25t_dead(307, hz, 24001), "silent, heard, silent: not two running");
+	p25t_visit(307, hz, 0, 0xFFFFFF00u); CHECK(p25t_dead(307, hz, 100), "over the clock's wrap");
+	for (uint16_t t = 1; t <= 6; t++) { p25t_visit(t, hz, 0, 30000u + 20u * t); p25t_visit(t, hz, 0, 30010u + 20u * t); }
+	CHECK(p25t_dead(6, hz, 30200) && p25t_dead(3, hz, 30200) && !p25t_dead(1, hz, 30200), "four places, the oldest given up");
+}
 int main(int argc, char **argv)
 {
+	dead_channel();
 	double dop = 0; int secs = 20, n = 0; double cn[32];
 	for (int i = 1; i < argc; i++) {
 		if (!strcmp(argv[i], "-f") && i + 1 < argc) dop = atof(argv[++i]);

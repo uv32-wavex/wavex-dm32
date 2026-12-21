@@ -34,4 +34,6 @@ typedef struct {
 } p25_trunk_t;
 extern p25_trunk_t p25t;
 uint32_t p25t_hz(uint32_t ch);
+void p25t_visit(uint16_t tg, uint32_t hz, int alive, uint32_t now);	// back from a call's channel: was anything heard there
+int p25t_dead(uint16_t tg, uint32_t hz, uint32_t now);		// silent twice running: not followed for a while
 void p25t_enc_mark(uint16_t tg);		// this talk group's call is encrypted (its grants skipped while it lasts)

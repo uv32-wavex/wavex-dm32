@@ -349,6 +349,30 @@ static int enc_held(uint16_t tg)
 	for (int i = 0; i < 8; i++) if (enc_tg[i].tg == tg && p25t.tsbks - enc_tg[i].at < ENC_HOLD) { enc_tg[i].at = p25t.tsbks; return 1; }
 	return 0;
 }
+// a call's channel with nothing on it (a grant the site keeps repeating, or a transmitter out of reach) was gone to
+// again on every update, and the control channel missed meanwhile. The idea is RadioFoundry's (its #1320), gentler here:
+// two silent visits running, then DEAD_MS without it, then one more look. Anything heard there, a terminator in a
+// pause too, clears it
+#define DEAD_MS 5000u
+static struct { uint32_t hz, at; uint16_t tg; uint8_t n; } dead_ch[4];
+void p25t_visit(uint16_t tg, uint32_t hz, int alive, uint32_t now)
+{
+	int k = 0;
+	for (int i = 0; i < 4; i++) {
+		if (dead_ch[i].n && dead_ch[i].tg == tg && dead_ch[i].hz == hz) { k = i; goto found; }
+		if (!dead_ch[i].n || (dead_ch[k].n && now - dead_ch[i].at > now - dead_ch[k].at)) k = i;	// a free place, or the oldest
+	}
+	if (alive) return;
+	dead_ch[k].tg = tg; dead_ch[k].hz = hz; dead_ch[k].n = 0;
+found:	if (alive) { dead_ch[k].n = 0; return; }
+	if (dead_ch[k].n < 2) dead_ch[k].n++;
+	dead_ch[k].at = now;
+}
+int p25t_dead(uint16_t tg, uint32_t hz, uint32_t now)
+{
+	for (int i = 0; i < 4; i++) if (dead_ch[i].n > 1 && dead_ch[i].tg == tg && dead_ch[i].hz == hz) return now - dead_ch[i].at < DEAD_MS;
+	return 0;
+}
 void p25t_grant(uint32_t ch, uint16_t tg, uint32_t src, int full, uint8_t svc)
 {
 	if (!tg) return;
