@@ -73,6 +73,21 @@ static void run(const char *name, double click, int bounce, double poll, double 
 	printf("%-34s click %4.0f ms  block %3.0f ms: counted %5.1f of 100, wrong way %4.1f, redraws %4.1f\n",
 	       name, click, block, good / 20.0, bad / 20.0, applied / 20.0);
 }
+// turning back: rest at 00 / 11, a click two changes; every click must count, the first after a turn back too
+static int reversals(void)
+{
+	static const int g[4][2] = { {0,0}, {1,0}, {1,1}, {0,1} };
+	const int pat[] = { 1, 1, -1, -1, 1, 1, 1, -1, 1, -1, -1, 1 };
+	knob_t k; knob_init(&k); knob_feed(&k, 0, 0);
+	int pos = 0, bad = 0;
+	for (unsigned i = 0; i < sizeof pat / sizeof pat[0]; i++) {
+		int s = 0;
+		for (int h = 0; h < 2; h++) { pos = (pos + pat[i] + 4) % 4; s += knob_feed(&k, g[pos][0], g[pos][1]); }
+		if (s != -pat[i]) bad++;		// (A first is down: the decoder's -1)
+	}
+	printf("turning back: %d of %d clicks wrong\n", bad, (int)(sizeof pat / sizeof pat[0]));
+	return bad;
+}
 int main(void)
 {
 	srand(1);
@@ -87,5 +102,5 @@ int main(void)
 	// a turn, a 2.1 s pause, a turn: model as two runs is enough: the save lands at the start of the next turn
 	run("now", 15, 2, 1, 10, 60, 0, 0);
 	run("fix", 15, 2, 1, 10, 60, 1, 1);
-	return 0;
+	return reversals() ? 1 : 0;
 }

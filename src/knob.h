@@ -6,23 +6,22 @@
 // and back is +1 -1), and two contacts changed at once (a pass too slow) go on the way the knob was going. A step still comes where it
 // did (on B), one a click
 #pragma once
-typedef struct { signed char a, b, acc; } knob_t;	// a < 0: not read yet
-static inline void knob_init(knob_t *k) { k->a = k->b = -1; k->acc = 0; }
+// The knob rests where both contacts read the same (00 or 11); a click is two changes. Counted from rest to rest,
+// so the first click after turning back counts too (it was lost going up: up then down was fine, down then up not)
+typedef struct { signed char a, b, acc, last; } knob_t;	// a < 0: not read yet; last: the way of the last single change
+static inline void knob_init(knob_t *k) { k->a = k->b = -1; k->acc = 0; k->last = 0; }
 // a, b: the contacts now (0 / 1). Returns +1 or -1 for a step, 0 for none
 static inline int knob_feed(knob_t *k, int a, int b)
 {
 	if (k->a < 0) { k->a = (signed char)a; k->b = (signed char)b; return 0; }
-	int da = a != k->a, db = b != k->b;
+	if (a == k->a && b == k->b) return 0;
+	int d;
+	if (a != k->a && b != k->b) d = 2 * k->last;	// both at once (a pass too slow): two changes the way it was going
+	else { d = (b != k->b) == (a == b) ? -1 : 1; k->last = (signed char)d; }	// (B into rest or A out of it: down)
 	k->a = (signed char)a; k->b = (signed char)b;
-	if (!da && !db) return 0;
-	if (da && db) {				// both at once (a pass too slow for the knob): the same way on, if known
-		if (!k->acc) return 0;
-		return k->acc > 0 ? 1 : -1;		// (B's change ends this click, A's starts the next: acc stays)
-	}
-	int d = db ? (a == b ? -1 : 1) : (a == b ? 1 : -1);	// (the same way as before for B: A equal to B is down)
-	if ((k->acc > 0 && d < 0) || (k->acc < 0 && d > 0)) k->acc = 0;	// turned back (or a bounce): count afresh
 	k->acc = (signed char)(k->acc + d);
-	if (db && (k->acc >= 2 || k->acc <= -2)) { k->acc = 0; return d; }
-	if (k->acc > 2) k->acc = 2; else if (k->acc < -2) k->acc = -2;
-	return 0;
+	if (a != b) return 0;				// between rests
+	int s = k->acc >= 2 ? 1 : k->acc <= -2 ? -1 : 0;	// at rest: a whole click this way, or a bounce / half turn back (0)
+	k->acc = 0;
+	return s;
 }

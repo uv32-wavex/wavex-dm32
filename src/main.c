@@ -71,7 +71,7 @@ static void read_battery(void)
 // The knob is also sampled from inside the slow work (lcd.c's pixel loops, flash.c's erase wait), so clicks that come
 // while a step is handled (a retune and a redraw, or the settings save's sector erase) are queued instead of lost;
 // knob_poll hands them over together (ui_knob_n: on the home VFO, one retune and one redraw)
-static knob_t kn = { -1, -1, 0 };
+static knob_t kn = { -1, -1, 0, 0 };
 static volatile int knob_pend;
 void knob_sample(void)
 {
