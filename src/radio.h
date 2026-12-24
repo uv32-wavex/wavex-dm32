@@ -203,6 +203,7 @@ int radio_dst_group(void);		// the call type PTT uses now: 1 group, 0 private
 uint32_t radio_chan_own_tg(void);	// the channel's own talk group
 int radio_trunk(int on);			// P25 trunking on the current frequency (the control channel)
 int radio_trunking(void);
+void radio_rx_list_changed(void);	// a receive list was written on the radio (P25, NXDN, dPMR channels)
 int radio_trunk_cc_lost(void);		// P25: no control channel for 3 s (trying the others)
 int radio_trunk_lockout(void);		// P25: skip the talk group playing now (returns how many are skipped, 0: none playing)
 int radio_trunk_lockouts(void);

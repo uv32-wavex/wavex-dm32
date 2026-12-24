@@ -752,6 +752,7 @@ static void dv_load(void)
 	const chan_t *c = dch();
 	dv_rx_n = c && c->rxg && chm_has_rxg(c->digital) ? chans_rxg(c->rxg, 0, dv_rx) : 0;
 }
+void radio_rx_list_changed(void) { dv_load(); }	// a receive list was edited on the radio: the channel in use has it at once
 // 1 plays, 0 not for this channel (its talk group, receive list or ID), -1 sent with another code (NAC, RAN, colour
 // code, DG-ID, CAN)
 static int trunk_unverified(void);
@@ -814,13 +815,12 @@ static uint16_t trunk_tg, trunk_filter;		// 0 every talk group
 static uint32_t trunk_home, trunk_cc_ms, trunk_cc_seen; static int trunk_cc_try;
 static uint16_t trunk_lock[8]; static int trunk_nlock;
 // trunking started by a channel's Trunk setting (chmode.h): that channel's control channel only (not the P25
-// app's list of systems), and the talk groups it lets through: its own and its receive list (none: every one)
+// app's list of systems)
 static int trunk_by_ch;
 // the link-control count when a call was followed: until one more comes in (or the encryption sync), its voice is
 // held back, so the first LDU of an encrypted call (before its "protected" bit is known) isn't played as noise
 static uint32_t trunk_kn0;
 static int trunk_unverified(void) { return trunk_on && trunk_voice && p25_known == trunk_kn0; }
-static uint16_t trunk_set[CH_RXG_N + 1]; static int trunk_set_n;
 uint8_t dsp_load;		// % of the time in the NXDN / P25 demodulator and vocoder (Radio check)
 uint8_t p25_load[3];		// EA7JRS: P25's share, demodulator / codes / vocoder (%)
 static int tap_mode;
@@ -828,7 +828,7 @@ extern uint16_t trunk_priority;
 static int t3_on, nxt_on, roam_on, hot_on;
 static void tune(void);		// a software-demodulated mode is on (2 NXDN)
 static void call_end(void);	// the history of calls
-static void tap_stop(void) { call_end(); if (trunk_on) rv.level = 0; trunk_on = 0; trunk_voice = 0; nxt_on = 0; trunk_by_ch = 0; trunk_set_n = 0; trunk_priority = 0; if (tap_mode) { c7_tap(0); rf_dmr(0, 0); voice_stop(); tap_mode = 0; dsp_load = 0; } }
+static void tap_stop(void) { call_end(); if (trunk_on) rv.level = 0; trunk_on = 0; trunk_voice = 0; nxt_on = 0; trunk_by_ch = 0; trunk_priority = 0; if (tap_mode) { c7_tap(0); rf_dmr(0, 0); voice_stop(); tap_mode = 0; dsp_load = 0; } }
 // P25 trunking (receive): the control channel is the VFO frequency when trunking starts; a grant that passes the
 // filter takes the receiver to its voice channel, and the end of the call (or 1.5 s of nothing) brings it back
 static uint32_t t3_tscc;
@@ -880,7 +880,7 @@ int radio_trunk_phase(uint16_t *tg)
 }
 int radio_trunk_voice(uint32_t *hz, uint16_t *tg) { *hz = trunk_hz; *tg = trunk_tg; return trunk_voice; }
 uint32_t radio_trunk_cc(void) { return trunk_cc; }
-void radio_trunk_filter(uint16_t tg) { trunk_filter = tg; trunk_set_n = 0; }
+void radio_trunk_filter(uint16_t tg) { trunk_filter = tg; }
 uint16_t radio_trunk_filter_tg(void) { return trunk_filter; }
 // Systems to scan (up to four control channels): idle on one for 5 s without a grant, then the next
 void radio_trunk_systems(const uint32_t *hz, int n) { trunk_nsys = n > 4 ? 4 : n; for (int i = 0; i < trunk_nsys; i++) trunk_sys[i] = hz[i]; }
@@ -900,11 +900,16 @@ int radio_trunk_lockouts(void) { return trunk_nlock; }
 static int trunk_locked(uint16_t tg) { for (int i = 0; i < trunk_nlock; i++) if (trunk_lock[i] == tg) return 1; return 0; }
 uint16_t trunk_priority;			// a grant to this talk group takes the receiver from any other call
 void radio_trunk_priority(uint16_t tg) { trunk_priority = tg; }
-// a grant passes: the channel's set when it has one, else the single talk group of the P25 app's filter
+// a grant passes: the single talk group of the P25 app's filter when one is set, else on a channel that hears only My calls
+// what its speaker lets through (dv_gate_look: its talk group, or the one picked for now, and its receive list as they
+// are now), so the receiver never goes to a call only to keep it silent. Trunking turned on by hand too
 static int trunk_pass(uint16_t tg)
 {
-	if (trunk_set_n) { for (int i = 0; i < trunk_set_n; i++) if (trunk_set[i] == tg) return 1; return 0; }
-	return !trunk_filter || tg == trunk_filter;
+	const chan_t *c = dch();
+	if (trunk_filter) return tg == trunk_filter;
+	if (!c || !chm_selective(c)) return 1;
+	uint32_t own = ch_tg();
+	return tg == (own ? own : p25_tx_tg) || tg == 0xFFFF || dv_in_list(tg);
 }
 // a P25 channel was tuned (tune): with Trunk on, follow the system whose control channel it is. Hear = My calls
 // follows only its talk group and receive list; Every call follows all, its talk group first. A channel without Trunk
@@ -913,17 +918,11 @@ static void ch_trunk_apply(void)
 {
 	const chan_t *c = vfo ? 0 : zone_chan(zone, idx);
 	if (!c || !chm_trunk(c)) {
-		if (trunk_by_ch) { call_end(); trunk_by_ch = 0; trunk_set_n = 0; trunk_priority = 0; trunk_on = 0; trunk_voice = 0; rv.level = 0; changed = 1; }
+		if (trunk_by_ch) { call_end(); trunk_by_ch = 0; trunk_priority = 0; trunk_on = 0; trunk_voice = 0; rv.level = 0; changed = 1; }
 		return;
 	}
-	uint16_t own = c->group && c->tg && c->tg < 0xFFFF ? (uint16_t)c->tg : 0;
-	trunk_filter = 0; trunk_set_n = 0;
-	if (chm_selective(c)) {
-		if (own) trunk_set[trunk_set_n++] = own;
-		for (int i = 0; i < dv_rx_n && trunk_set_n < (int)(sizeof trunk_set / sizeof trunk_set[0]); i++)
-			if (dv_rx[i] && dv_rx[i] < 0xFFFF && (uint16_t)dv_rx[i] != own) trunk_set[trunk_set_n++] = (uint16_t)dv_rx[i];
-	}
-	trunk_priority = chm_selective(c) ? 0 : own;
+	trunk_filter = 0;
+	trunk_priority = !chm_selective(c) && c->group && c->tg && c->tg < 0xFFFF ? (uint16_t)c->tg : 0;
 	radio_trunk(1);
 	trunk_by_ch = 1;
 }
@@ -1196,7 +1195,7 @@ int radio_power(void) { return power; }
 // modes it ran on, S-meter and all). Turned on by hand in the P25 app it stays on P25 channels (ch_trunk_apply)
 static void trunks_end(void)
 {
-	if (trunk_on && digital_now() != 3) { call_end(); trunk_on = 0; trunk_voice = 0; trunk_by_ch = 0; trunk_set_n = 0; trunk_priority = 0; rv.level = 0; changed = 1; }
+	if (trunk_on && digital_now() != 3) { call_end(); trunk_on = 0; trunk_voice = 0; trunk_by_ch = 0; trunk_priority = 0; rv.level = 0; changed = 1; }
 }
 static void tune(void)
 {

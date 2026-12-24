@@ -74,6 +74,8 @@ tnccd: | build
 test: sim
 	# 1.8 (#241): dual watch looks, the tone finder's channel, squelch per side; a waypoint at latitude -0.00001
 	sh tests/sides241_test.sh
+	# a trunked P25 channel and its receive list
+	sh tests/rxlist_test.sh
 	# 1.8 test10 (wavex-uv32 #203): what the radio may send by itself on a DMR channel
 	sh tests/selftx_test.sh
 	gcc -O2 -Wall -Wextra -Isrc -o build/waypts_test tests/waypts_test.c src/waypts.c
