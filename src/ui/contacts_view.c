@@ -397,7 +397,7 @@ static void ct_edit_key(int k)
 	}
 	if (ct_v == CV_EDIT && was != ct_typing) list_hint(ui_screen_list(), ct_edit_keys());
 }
-static void ct_save_rx(void) { if (!chans_rxg_set(ct_what, ct_rxname, ct_rx, ct_rxn)) ui_toast("Not saved: flash busy"); }
+static void ct_save_rx(void) { if (!chans_rxg_set(ct_what, ct_rxname, ct_rx, ct_rxn)) ui_toast("Not saved: flash busy"); else radio_rx_list_changed(); }
 static void ct_value_open(int r)	// one of the radio's own settings: OK steps it, or opens its typing card
 {
 	if (r == CR_EMERG) { dmr_emergency = !dmr_emergency; ct_set(ui_screen_list()->selected); contacts_draw(); ui_toast(dmr_emergency ? "DMR calls go out as emergency" : "Emergency off"); return; }

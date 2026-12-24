@@ -150,11 +150,11 @@ void zones_open(void) { zmap_build(); zdel_z = -1; zones_list_set(zmap_pos(radio
 
 enum { EF_NAME, EF_RX, EF_TX, EF_MODE, EF_WIDE, EF_RXT, EF_TXT, EF_TG, EF_CC, EF_TS, EF_GRP, EF_RXG, EF_SQ, EF_POW, EF_SCAN,
 	EF_ID, EF_NAC, EF_TNAC, EF_SEL, EF_RAN, EF_TRAN, EF_DCC, EF_DGTX, EF_DGRX, EF_ROOM,
-	EF_CAN, EF_CANONLY, EF_M17TO, EF_M17REF, EF_M17MOD, EF_DSROUTE, EF_DSRPT, EF_DSUR, EF_DSREF, EF_DSNUM, EF_DSMOD, EF_YSFVW, EF_N };
+	EF_CAN, EF_CANONLY, EF_M17TO, EF_M17REF, EF_M17MOD, EF_DSROUTE, EF_DSRPT, EF_DSUR, EF_DSREF, EF_DSNUM, EF_DSMOD, EF_YSFVW, EF_TRUNK, EF_N };
 static const char *const ef_label[EF_N] = { "Name", "Receive", "Transmit", "Mode", "Width", "RX tone", "TX tone", "Talk group", "Color code",
 	"Timeslot", "Call", "RX list", "Squelch", "Power", "Scan",
 	"My ID", "NAC", "TX NAC", "Hear", "RAN", "TX RAN", "Color code", "DG-ID TX", "DG-ID RX", "Room",
-	"CAN", "Hear", "Talk to", "Reflector", "Module", "Route", "Repeater", "To (UR)", "Reflector", "Ref number", "Ref module", "Voice" };
+	"CAN", "Hear", "Talk to", "Reflector", "Module", "Route", "Repeater", "To (UR)", "Reflector", "Ref number", "Ref module", "Voice", "Trunk" };
 // 1.1.3: every mode (dPMR was missing), and AM / SSB receive (100 / 101 here: the record's flags, chan_t.am)
 static const uint8_t ed_modes[] = { 0, 100, 101, 1, 2, 3, 4, 5, 6, 7, 8 };
 #define ED_NMODES ((int)sizeof ed_modes)
@@ -183,7 +183,7 @@ static uint16_t tone_step(uint16_t t, int dir)	// Off, the 50 CTCSS tones, then 
 static const uint8_t er_fm[] = { EF_NAME, EF_RX, EF_TX, EF_MODE, EF_WIDE, EF_RXT, EF_TXT, EF_SQ, EF_POW, EF_SCAN, END };
 static const uint8_t er_rx[] = { EF_NAME, EF_RX, EF_MODE, EF_WIDE, EF_SQ, EF_SCAN, END };	// AM, SSB: receive only
 static const uint8_t er_dmr[] = { EF_NAME, EF_RX, EF_TX, EF_MODE, EF_CC, EF_TS, EF_TG, EF_GRP, EF_RXG, EF_ID, EF_POW, EF_SCAN, END };
-static const uint8_t er_p25[] = { EF_NAME, EF_RX, EF_TX, EF_MODE, EF_NAC, EF_TNAC, EF_TG, EF_GRP, EF_RXG, EF_SEL, EF_ID, EF_POW, EF_SCAN, END };
+static const uint8_t er_p25[] = { EF_NAME, EF_RX, EF_TX, EF_MODE, EF_NAC, EF_TNAC, EF_TG, EF_GRP, EF_RXG, EF_SEL, EF_TRUNK, EF_ID, EF_POW, EF_SCAN, END };
 static const uint8_t er_nxdn[] = { EF_NAME, EF_RX, EF_TX, EF_MODE, EF_RAN, EF_TRAN, EF_TG, EF_GRP, EF_RXG, EF_SEL, EF_ID, EF_POW, EF_SCAN, END };
 static const uint8_t er_dpmr[] = { EF_NAME, EF_RX, EF_TX, EF_MODE, EF_DCC, EF_TG, EF_GRP, EF_RXG, EF_SEL, EF_ID, EF_POW, EF_SCAN, END };
 static const uint8_t er_ysf[] = { EF_NAME, EF_RX, EF_TX, EF_MODE, EF_YSFVW, EF_DGTX, EF_DGRX, EF_ROOM, EF_POW, EF_SCAN, END };	// 1.7: Voice DN / VW
@@ -262,6 +262,7 @@ static void ed_row(int i, char *a, char *b)
 	case EF_NAC: v = chm_nac_rx(&ed_c); if (v < 0) put_s(b, "Default"); else if (chm_nac_any(v)) put_s(b, v == 0xF7F ? "Any (F7F)" : "Any (F7E)"); else put_hex3(b, v); break;
 	case EF_TNAC: v = chm_nac_tx(&ed_c); if (v < 0) put_s(b, "Same"); else put_hex3(b, v); break;
 	case EF_SEL: put_s(b, chm_selective(&ed_c) ? "My calls" : "Every call"); break;
+	case EF_TRUNK: put_s(b, chm_trunk(&ed_c) ? "On (control ch.)" : "Off"); break;
 	case EF_RAN: v = chm_ran_rx(&ed_c); if (v < 0) put_s(b, "Default"); else if (!v) put_s(b, "Any (0)"); else put_u(b, (uint32_t)v, 1, ' '); break;
 	case EF_TRAN: v = chm_ran_tx(&ed_c); if (v < 0) put_s(b, "Same"); else put_u(b, (uint32_t)v, 1, ' '); break;
 	case EF_DCC: v = chm_dpmr_cc(&ed_c); if (v < 0) put_s(b, "Default"); else put_u(b, (uint32_t)v, 1, ' '); break;
@@ -401,6 +402,7 @@ static void ed_change(int f, int dir)	// OK (dir 1) and P1 / P2 on a row that st
 	case EF_NAC: v = chm_nac_rx(&ed_c); chm_set_nac_rx(&ed_c, v < 0 ? (dir > 0 ? 0xF7E : 0x293) : v == 0xF7E || v == 0xF7F ? (dir > 0 ? 0x293 : -1) : v == 0x293 ? (dir > 0 ? -1 : 0xF7E) : -1); break;
 	case EF_TNAC: v = chm_nac_tx(&ed_c); chm_set_nac_tx(&ed_c, v < 0 ? 0x293 : -1); break;
 	case EF_SEL: chm_set_selective(&ed_c, !chm_selective(&ed_c)); break;
+	case EF_TRUNK: chm_set_trunk(&ed_c, !chm_trunk(&ed_c)); break;
 	case EF_RAN: chm_set_ran_rx(&ed_c, step_r(chm_ran_rx(&ed_c), dir, 0, 63)); break;
 	case EF_TRAN: chm_set_ran_tx(&ed_c, step_r(chm_ran_tx(&ed_c), dir, 0, 63)); break;
 	case EF_DCC: chm_set_dpmr_cc(&ed_c, step_r(chm_dpmr_cc(&ed_c), dir, 0, 63)); break;

@@ -26,14 +26,14 @@ IMBE    = $(wildcard src/imbe/*.c)
 # vocoders run all the time in the digital modes (Radio check's DSP %: half the CPU on P25), and the flash has room
 # (+12 KB). Loops are not turned into calls to mini.c's byte-at-a-time memset / memcpy
 # (1.5: not the DMR path, which stays built as in 1.4: dmr.c, ambe.c, rf/dmrFec.c and the speaker side, voice.c)
-FAST    = src/fsk4.c src/p25.c src/p25fec.c src/p25tx.c src/phy.c src/nxdn.c src/nxdnfec.c src/nxdntx.c \
+FAST    = src/p25p2.c src/fsk4.c src/p25.c src/p25fec.c src/p25tx.c src/phy.c src/nxdn.c src/nxdnfec.c src/nxdntx.c \
           src/conceal.c src/m17.c src/m17meta.c src/dstar.c src/ysf.c src/ysftx.c src/dpmr.c src/dpmrfec.c src/dpmrtx.c src/afsk.c \
           src/analog.c src/gfx.c src/c2/codec2_fixed_3200.c src/c2/codec2_hifi_3200_dec.c \
           src/mbe/mbe2400.c src/mbe/mbe2400_frame.c src/mbe/mbe_dsp.c src/mbe/mbe_est.c src/mbe/mbe_q.c \
           src/mbe/mbe_synth.c src/mbe/golay.c src/mbe/imbe_enc.c src/mbe/imbe_dec.c
 FASTOBJ = $(patsubst src/%.c,build/fast/%.o,$(FAST))
 # 1.7: dPMR transmit, and the channel coding it shares with the receiver
-SRC    += src/dpmrfec.c src/dpmrtx.c
+SRC    += src/dpmrfec.c src/dpmrtx.c src/p25p2sig.c
 
 all: build/wavex-dm32.bin build/wavex-dm32-baofeng.bin
 
@@ -60,7 +60,7 @@ build/wavex-dm32-baofeng.bin: build/wavex-dm32.bin
 	open('$@','wb').write(bytes(h)+open('$<','rb').read())"
 
 sim: | build
-	gcc $(EXTRA) $(SIM_FLAGS) -Isrc -o "$(SIM_OUT)" sim/sim.c sim/sim_hw.c src/rds.c src/gfx.c $(UI_SRC) src/gps.c src/geo.c src/region.c src/bandplan.c src/tonefind.c src/radio.c src/ssdv.c src/rs8.c src/chans.c src/chmode.c src/track.c src/settings.c src/repeaters.c src/contacts.c src/waypts.c src/aprs.c src/m17meta.c src/afsk.c src/ax25.c src/fx25.c src/il2p.c src/aprs_fmt.c src/pocsag.c src/flex.c src/same.c src/sstv.c src/sstvtx.c src/sats.c src/sgp4.c src/fmath.c src/mini.c src/analog.c src/wxtext.c src/crypt.c src/t3.c src/boot.c src/iddb.c src/pcread.c src/inbox.c
+	gcc $(EXTRA) $(SIM_FLAGS) -Isrc -o "$(SIM_OUT)" sim/sim.c sim/sim_hw.c src/p25p2.c src/p25p2sig.c src/ambe.c src/rds.c src/gfx.c $(UI_SRC) src/gps.c src/geo.c src/region.c src/bandplan.c src/tonefind.c src/radio.c src/ssdv.c src/rs8.c src/chans.c src/chmode.c src/track.c src/settings.c src/repeaters.c src/contacts.c src/waypts.c src/aprs.c src/m17meta.c src/afsk.c src/ax25.c src/fx25.c src/il2p.c src/aprs_fmt.c src/pocsag.c src/flex.c src/same.c src/sstv.c src/sstvtx.c src/sats.c src/sgp4.c src/fmath.c src/mini.c src/analog.c src/wxtext.c src/crypt.c src/t3.c src/boot.c src/iddb.c src/pcread.c src/inbox.c
 
 ui-sources:
 	@echo $(UI_SRC)
@@ -74,6 +74,8 @@ tnccd: | build
 test: sim
 	# 1.8 (#241): dual watch looks, the tone finder's channel, squelch per side; a waypoint at latitude -0.00001
 	sh tests/sides241_test.sh
+	# a trunked P25 channel and its receive list
+	sh tests/rxlist_test.sh
 	# 1.8 test10 (wavex-uv32 #203): what the radio may send by itself on a DMR channel
 	sh tests/selftx_test.sh
 	gcc -O2 -Wall -Wextra -Isrc -o build/waypts_test tests/waypts_test.c src/waypts.c
@@ -155,7 +157,7 @@ test: sim
 	sh tests/quick_test.sh
 	gcc -O1 -w -Isrc -o build/dmr_host tests/dmr_host.c tests/dmr_host_c7.c
 	./build/dmr_host
-	gcc -O1 -w -Isrc -o build/conceal_test tests/conceal_test.c tests/conceal_stubs.c src/conceal.c src/p25.c src/p25fec.c src/ambe.c src/mini.c
+	gcc -O1 -w -Isrc -o build/conceal_test tests/conceal_test.c tests/conceal_stubs.c src/conceal.c src/p25.c src/p25p2sig.c src/p25fec.c src/ambe.c src/mini.c
 	./build/conceal_test
 	gcc -O1 -w -Isrc -o build/txpace_test tests/txpace_test.c src/p25tx.c src/p25fec.c src/mbe/*.c src/mini.c -lm
 	./build/txpace_test
@@ -168,6 +170,10 @@ test: sim
 	sh tests/rows_test.sh
 	sh tests/aprsf_test.sh
 	sh tests/dmrroute_test.sh
+	gcc -O2 -Wall -Wextra -Isrc -fsanitize=address,undefined -fno-sanitize-recover=undefined -o build/p25p2_test tests/p25p2_test.c src/p25p2.c src/p25p2sig.c src/ambe.c src/mini.c
+	./build/p25p2_test
+	gcc -O2 -Wall -Wextra -Isrc -fsanitize=address,undefined -fno-sanitize-recover=undefined -o build/p25p2sig_test tests/p25p2sig_test.c src/p25p2sig.c src/mini.c
+	./build/p25p2sig_test
 	sh tests/beeplvl_test.sh
 	sh tests/notes_test.sh
 	sh tests/privcall_test.sh
@@ -195,7 +201,7 @@ test: sim
 	gcc -O1 -w -Isrc -o build/dpmr_loop tests/dpmr_loop.c src/dpmr.c src/dpmrtx.c src/dpmrfec.c src/fsk4.c src/ambe.c src/conceal.c src/mini.c -lm
 	./build/dpmr_loop
 	sh tests/dpmrtx_test.sh
-	gcc -O2 -w -DP25_AIRTEST -Isrc -o build/p25_air_test tests/p25_air_test.c src/p25.c src/fsk4.c src/p25fec.c src/conceal.c src/mini.c -lm
+	gcc -O2 -w -DP25_AIRTEST -Isrc -o build/p25_air_test tests/p25_air_test.c src/p25.c src/p25p2sig.c src/fsk4.c src/p25fec.c src/conceal.c src/mini.c -lm
 	gcc -O2 -w -DYSFTX_TEST -Isrc -o build/wiresx_test tests/wiresx_test.c src/ysftx.c src/ysf_gps.c src/ambe.c src/conceal.c src/p25fec.c -lm
 	./build/wiresx_test
 	./build/p25_air_test -c

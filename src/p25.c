@@ -4,6 +4,7 @@
 // four Golay (23,12) words (the last three scrambled from the first's data), three Hamming (15,11) words (scrambled),
 // seven plain bits; the 88 data bits go to the IMBE decoder.
 #include "p25.h"
+#include "p25p2.h"	// p25_rs
 #include "board.h"
 #include "p25_bits.h"
 #include "fsk4.h"
@@ -144,13 +145,6 @@ static void cw_decode(const uint8_t *cw, const uint8_t *rel, int16_t *v, int *e0
 	*e0 = g3 && n0 < 2 ? 2 : n0; *et = n0 + n + nh;
 }
 int p25_codeword_vector(const uint8_t *cw, int16_t *v, int *e0) { int a = 0, t = 0; cw_decode(cw, 0, v, &a, &t); if (e0) *e0 = a; return t; }
-// 1.8 test6 (GitHub #178, BrandGSX): a trunked call joined through a grant update, which doesn't say whether it is encrypted,
-// was played until its first good link control: a chirp now and then. On a trunked system nothing is played before the
-// call has said it (a clear one starts a frame or two later when joined late); after three frames without a word
-// (a weak signal) it plays, as before. Channels outside trunking are as they were
-static uint8_t trunked;
-void p25_trunked(int on) { trunked = (uint8_t)(on != 0); }
-int p25_unsure(void) { return trunked && !p25.known && p25.unk <= 3; }
 static void codeword(const uint8_t *cw, const uint8_t *rel)
 {
 	int e0 = 0, et = 0;
@@ -162,7 +156,7 @@ static void codeword(const uint8_t *cw, const uint8_t *rel)
 	if (e0 >= 2 || et >= 10) p25.bad++;
 	if (vf_head - vf_tail >= NVF) { p25_vf_drop++; return; }	// diag: the decoder fell behind
 	memcpy(vf[vf_head % NVF], t, sizeof t);
-	vf_e0[vf_head % NVF] = (uint8_t)e0; vf_et[vf_head % NVF] = (uint8_t)et; vf_enc[vf_head % NVF] = (uint8_t)(p25_encrypted() || p25_unsure());
+	vf_e0[vf_head % NVF] = (uint8_t)e0; vf_et[vf_head % NVF] = (uint8_t)et; vf_enc[vf_head % NVF] = (uint8_t)p25_encrypted();
 	WX_SYNC(); vf_head++;
 	p25.voice++;
 }
@@ -202,6 +196,14 @@ static int rs_clean(const uint8_t *w, int nroots)	// all syndromes zero, w[0] th
 	}
 	return 1;
 }
+uint32_t p25_known;
+// a hex word's Hamming (10,6) code: one wrong bit put right (its data, or in the parity: nothing to do)
+static uint8_t ham10(uint32_t v)
+{
+	uint32_t s = (fec_ham10((uint8_t)(v >> 4)) ^ v) & 15;
+	for (uint32_t b = 1; b < 64; b <<= 1) if (s == (fec_ham10((uint8_t)b) & 15u)) v ^= b << 4;
+	return (uint8_t)(v >> 4);
+}
 static void link_data(const uint8_t *bits, int ldu1)
 {
 	uint8_t w[24];
@@ -209,7 +211,12 @@ static void link_data(const uint8_t *bits, int ldu1)
 	if (!rs_clean(w, ldu1 ? 12 : 8)) {	// either power order (the data words are sent first both ways)
 		uint8_t r[24];
 		for (int j = 0; j < 24; j++) r[j] = w[23 - j];
-		if (!rs_clean(r, ldu1 ? 12 : 8)) { p25.lc_bad++; return; }
+		if (!rs_clean(r, ldu1 ? 12 : 8)) {
+			// put right, not thrown away: a call with a few wrong bits in each was kept silent, not proved
+			// clear. Fewer symbols than the code could (5 of 6, 3 of 4), so noise isn't taken for one
+			for (int j = 0; j < 24; j++) { uint32_t v = 0; for (int b = 0; b < 10; b++) v = v << 1 | bits[lc_pos[10 * j + b]]; w[j] = ham10(v); }
+			if (p25_rs(w, 24, ldu1 ? 12 : 8, 0, ldu1 ? 5 : 3) < 0) { p25.lc_bad++; return; }
+		}
 	}
 	uint8_t d[12];					// the data words' bits as bytes
 	int nd = ldu1 ? 12 : 16;
@@ -220,7 +227,7 @@ static void link_data(const uint8_t *bits, int ldu1)
 		// 1.7 (GitHub #178): the service options' "protected" bit (0x40) says the call is encrypted from its first LDU1,
 		// before the LDU2 with the algorithm: its voice was played as loud noise until then (a trunked encrypted call
 		// followed by a grant update that doesn't say so). Only the two standard voice formats (MFID 0 or 1) count
-		if ((lcf == 0x00 || lcf == 0x03) && d[1] <= 1) { p25.prot = (d[2] & 0x40) != 0; p25.known = 1; }
+		if ((lcf == 0x00 || lcf == 0x03) && d[1] <= 1) { p25.prot = (d[2] & 0x40) != 0; p25_known++; }
 		if (lcf == 0x00) {			// group voice: LCF, MFID, options, reserved, talkgroup (16), source (24)
 			p25.tg = (uint16_t)(d[4] << 8 | d[5]); p25.src = (uint32_t)d[6] << 16 | d[7] << 8 | d[8]; p25.group = 1;
 		} else if (lcf == 0x03) {		// unit to unit: LCF, MFID, options, target (24), source (24)
@@ -228,8 +235,8 @@ static void link_data(const uint8_t *bits, int ldu1)
 		}
 		p25.lc_ok++;
 	} else {					// MI (72), algorithm (8), key (16): 0x80 is clear
-		p25.known = 1; p25.alg = d[9]; p25.key = (uint16_t)(d[10] << 8 | d[11]);
-		p25.es_ok++;
+		p25.alg = d[9]; p25.key = (uint16_t)(d[10] << 8 | d[11]);
+		p25.es_ok++; p25_known++;
 	}
 }
 
@@ -264,12 +271,11 @@ static void frame_(const int8_t *s, int n)
 	if (p25.duid != 0x5 && p25.duid != 0xA) {	// a header, a terminator, signalling: the head step handled it
 		// (1.7, GitHub #178: at a call's end its encryption is forgotten, so the next call, clear, plays from its first
 		// frame; the frames still queued keep their own mark, vf_enc)
-		if (p25.duid == 0x3 || p25.duid == 0xF) { p25.active = 0; p25.prot = 0; p25.alg = 0x80; p25.known = p25.unk = 0; }
+		if (p25.duid == 0x3 || p25.duid == 0xF) { p25.active = 0; p25.prot = 0; p25.alg = 0x80; }
 		return;
 	}
 	p25.ldus++; p25.active = 1;
 	link_data(bits, p25.duid == 0x5);
-	if (!p25.known && p25.unk < 9) p25.unk++;
 	static uint8_t cw[144], cr[144];
 	const uint8_t *sr = fsk4_rel_of(s);		// EA7JRS: each bit's sureness, for the soft Golay decoding
 	for (int v = 0; v < 9; v++) {
@@ -340,17 +346,66 @@ uint32_t p25t_hz(uint32_t ch)		// a channel number (identifier 4 bits, channel 1
 	if (!(p25t.idens & (1u << id)) || !p25t.base[id]) return 0;
 	return p25t.base[id] + (ch & 0xFFF) * p25t.spacing[id];
 }
+// talk groups whose call is encrypted. The grant updates sent all through a call carry no service options, so
+// each one took the receiver to the call again (garble, back to the control channel, again). A talk group stays held
+// while its grants keep coming, and is let go ENC_HOLD control-channel blocks (a few seconds) after the last one: its
+// next call is looked at afresh (a group can have clear and encrypted calls)
+#define ENC_HOLD 150u
+static struct { uint16_t tg; uint32_t at; } enc_tg[8];
+void p25t_enc_mark(uint16_t tg)
+{
+	int k = 0;
+	for (int i = 0; i < 8; i++) { if (enc_tg[i].tg == tg) { k = i; break; } if (p25t.tsbks - enc_tg[i].at > p25t.tsbks - enc_tg[k].at) k = i; }
+	enc_tg[k].tg = tg; enc_tg[k].at = p25t.tsbks;
+}
+static int enc_held(uint16_t tg)
+{
+	for (int i = 0; i < 8; i++) if (enc_tg[i].tg == tg && p25t.tsbks - enc_tg[i].at < ENC_HOLD) { enc_tg[i].at = p25t.tsbks; return 1; }
+	return 0;
+}
+// a call's channel with nothing on it (a grant the site keeps repeating, or a transmitter out of reach) was gone to
+// again on every update, and the control channel missed meanwhile. The idea is RadioFoundry's (its #1320), gentler here:
+// two silent visits running, then DEAD_MS without it, then one more look. Anything heard there, a terminator in a
+// pause too, clears it
+#define DEAD_MS 5000u
+static struct { uint32_t hz, at; uint16_t tg; uint8_t n; } dead_ch[4];
+void p25t_visit(uint16_t tg, uint32_t hz, int alive, uint32_t now)
+{
+	int k = 0;
+	for (int i = 0; i < 4; i++) {
+		if (dead_ch[i].n && dead_ch[i].tg == tg && dead_ch[i].hz == hz) { k = i; goto found; }
+		if (!dead_ch[i].n || (dead_ch[k].n && now - dead_ch[i].at > now - dead_ch[k].at)) k = i;	// a free place, or the oldest
+	}
+	if (alive) return;
+	dead_ch[k].tg = tg; dead_ch[k].hz = hz; dead_ch[k].n = 0;
+found:	if (alive) { dead_ch[k].n = 0; return; }
+	if (dead_ch[k].n < 2) dead_ch[k].n++;
+	dead_ch[k].at = now;
+}
+int p25t_dead(uint16_t tg, uint32_t hz, uint32_t now)
+{
+	for (int i = 0; i < 4; i++) if (dead_ch[i].n > 1 && dead_ch[i].tg == tg && dead_ch[i].hz == hz) return now - dead_ch[i].at < DEAD_MS;
+	return 0;
+}
+// a call that was heard is over, and the site goes on sending its updates a little: not a call to go to. A grant
+// that names the radio talking is a new one
+static struct { uint32_t hz, at; uint16_t tg; } last_call;
+void p25t_left(uint16_t tg, uint32_t hz, uint32_t now) { last_call.tg = tg; last_call.hz = hz; last_call.at = now; }
+int p25t_after(uint16_t tg, uint32_t hz, uint32_t src, uint32_t now) { return !src && tg && tg == last_call.tg && hz == last_call.hz && now - last_call.at < 1000; }
 void p25t_grant(uint32_t ch, uint16_t tg, uint32_t src, int full, uint8_t svc)
 {
 	if (!tg) return;
 	p25t.grants++;
-	if (svc & 0x40) { p25t.enc++; return; }			// an encrypted call: nothing to hear, the receiver stays here
-	if (p25t.tdma & (1u << ((ch >> 12) & 15))) { p25t.phase2++; p25t.phase2_tg = tg; return; }	// Phase 2: can't follow
-	uint32_t hz = p25t_hz(ch);
+	if (svc & 0x40) { p25t.enc++; p25t_enc_mark(tg); return; }	// an encrypted call: nothing to hear, the receiver stays here
+	if (enc_held(tg)) { p25t.enc++; return; }			// an update for a call already known to be encrypted
+	if (p25t.tdma & (1u << ((ch >> 12) & 15))) { p25t.phase2++; p25t.phase2_tg = tg; p25t.phase2_at = p25t.tsbks; }
+	int p2 = p25t.tdma >> ((ch >> 12) & 15) & 1;		// Phase 2 (p25p2.c): two time slots a frequency
+	if (p2 && !p25t.wacn) return;				// (its scrambler needs the system's WACN: sent every second or so)
+	uint32_t hz = p25t_hz(p2 ? (ch & 0xF000u) | (ch & 0xFFFu) >> 1 : ch);
 	if (!hz) return;
 	if (hz > rf_rx_max()) { p25t.oob++; p25t.oob_hz = hz; return; }	// 700 / 800 MHz: beyond this receiver (unless Wide receive)
 	if (p25t.g_head - p25t.g_tail < 8) {
-		p25t.g[p25t.g_head % 8].hz = hz; p25t.g[p25t.g_head % 8].tg = tg; p25t.g[p25t.g_head % 8].src = full ? src : 0;
+		p25t.g[p25t.g_head % 8].hz = hz; p25t.g[p25t.g_head % 8].tg = tg; p25t.g[p25t.g_head % 8].src = full ? src : 0; p25t.g[p25t.g_head % 8].p2 = (uint8_t)(p2 ? (ch & 1) + 1 : 0);
 		p25t.g_head++;
 	}
 }
@@ -396,7 +451,7 @@ static int head(const int8_t *sy, int n)
 			tr_decode(in, out);
 			for (int i = 0; i < 12; i++) blk[i] = (uint8_t)(out[4 * i] << 6 | out[4 * i + 1] << 4 | out[4 * i + 2] << 2 | out[4 * i + 3]);
 			if (fec_crc_ccitt(blk, 10) != (uint16_t)(blk[10] << 8 | blk[11])) { p25t.bad++; break; }
-			nb = k + 1;
+			nb = k + 1; p25t.nac = nac;
 			tsbk(blk);
 			if (blk[0] & 0x80) break;		// the last block
 		}
@@ -410,7 +465,7 @@ static int head(const int8_t *sy, int n)
 static const fsk4_cfg_t cfg = { 5, fs, 24, 864, frame, head, 360, 0, 1, 0 };	// (EA7JRS: integrate and dump)
 int p25_encrypted(void) { return p25.prot || (p25.es_ok && p25.alg != 0x80); }
 void p25_start(void) { memset(&p25, 0, sizeof p25); fec_init(); p25.alg = 0x80; ham_votes = 0; lc_init(); vf_head = vf_tail = 0; conceal_reset(&p25_conceal); imbe_init(); fsk4_start(&cfg); }
-void p25_rx_reset(void) { fsk4_start(&cfg); p25.active = 0; p25.alg = 0x80; p25.prot = 0; p25.known = p25.unk = 0; vf_tail = vf_head; conceal_reset(&p25_conceal); }	// (the last call's encryption forgotten)	// a new frequency
+void p25_rx_reset(void) { fsk4_start(&cfg); p25.active = 0; p25.alg = 0x80; p25.prot = 0; vf_tail = vf_head; conceal_reset(&p25_conceal); }	// (the last call's encryption forgotten)	// a new frequency
 // EA7JRS: where the P25 time goes (84 MHz ticks, for Radio check): the demodulator, the frames' codes, the vocoder
 uint32_t p25_t_dem, p25_t_fec, p25_t_voc;
 void p25_samples(const int16_t *x, int n)

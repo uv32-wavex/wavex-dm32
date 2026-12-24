@@ -9,11 +9,8 @@ typedef struct {
 	uint32_t src, dst;			// the caller's ID, the called unit (unit-to-unit calls)
 	uint8_t active, duid, group, alg;	// in a call, the last frame type, a group call, algorithm (0x80 clear)
 	uint8_t prot;				// 1.7 (GitHub #178): the call's link control says "protected" (encrypted)
-	uint8_t known, unk;			// 1.8 (#178): this call said whether it is encrypted; frames (LDUs) heard before it did
 } p25_state_t;
 extern p25_state_t p25;
-void p25_trunked(int on);		// 1.8 (#178): on a trunked system: no voice until the call has said whether it is encrypted
-int p25_unsure(void);			// 1.8: a trunked call that hasn't said yet (held)
 int p25_encrypted(void);		// 1.7 (GitHub #178): this call is encrypted, by its link control or its encryption sync
 void p25_start(void);
 void p25_samples(const int16_t *x, int n);
@@ -26,13 +23,21 @@ extern uint8_t p25_load[3];		// the same as % of the last second (radio.c), for 
 typedef struct {
 	uint32_t base[16], spacing[16];		// channel identifiers: base and spacing in Hz
 	uint16_t idens, tdma;			// identifiers known; the Phase 2 (TDMA) ones (bit per id)
+	uint32_t phase2_at;			// the block count (tsbks) at the last such grant
 	uint32_t phase2; uint16_t phase2_tg;	// grants on Phase 2 channels (not followed), the last one's talk group
+	uint16_t nac;				// the control channel's, from its last good block
 	uint32_t wacn; uint16_t sysid; uint8_t rfss, site, seen;
 	uint32_t tsbks, bad, grants;
 	uint32_t enc, oob, oob_hz;		// grants skipped: encrypted, on a band the radio can't receive (and the last such)
 	uint32_t alt[2];			// secondary control channels the site announced (Hz)
-	struct { uint32_t hz, src; uint16_t tg; } g[8];
+	struct { uint32_t hz, src; uint16_t tg; uint8_t p2; } g[8];	// p2: 0 Phase 1, else the Phase 2 time slot + 1
 	uint32_t g_head, g_tail;
 } p25_trunk_t;
 extern p25_trunk_t p25t;
 uint32_t p25t_hz(uint32_t ch);
+void p25t_visit(uint16_t tg, uint32_t hz, int alive, uint32_t now);	// back from a call's channel: was anything heard there
+int p25t_dead(uint16_t tg, uint32_t hz, uint32_t now);		// silent twice running: not followed for a while
+extern uint32_t p25_known;	// link controls and encryption syncs that said whether the call is encrypted
+void p25t_left(uint16_t tg, uint32_t hz, uint32_t now);			// a call heard is over: its last updates are not a new one
+int p25t_after(uint16_t tg, uint32_t hz, uint32_t src, uint32_t now);
+void p25t_enc_mark(uint16_t tg);		// this talk group's call is encrypted (its grants skipped while it lasts)

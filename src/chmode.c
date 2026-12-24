@@ -168,6 +168,10 @@ void chm_set_own_id(chan_t *c, uint32_t id)
 static int has_sel(int m) { return m == CHM_P25 || m == CHM_NXDN || m == CHM_NXDN96 || m == CHM_DPMR; }
 int chm_selective(const chan_t *c) { return on(c) && has_sel(c->digital) && (c->xb[3] & 1); }
 void chm_set_selective(chan_t *c, int s) { c->xb[3] = (uint8_t)((c->xb[3] & ~1u) | (s ? 1 : 0)); mark(c); }
+// P25 Trunk (record byte 38 bit 1): selecting the channel follows the trunked system whose control channel
+// is its receive frequency
+int chm_trunk(const chan_t *c) { return on(c) && c->digital == CHM_P25 && (c->xb[3] & 2); }
+void chm_set_trunk(chan_t *c, int s) { c->xb[3] = (uint8_t)((c->xb[3] & ~2u) | (s ? 2 : 0)); mark(c); }
 
 // ---- YSF ----
 int chm_dgid_tx(const chan_t *c) { if (c->digital != CHM_YSF || !c->tg || c->tg > 100) return -1; return c->tg == 100 ? 0 : (int)c->tg; }

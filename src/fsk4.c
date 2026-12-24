@@ -11,6 +11,7 @@
 
 #define RING 8192			// 24 kHz samples: 340 ms
 static int16_t up[RING];
+int16_t *fsk4_mem(void) { return up; }	// lent to Phase 2 (p25p2.c) during its calls: fsk4_start before the next use here
 static uint32_t wr;			// samples written, free running
 static const fsk4_cfg_t *c;
 int fsk4_pol;			// 1.1.2 diag: the last sync's polarity (+1 / -1)

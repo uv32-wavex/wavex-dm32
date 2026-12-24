@@ -371,6 +371,28 @@ int main(int argc, char **argv)
 				continue;
 			}
 			if (!strcmp(t, "dpmrtx")) { extern uint32_t sim_dpmr_own, sim_gw_dst; extern int sim_dpmr_cc; printf("%06X>%06X cc%d|", sim_dpmr_own, sim_gw_dst, sim_dpmr_cc); continue; }	// 1.7 tests: what dPMR transmit sent (its 24-bit IDs)
+			if (!strncmp(t, "grant:", 6)) {	// tests: P25 trunking: the site gives this talk group a voice channel
+				p25t.g[p25t.g_head % 8].hz = 460000000; p25t.g[p25t.g_head % 8].src = 1; p25t.g[p25t.g_head % 8].p2 = 0;
+				p25t.g[p25t.g_head++ % 8].tg = (uint16_t)atoi(t + 6); for (int i = 0; i < 5; i++) { radio_tick(10); ui_tick(10); } continue;
+			}
+			if (!strncmp(t, "dst:", 4)) { radio_dst_set((uint32_t)atol(t + 4), 1); continue; }	// a talk group picked for now on this channel
+			if (!strncmp(t, "rxlist:", 7)) {	// receive list n edited on the radio, one talk group in it: rxlist:1,777
+				const char *c = strchr(t, ','); uint32_t g = c ? (uint32_t)atol(c + 1) : 0;
+				chans_rxg_set(atoi(t + 7), "LIST", &g, 1); radio_rx_list_changed(); continue;
+			}
+			if (!strcmp(t, "last")) {	// the last call in the PC's list (port.c 'q'): talk group / voice frames
+				const uint8_t *r, q = 6; radio_p2_cmd(&q, 1, &r); uint32_t k; memcpy(&k, r, 4); r += 8 + 24 * ((k - 1) % 16);
+				if (k) printf("%d/%d|", r[8] | r[9] << 8, r[12] | r[13] << 8); else printf("none|"); continue;
+			}
+			if (!strcmp(t, "talk")) {	// clear voice on the call followed, its link control read
+				uint32_t hz; uint16_t g; if (!radio_trunk_voice(&hz, &g)) continue;
+				extern uint32_t p25_known; p25_known++; p25.voice += 9; p25.tg = g; p25.group = 1; p25.active = 1; radio_tick(10); ui_tick(10); continue;
+			}
+			if (!strcmp(t, "over")) { p25.active = 0; for (int i = 0; i < 250; i++) { radio_tick(10); ui_tick(10); } continue; }	// and its end: back on the control channel
+			if (!strcmp(t, "call")) {	// the talk group followed now and whether the speaker plays it: 605+ or 999-; 0: none
+				uint32_t hz; uint16_t g; int v = radio_trunk_voice(&hz, &g); extern int (*voice_gate)(void);
+				if (v) printf("%d%c|", g, voice_gate && voice_gate() <= 0 ? '-' : '+'); else printf("0|"); continue;
+			}
 			if (!strcmp(t, "gwtx")) { extern char sim_m17_dst[10]; extern uint32_t sim_gw_dst; extern int sim_gw_grp; printf("%s|%u%s|", sim_m17_dst, sim_gw_dst, sim_gw_grp ? "" : "p"); continue; }	// tests: the last M17 / TG destination	// tests: the last D-STAR header sent (EA7JRS)
 			if (!strcmp(t, "pagedemo")) {	// pictures: made-up FLEX pages in the Pager list (not real traffic)
 				void pager_add(uint32_t, uint8_t, uint8_t, uint8_t, const char *);

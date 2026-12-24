@@ -28,7 +28,7 @@ static int nout, ngood, nwrong, played, wplayed, at;
 static conceal_t cc;
 void p25_airtest_cw(const int16_t *v, int e0, int et)
 {
-	nout++; ncw_all++; if (p25_encrypted() || p25_unsure()) ncw_enc++;
+	nout++; ncw_all++; if (p25_encrypted()) ncw_enc++;
 	int hit = -1;
 	for (int k = at; k < nsent && k < at + 3000; k++) if (!memcmp(sent[k], v, 4 * sizeof v[0])) { hit = k; break; }
 	if (hit >= 0) { ngood++; at = hit + 1; } else nwrong++;
@@ -49,14 +49,15 @@ static void imbe_cw(const int16_t *u, uint8_t *cw)	// the encoder side, as p25tx
 static uint16_t info_air(uint16_t i) { uint16_t k = i >> 1; return (uint16_t)(2 * (k + k / 35) + (i & 1)); }
 // 1.7 (GitHub #178): an LDU1 with a real link control, group voice with these service options (-1: random bits, as
 // before: no link control read). 0x40 is "protected": an encrypted call, known from its first LDU1
-static int lc_opts = -1;
+static int lc_opts = -1, lc_hurt;	// lc_hurt: this many of its hex words with two wrong bits, and one in each of the others
 static void lc_put(uint8_t *a, uint8_t opts)
 {
 	uint8_t d[12] = { 0x00, 0x00, opts, 0x00, 0x0F, 0xA0, 0x12, 0x34, 0x56 }, hex[24];	// TG 4000 from 0x123456
 	for (int i = 0; i < 12; i++) { uint8_t v = 0; for (int b = 0; b < 6; b++) { int bit = 6 * i + b; v = (uint8_t)(v << 1 | ((d[bit >> 3] >> (7 - (bit & 7))) & 1)); } hex[i] = v; }
 	fec_rs(hex, 24, 12);
 	static const uint16_t words_at[6] = { 400, 584, 768, 952, 1136, 1320 };
-	for (int w = 0; w < 24; w++) { uint16_t v = fec_ham10(hex[w]), pos = (uint16_t)(words_at[w / 4] + 10 * (w % 4)); for (int b = 9; b >= 0; b--) a[info_air(pos++)] = (uint8_t)((v >> b) & 1); }
+	for (int w = 0; w < 24; w++) { uint16_t v = fec_ham10(hex[w]), pos = (uint16_t)(words_at[w / 4] + 10 * (w % 4)); for (int b = 9; b >= 0; b--) a[info_air(pos++)] = (uint8_t)((v >> b) & 1);
+		if (lc_hurt) { a[info_air((uint16_t)(pos - 10 + rand() % 5))] ^= 1; if ((w * 7 + 3) % 24 < lc_hurt) a[info_air((uint16_t)(pos - 5 + rand() % 5))] ^= 1; } }
 }
 static void ldu(int duid, int8_t *sym)		// 864 symbols
 {
@@ -184,8 +185,33 @@ static void run(double cn_db, double doppler, int seconds, int seed)
 static int fails;
 #define CHECK(c, ...) do { if (c) printf("ok   "); else { printf("FAIL "); fails++; } printf(__VA_ARGS__); printf("\n"); } while (0)
 
+static void after_call(void)
+{
+	p25t_left(307, 408012500u, 5000);
+	CHECK(p25t_after(307, 408012500u, 0, 5600), "a call just over: its last updates not followed");
+	CHECK(!p25t_after(307, 408012500u, 30341, 5600), "... a new grant is, at once");
+	CHECK(!p25t_after(307, 408012500u, 0, 6000) && !p25t_after(305, 408012500u, 0, 5600) && !p25t_after(307, 408412500u, 0, 5600), "... and so is anything a second later, or elsewhere");
+}
+// a call's channel found silent twice running is left alone for 5 s, then looked at once more; a pause isn't silence
+static void dead_channel(void)
+{
+	const uint32_t hz = 408412500u;
+	CHECK(!p25t_dead(307, hz, 0), "never visited: followed");
+	p25t_visit(307, hz, 0, 1000); CHECK(!p25t_dead(307, hz, 1001), "one silent visit: followed again");
+	p25t_visit(307, hz, 0, 3000); CHECK(p25t_dead(307, hz, 3001) && p25t_dead(307, hz, 7999), "two running: held for 5 s");
+	CHECK(!p25t_dead(307, 408012500u, 3001) && !p25t_dead(311, hz, 3001), "another channel or talk group isn't");
+	CHECK(!p25t_dead(307, hz, 8000), "then one more look");
+	p25t_visit(307, hz, 0, 9500); CHECK(p25t_dead(307, hz, 9501), "still silent: held again");
+	p25t_visit(307, hz, 1, 15000); CHECK(!p25t_dead(307, hz, 15001), "something heard: forgotten");
+	p25t_visit(307, hz, 0, 20000); p25t_visit(307, hz, 1, 22000); p25t_visit(307, hz, 0, 24000);
+	CHECK(!p25t_dead(307, hz, 24001), "silent, heard, silent: not two running");
+	p25t_visit(307, hz, 0, 0xFFFFFF00u); CHECK(p25t_dead(307, hz, 100), "over the clock's wrap");
+	for (uint16_t t = 1; t <= 6; t++) { p25t_visit(t, hz, 0, 30000u + 20u * t); p25t_visit(t, hz, 0, 30010u + 20u * t); }
+	CHECK(p25t_dead(6, hz, 30200) && p25t_dead(3, hz, 30200) && !p25t_dead(1, hz, 30200), "four places, the oldest given up");
+}
 int main(int argc, char **argv)
 {
+	dead_channel(); after_call();
 	double dop = 0; int secs = 20, n = 0; double cn[32];
 	for (int i = 1; i < argc; i++) {
 		if (!strcmp(argv[i], "-f") && i + 1 < argc) dop = atof(argv[++i]);
@@ -206,14 +232,14 @@ int main(int argc, char **argv)
 		CHECK(ncw_all > 150 && ncw_enc == ncw_all && p25.prot, "an encrypted call by its link control: %d of %d code words muted, from the first", ncw_enc, ncw_all);
 		lc_opts = 0x00; ncw_enc = ncw_all = 0; run(30, 0, 4, 7);
 		CHECK(ncw_all > 150 && ncw_enc == 0 && !p25.prot && p25.lc_ok > 5, "a clear call with its link control: none muted (%d of %d)", ncw_enc, ncw_all);
-		// 1.8 (#178): on a trunked system: a clear call that says so plays whole; one whose link control never says is
-		// held for three frames, then plays; off trunking it plays from the start, as before
-		p25_trunked(1); ncw_enc = ncw_all = 0; run(30, 0, 4, 8);
-		CHECK(ncw_all > 150 && ncw_enc == 0, "trunked, a clear call: none held (%d of %d)", ncw_enc, ncw_all);
-		lc_opts = -1; ncw_enc = ncw_all = 0; run(30, 0, 4, 9);
-		CHECK(ncw_all > 150 && ncw_enc > 0 && ncw_enc <= 27, "trunked, not said: held for three frames at most (%d of %d)", ncw_enc, ncw_all);
-		p25_trunked(0); ncw_enc = ncw_all = 0; run(30, 0, 4, 9);
-		CHECK(ncw_all > 150 && ncw_enc == 0, "not trunked: as before (%d of %d)", ncw_enc, ncw_all);
+		// with wrong bits in it, it is put right
+		lc_hurt = 5; run(20, 0, 4, 8);
+		CHECK(p25.lc_ok > 5 && !p25.prot && p25.tg == 4000 && p25.src == 0x123456, "damaged in every word: clear, its talk group and radio read (%u of %u)", (unsigned)p25.lc_ok, (unsigned)p25.ldus);
+		lc_opts = 0x40; ncw_enc = ncw_all = 0; run(20, 0, 4, 9);
+		CHECK(p25.prot && ncw_enc == ncw_all, "the same, encrypted: %d of %d code words muted", ncw_enc, ncw_all);
+		lc_hurt = 14; p25_known = 0; run(20, 0, 4, 10); CHECK(!p25_known, "too damaged: nothing said");
+		lc_hurt = 0; lc_opts = -1; p25_known = 0; run(12, 0, 60, 11); run(6, 0, 60, 12);
+		CHECK(!p25_known, "two minutes of random bits in its place: never taken for one");
 		lc_opts = -1;
 		printf("%d failed\n", fails);
 		return fails != 0;

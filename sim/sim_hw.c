@@ -263,7 +263,7 @@ void c7_tap(int on) {} void voice_init(void) {} void voice_stop(void) {}
 void rf_dmr(int on, uint32_t hz) {}
 #include "../src/p25.h"
 p25_state_t p25;
-void p25_start(void) { p25.alg = 0x80; } void p25_samples(const int16_t *x, int n) {} void p25_poll(void) {} uint32_t p25_t_dem, p25_t_fec, p25_t_voc;
+void p25_start(void) { memset(&p25, 0, sizeof p25); p25.alg = 0x80; } void p25_samples(const int16_t *x, int n) {} void p25_poll(void) {} uint32_t p25_t_dem, p25_t_fec, p25_t_voc;
 #include "../src/p25tx.h"
 #include "../src/phy.h"
 p25tx_stats_t p25tx_stats; phy_stats_t phy_stats;
@@ -289,8 +289,13 @@ int sim_phy_off_asks;	// 1.5: phy_busy() asked with the layer off (the firmware'
 void phy_poll(void) {} int phy_busy(void) { if (!sim_tx) sim_phy_off_asks++; return sim_tx; } void phy_abort(void) { sim_tx = 0; }
 p25_trunk_t p25t;
 void p25_rx_reset(void) { p25.alg = 0x80; p25.prot = 0; }	// 1.5: (as p25.c: the last call's encryption forgotten)
-void p25_trunked(int on) { (void)on; }
-int p25_encrypted(void) { return p25.prot || (p25.es_ok && p25.alg != 0x80); }	// 1.7 (GitHub #178): as p25.c
+int p25_encrypted(void) { return p25.prot || (p25.es_ok && p25.alg != 0x80); }
+void p25t_visit(uint16_t tg, uint32_t hz, int alive, uint32_t now) { (void)tg; (void)hz; (void)alive; (void)now; }	// as p25.c
+int p25t_dead(uint16_t tg, uint32_t hz, uint32_t now) { (void)tg; (void)hz; (void)now; return 0; }
+uint32_t p25_known;
+void p25t_left(uint16_t tg, uint32_t hz, uint32_t now) { (void)tg; (void)hz; (void)now; }
+int p25t_after(uint16_t tg, uint32_t hz, uint32_t src, uint32_t now) { (void)tg; (void)hz; (void)src; (void)now; return 0; }
+void p25t_enc_mark(uint16_t tg) { (void)tg; }	// as p25.c (no trunking in the simulator)	// 1.7 (GitHub #178): as p25.c
 #include "../src/nxdntx.h"
 nxdntx_stats_t nxdntx_stats;
 void nxdntx_start(const nxdntx_cfg_t *c) { sim_gw_dst = c->dst; sim_gw_grp = 1; } void nxdntx_pcm(const int16_t *x, int n) {} void nxdntx_poll(void) {}
@@ -399,3 +404,8 @@ void rf_dcs_probe(uint16_t code) { dcs_asked = code; }
 int rf_dcs_probe_read(void) { return dcs_asked ? sim_dcs_way : 0; }
 void rf_sub_scan(int on) { (void)on; }
 int rf_sub_scan_read(uint16_t *v) { (void)v; return 0; }
+// Phase 2 receive needs these (nothing is received here)
+int16_t *fsk4_mem(void) { static int16_t m[1024]; return m; }
+void codec_decode(const uint8_t *b, int16_t *p) { (void)b; memset(p, 0, 320); }
+void c7_audio_flush(void) {}
+volatile uint32_t c7_tap_lost;
