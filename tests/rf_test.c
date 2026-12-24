@@ -278,6 +278,36 @@ int main(void)
 		check("why: no chip = radio chip not locked", !strcmp(rf_tx_why(145500000u, 0), "Radio chip not locked"), "");
 		section = sv;
 	}
+	{	// #259: the squelch stuck open after a strong signal, where the channel is noisier than the quietest one of its
+		// 10 MHz. The readings are a radio's (Radio check: signal -84, quiet -122, noise 90)
+		#define READS(db, n) (regs[0x67] = (uint16_t)(((db) + 160) * 2), regs[0x65] = (n))
+		static const int sqs[3] = { 1, 3, 9 }; char nm[96];
+		for (int k = 0; k < 3; k++) {
+			start(0x4819); rf_tune(152337500, 0, 0); READS(-122, 55); for (int i = 0; i < 50; i++) rf_poll(sqs[k]);
+			rf_tune(151820000, 0, 0); READS(-84, 90); for (int i = 0; i < 50; i++) rf_poll(sqs[k]);
+			int shut0 = !rf.open; READS(-20, 5); for (int i = 0; i < 100; i++) rf_poll(sqs[k]);
+			int heard = rf.open, n = 0; READS(-84, 90); while (rf.open && n < 3000) { rf_poll(sqs[k]); n++; }
+			sprintf(nm, "SQ %d: shut again after a strong signal on a noisy channel, in 2.5 s at most", sqs[k]);
+			char d[64]; sprintf(d, "shut before %d, heard %d, %d ms", shut0, heard, n * 20); check(nm, shut0 && heard && n <= 125, d);
+			for (int i = 0; i < 500; i++) rf_poll(sqs[k]);
+			sprintf(nm, "SQ %d: and stays shut", sqs[k]); check(nm, !rf.open, "open");
+			READS(-60, 12); for (int i = 0; i < 5; i++) rf_poll(sqs[k]);
+			sprintf(nm, "SQ %d: the next station opens it", sqs[k]); check(nm, rf.open, "shut");
+		}
+		// the same without a second radio: SQ 0 opens it, SQ 9 has to shut it
+		start(0x4819); rf_tune(152337500, 0, 0); READS(-116, 55); for (int i = 0; i < 50; i++) rf_poll(3);
+		rf_tune(151820000, 0, 0); READS(-84, 90); for (int i = 0; i < 50; i++) rf_poll(3);
+		for (int i = 0; i < 25; i++) rf_poll(0);
+		int wide = rf.open; for (int i = 0; i < 125; i++) rf_poll(9);
+		check("SQ 0 and up to SQ 9 on a noisy channel: shut in 2.5 s at most", wide && !rf.open, "open");
+		// what the level is there for: a weak station, and one that flutters near a strong one, stay open
+		start(0x4819); rf_tune(146520000, 0, 0); READS(-122, 55); for (int i = 0; i < 50; i++) rf_poll(3);
+		READS(-104, 30); for (int i = 0; i < 10; i++) rf_poll(3);
+		int gone = 0; READS(-104, 46); for (int i = 0; i < 3000; i++) { rf_poll(3); gone += !rf.open; } check("a weak station noisier than SQ 3 lets in: open for a minute", !gone, "it shut");
+		gone = 0; for (int i = 0; i < 3000; i++) { if (i % 80 < 75) READS(-100, 70); else READS(-90, 35); rf_poll(3); gone += !rf.open; }
+		check("a station that reads as noise for 1.5 s at a time: open for a minute", !gone, "it shut");
+		#undef READS
+	}
 	printf(fails ? "FAILED: %d\n" : "all %d checks passed\n", fails ? fails : oks);
 	return fails != 0;
 }
