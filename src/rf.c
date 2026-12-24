@@ -127,6 +127,8 @@ static char section = '-';	// 'A', 'B' or '-' (no lock)
 static uint32_t cur_hz;
 static int cur_am, cur_wide, open_now, forced_mute;
 static uint16_t cur_tone;
+#define SQ_EMPTY 100		// #259: polls of 20 ms: 2 s
+static uint8_t sq_empty;	// #259: polls in a row, while open, that the noise has said the channel is empty
 static uint8_t sq_over;	// polls the noise has been over the threshold while open (the squelch tail)
 static int16_t sq_pk;		// 1.7: the level while open, its peak falling 3 dB a poll (the squelch tail: a carrier that went)
 static int settle;		// readings to skip after a tune: the noise reading needs ~40 ms
@@ -415,7 +417,7 @@ void rf_tune_tone(uint32_t hz, int wide, uint16_t ctcss_x10, uint16_t dcs)
 	am_set(am && !want_ssb);
 	ssb_set(want_ssb);
 	if (want_ssb) am = 1;		// the squelch / level code takes it as AM below
-	cur_hz = hz; cur_wide = wide; settle = 2; sq_over = 12;	// a new frequency: no tail carried over
+	cur_hz = hz; cur_wide = wide; settle = 2; sq_over = 12; sq_empty = 0;	// a new frequency: no tail carried over
 	if (decode_route) c7_fm_rx(wide);
 	rf.hz = hz; rf.am = (uint8_t)am; rf.open = 0; rf.carrier = 0;
 }
@@ -505,7 +507,12 @@ void rf_poll(int sq)		// sq < 0: Monitor: open, whatever tone or code the channe
 	// it ... SQ 9 24 dB over). 1.1.2 let the level open A's squelch by itself: where the empty channel reads high, or
 	// one reading jumped, it opened and the tail held it, so A hissed at every level up to 7 or 8. Opening is the
 	// noise reading's job again, on both sections; holding still covers weak FM on A and multipath near a station
-	if (sq && !cur_am && open_now && quiet_db[qs] && dbm >= quiet_db[qs] + 6 + 2 * sq) want = 1;
+	// #259: but not for ever. The quiet reading is the lowest of 10 MHz, learnt only while shut: on a channel noisier
+	// than that (-84 dBm over a quiet -122: a desk with a PC) a strong signal opened it and the noise then held it, at
+	// SQ 9 too, until another channel. Noise that not even SQ 1 takes for a signal, without a break for 2 s, ends it. A
+	// weak station or multipath reads better now and then, and starts the count again
+	if (!open_now || noise < 43 + 6) sq_empty = 0; else if (sq_empty < SQ_EMPTY) sq_empty++;
+	if (sq && !cur_am && open_now && sq_empty < SQ_EMPTY && quiet_db[qs] && dbm >= quiet_db[qs] + 6 + 2 * sq) want = 1;
 	if (cur_ssb) {			// SSB has no carrier: by the signal level, held 0.5 s through the pauses in speech
 		want = !sq || dbm >= -118 + 3 * sq;
 		if (want || !open_now) sq_over = 0; else if (++sq_over < 25) want = 1;
