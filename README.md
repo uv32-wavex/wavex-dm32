@@ -123,7 +123,7 @@ Offline: `firmware/wavex-dm32-1.8-installer.html` is the same installer as one f
 ## Build from source
 
 ```sh
-sh tools/build-csky-toolchain.sh     # C-SKY GCC, installs to ~/tc
+sh tools/build-csky-toolchain.sh     # C-SKY GCC, installs to ~/tc (Linux, WSL or macOS: what it needs is at its top)
 make                                 # -> build/wavex-dm32.bin
 python3 tools/make_flasher.py 1.8    # -> build/wavex-dm32-installer.html
 make sim                             # desktop simulator

@@ -3,9 +3,12 @@
 # Everything goes in ~/tc (the sources in ~/tc/src, the compiler in ~/tc/csky-elf); then build the firmware with
 #   make TC=$HOME/tc/csky-elf/bin/csky-elf-
 # It needs (Debian / Ubuntu / WSL): sudo apt install build-essential git curl xz-utils m4 bison autoconf automake libtool
+# macOS: the Xcode command line tools (xcode-select --install) and brew install bison autoconf automake libtool xz
+# (Homebrew's bison is used by itself: macOS's own is too old). J=8 for 8 cores.
 # About an hour on a laptop; it picks up where it stopped if it is run again.
 set -ex
 T=$HOME/tc; S=$T/src; P=$T/csky-elf; H=$T/host
+for b in /opt/homebrew/opt/bison/bin /usr/local/opt/bison/bin; do [ -x $b/bison ] && PATH=$b:$PATH; done
 export PATH=$P/bin:$H/bin:$PATH MAKEINFO=true
 J=${J:-2}
 mkdir -p $S $P $H
@@ -20,7 +23,9 @@ src mpc https://ftp.gnu.org/gnu/mpc/mpc-1.3.1.tar.gz
 # flex (binutils from git needs it), from flex's own release tarball
 if [ ! -x $H/bin/flex ]; then
   rm -rf flex-2.6.4 && tar xf flex-2.6.4.tar.gz && cd flex-2.6.4
-  ./configure --prefix=$H --disable-nls >/dev/null && make -j$J >/dev/null && make install >/dev/null; cd $S
+  ./configure --prefix=$H --disable-nls >/dev/null
+  make -j$J >/dev/null
+  make install >/dev/null; cd $S
 fi
 # math libraries for GCC, built in its tree
 for d in mpfr mpc; do [ -f $d/configure ] || (cd $d && autoreconf -fi >/dev/null 2>&1 || autoreconf -fi); done
@@ -31,17 +36,26 @@ if [ ! -f $H/lib/libmpc.a ]; then
     mkdir -p b-$d && cd b-$d
     case $d in GMP) ../$d/configure --prefix=$H --disable-shared --enable-static >/dev/null;;
                *) ../$d/configure --prefix=$H --disable-shared --enable-static --with-gmp=$H --with-mpfr=$H >/dev/null;; esac
-    make -j$J MAKEINFO=true >/dev/null && make install MAKEINFO=true >/dev/null; cd $S
+    make -j$J MAKEINFO=true >/dev/null
+    make install MAKEINFO=true >/dev/null; cd $S
   done
 fi
 [ -d binutils ] || git clone -q --depth 1 -b binutils-2_45-branch https://github.com/c-sky/binutils-gdb binutils
 [ -d newlib ] || git clone -q --depth 1 -b newlib-4.4.0 https://github.com/mirror/newlib-cygwin newlib
+# macOS: the zlib in binutils and GCC takes "TARGET_OS_MAC" (which macOS's own headers set) for the old Mac OS and
+# makes fdopen NULL, which stops the build; zlib 1.2.12 checks MACOS only, done here too (nothing changes on Linux)
+for z in binutils/zlib/zutil.h gcc/zlib/zutil.h; do
+  if grep -q '^#if defined(MACOS) || defined(TARGET_OS_MAC)$' $z; then
+    sed 's/^#if defined(MACOS) || defined(TARGET_OS_MAC)$/#if defined(MACOS)/' $z > $z.new; mv $z.new $z
+  fi
+done
 # binutils
 if [ ! -x $P/bin/csky-elf-as ]; then
   mkdir -p b-binutils && cd b-binutils
   ../binutils/configure --target=csky-elf --prefix=$P --disable-nls --disable-werror --disable-gdb --disable-gdbserver \
     --disable-sim --disable-gprofng --disable-readline --disable-libdecnumber --without-zstd
-  make -j$J MAKEINFO=true && make install-strip MAKEINFO=true; cd $S
+  make -j$J MAKEINFO=true
+  make install-strip MAKEINFO=true; cd $S
 fi
 # gcc (C only) and libgcc
 if [ ! -x $P/bin/csky-elf-gcc ]; then
@@ -50,7 +64,8 @@ if [ ! -x $P/bin/csky-elf-gcc ]; then
     --disable-multilib --without-headers --with-newlib --disable-nls --disable-shared --disable-threads \
     --disable-libssp --disable-libquadmath --disable-libgomp --disable-libatomic --disable-bootstrap \
     --with-gmp=$H --with-mpfr=$H --with-mpc=$H
-  make -j$J MAKEINFO=true all-gcc all-target-libgcc && make MAKEINFO=true install-strip-gcc install-target-libgcc; cd $S
+  make -j$J MAKEINFO=true all-gcc all-target-libgcc
+  make MAKEINFO=true install-strip-gcc install-target-libgcc; cd $S
 fi
 # newlib (nano)
 if [ ! -f $P/csky-elf/lib/libc.a ]; then
@@ -58,7 +73,11 @@ if [ ! -f $P/csky-elf/lib/libc.a ]; then
   ../newlib/configure --target=csky-elf --prefix=$P --disable-multilib --enable-newlib-nano-malloc \
     --disable-newlib-supplied-syscalls --enable-newlib-reent-small --disable-nls --disable-libgloss \
     CFLAGS_FOR_TARGET="-mcpu=ck803s -O2 -g -Wno-error=implicit-function-declaration"
-  make -j$J MAKEINFO=true all-target-newlib && make MAKEINFO=true install-target-newlib; cd $S
+  make -j$J MAKEINFO=true all-target-newlib
+  make MAKEINFO=true install-target-newlib; cd $S
 fi
+# (each make on a line of its own: set -e stops at the first that fails; "a && b" would go on, and this said done
+# with no compiler)
+[ -x $P/bin/csky-elf-gcc ] && [ -x $P/bin/csky-elf-objcopy ] && [ -f $P/csky-elf/lib/libc.a ] || { echo "TOOLCHAIN_FAILED: no compiler or no libc in $P" >&2; exit 1; }
 csky-elf-gcc --version | head -1
 echo TOOLCHAIN_DONE
