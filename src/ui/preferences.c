@@ -51,6 +51,12 @@ const char *const v_ctcss[] = { "Off", "67.0", "69.3", "71.9", "74.4", "77.0", "
 const char *const v_pow[] = { "Low", "Mid", "High" };
 static const char *const v_light[] = { "10 s", "30 s", "1 min", "5 min", "Always" };
 static const char *const v_beeplvl[] = { "Mid", "Low", "High" };	// the beeps' level (GitHub bug 33; High: as before)
+// Volume range: how loud the audio reaches the volume knob (the speaker amplifier's, after the processor, which can't
+// read it). Baofeng's knob goes from quiet to very loud in a small twist: a lower range makes its whole turn quieter,
+// so the same twist is a smaller step. FM and AM (the chip's AF gain), digital voice and the beeps (voice.c), FM radio
+// (its own volume, 0..15). Loud: as before
+static const char *const v_volrange[] = { "Loud", "Mid", "Low", "Indoor" };
+static const int8_t volrange_db[] = { 0, -6, -12, -18 };
 static const char *const v_onoff[] = { "Off", "On" };
 static const char *const v_roger[] = { "Off", "On", "Long", "Low", "Melody" };	// 1.5 (Discord): longer, lower and three-note roger beeps
 static const char *const v_onrev[] = { "On", "Off" };
@@ -255,7 +261,9 @@ static setting_t settings[NSET] = {
 	[SET_DREPLY] = { "DMR replies", IC_P25, C_PURPLE, 2, v_onrev, 0 },	// 1.5 (#75): answer private-call requests, checks, alerts, texts (x[167])
 	[SET_TXTFMT] = { "Text format", IC_CHAT, C_PURPLE, 3, v_txtfmt, 0 },	// 1.5 (#75): DMR standard (UTF-16LE), ETSI (BE, as 1.4) or Motorola TMS texts (x[168])
 	[SET_ABOUT] = { "About", IC_RADIO, C_GRAY, 0, 0, 0 },
+	[SET_BIGCALL] = { "Big caller", IC_CONTACTS, C_GREEN, 2, v_onoff, 0 },	// a DMR call heard on the home screen fills it (caller_view.c; x[45] bit 7: on)
 	[SET_ZCARD] = { "Zone name", IC_ZONES, C_TEAL, 2, v_onrev, 0 },	// 1.8 (#212, PR #246): the zone over a large channel name on the home card (x[45] bit 6: off)
+	[SET_VOLRANGE] = { "Volume range", IC_FM, C_PINK, 4, v_volrange, 0 },	// x[50] bits 6-7 (bits 0-4 Freq trim's tenths, bit 5 YSF VW)
 	[SET_KISSF] = { "KISS on", IC_RADIO, C_BLUE, 2, v_kissf, 0 },	// EA7JRS (PR #107): KISS on the APRS frequency or on the channel tuned (x[45] bit 5)
 };
 // The IARU region for the band plan of what sends by itself: the one chosen, or (Auto) the one of the GPS position,
@@ -278,11 +286,11 @@ _Static_assert(NSET <= 102, "no room for another Settings row: x[151..187] is fu
 // 1.5.1: the FM presets (fmpre.h) right after the rows, the weather codes after them (weather.inc: x[178..187]). Rows 65 and
 // up take x[151 + (row - 65)] and the last row (About) is never kept: a new row needs room found first
 _Static_assert(FMP_N == 8, "the FM app says 8 presets (full, two columns of four)");
-_Static_assert(SET_ABOUT == NSET - 4 && SET_BEEPLVL == NSET - 3 && SET_KISSF == NSET - 2 && SET_ZCARD == NSET - 1 && 86 + SET_ABOUT - 1 < FMP_AT, "no room for another Settings row: x[151..168] is full (x[169..177]: the FM presets); rows after About are kept in bits (slot)");
+_Static_assert(SET_ABOUT == NSET - 6 && SET_BEEPLVL == NSET - 5 && SET_KISSF == NSET - 4 && SET_ZCARD == NSET - 3 && SET_BIGCALL == NSET - 2 && SET_VOLRANGE == NSET - 1 && 86 + SET_ABOUT - 1 < FMP_AT, "no room for another Settings row: x[151..168] is full (x[169..177]: the FM presets); rows after About are kept in bits (slot)");
 _Static_assert(FMP_AT + FMP_BYTES <= 178, "the FM presets run into the weather codes");
 uint8_t zone_card = 1;
-static uint8_t beep_row, kiss_row, zcard_row;	// 1.6: Beep level is kept in x[45] bits 1-2 (no byte left for a row), 1.7 KISS on in bit 5: their slots are these stand-ins (settings_apply, settings_restore)
-uint8_t *slot(int i) { return i == SET_BEEPLVL ? &beep_row : i == SET_KISSF ? &kiss_row : i == SET_ZCARD ? &zcard_row : i < 19 ? &saved.v[i] : i < 28 ? &saved.x[32 + i] : i < 40 ? &saved.x[160 + i] : i < 65 ? &saved.x[165 + i] : &saved.x[86 + i]; }	// 1.3: rows 65 and up at x[151..187] (they ran into the waypoints at x[230..253])	// (x[200..204]: the PIN)	// where row i is kept (x[64..121] are taken)
+static uint8_t beep_row, kiss_row, zcard_row, bigcall_row, volrange_row;	// 1.6: Beep level is kept in x[45] bits 1-2 (no byte left for a row), 1.7 KISS on in bit 5: their slots are these stand-ins (settings_apply, settings_restore)
+uint8_t *slot(int i) { return i == SET_BEEPLVL ? &beep_row : i == SET_KISSF ? &kiss_row : i == SET_ZCARD ? &zcard_row : i == SET_BIGCALL ? &bigcall_row : i == SET_VOLRANGE ? &volrange_row : i < 19 ? &saved.v[i] : i < 28 ? &saved.x[32 + i] : i < 40 ? &saved.x[160 + i] : i < 65 ? &saved.x[165 + i] : &saved.x[86 + i]; }	// 1.3: rows 65 and up at x[151..187] (they ran into the waypoints at x[230..253])	// (x[200..204]: the PIN)	// where row i is kept (x[64..121] are taken)
 // 1.5: the new features' few bytes, packed (saved.x has 41 left): x[41..50] and, from x[187] down, x[166..187]. The
 // Settings rows take x[156..] going up (row 70 on), so a list kept from the top meets them last. A field is n bits from
 // bit b of x[at] on (little-endian bit order)
@@ -379,6 +387,14 @@ ui_preference_effect_t ui_preferences_apply(int i, int restoring)	// a row's val
 	case SET_TOT: radio_set_tot(tot_s[v]); break;
 	case SET_BEEPLVL: beep_level(v); if (!restoring) xbits_set(45, 1, 2, (uint32_t)v); break;
 	case SET_ZCARD: zone_card = v == 0; if (!restoring) xbits_set(45, 6, 1, (uint32_t)v); break;
+	case SET_BIGCALL: if (!restoring) xbits_set(45, 7, 1, (uint32_t)v); break;
+	case SET_VOLRANGE: {
+		int db = volrange_db[v % 4];
+		rf_fm_range_db(db); voice_range_db(db);
+		bcast_volume(15 + db / 2);	// (the FM radio chip's volume steps are about 2 dB: 15, 12, 9, 6)
+		if (!restoring) xbits_set(50, 6, 2, (uint32_t)v);
+		break;
+	}
 	case SET_KISSF: radio_set_kiss_here(v == 1); if (!restoring) { xbits_set(45, 5, 1, (uint32_t)v); if (v == 1) ui_toast("KISS on this channel: Winlink, packet"); } break;	// EA7JRS (PR #107)	// (x[45] bit 0: DCS read upside down)
 	case SET_ROGER: radio_set_roger(v); break;
 	case SET_HIPOW: cal_set_high_full(v == 0); break;	// 1.5 (PR #86, EA7JRS): 0 Full (as stock), 1 5 W
@@ -453,6 +469,8 @@ void settings_restore(void)	// at power-on: the saved values (if any) to every r
 	if (saved.x[254] < 5) { saved.x[45] &= 1u; saved.x[254] = 5; settings_dirty(); }
 	settings[SET_BEEPLVL].v = (uint8_t)(xbits(45, 1, 2) % 3);
 	settings[SET_ZCARD].v = (uint8_t)xbits(45, 6, 1);
+	settings[SET_BIGCALL].v = (uint8_t)xbits(45, 7, 1);	// (cleared with the rest of x[45] by step 5: Off to start)
+	settings[SET_VOLRANGE].v = (uint8_t)xbits(50, 6, 2);
 	settings[SET_KISSF].v = (uint8_t)xbits(45, 5, 1);	// (1.7, PR #107: cleared with the rest of x[45] by step 5: APRS to start)
 #ifndef WAVEX_VOX
 	// 1.5: VOX is out of this build: a level kept from 1.4.1 is cleared, so a later build with VOX starts it Off (a

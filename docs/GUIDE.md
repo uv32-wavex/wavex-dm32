@@ -61,7 +61,7 @@ The numbers on the photo match the table. "Press" is a short press on the home s
 | 11 <kbd>&#42;</kbd> | Swap sides A and B. While scanning: skip this channel. | 0.8 s: Monitor (the squelch held open) on or off. |
 | 12 <kbd>&#35;</kbd> | Scan on or off. | - |
 | 13 Channel knob | Turn: as <kbd>Up</kbd> and <kbd>Down</kbd> (in the FM radio it tunes 0.1 MHz). | - |
-| 14 Volume knob | Turns the radio on and off, and sets the volume. | - |
+| 14 Volume knob | Turns the radio on and off, and sets the volume. Too loud after a small twist? Settings \> Display & sound \> **Volume range** makes its whole turn quieter. | - |
 
 While you transmit: <kbd>SK1</kbd> sends a 1750 Hz burst (repeater access), and on FM <kbd>0</kbd>-<kbd>9</kbd>, <kbd>&#42;</kbd> and <kbd>&#35;</kbd> send DTMF tones.
 
@@ -94,9 +94,20 @@ While you transmit: <kbd>SK1</kbd> sends a 1750 Hz burst (repeater access), and 
 
 **A signal without the right tone or code.** When the receive tone or code keeps a signal muted, the meter turns grey and the detail line says "no tone" or "no code"; once a message says "Muted: signal without tone" and the tone it heard, and "Hold \* to hear it". Holding <kbd>&#42;</kbd> (Monitor) opens it.
 
+**Big caller screen.** With Settings \> Display & sound \> **Big caller** on (it is off at first), a DMR call you hear fills the screen. It shows:
+- the callsign in large letters, from the ID list, your contacts or the caller's talker alias; without one, the DMR ID in large digits.
+- the name, from the ID list, your contacts or the talker alias.
+- the country of the ID, and how far away the caller is when they send their position.
+- "ID" and the number, then "via talker alias" (orange) when the callsign and name came from the other radio, not from the ID list.
+- the S-meter with the S reading and dBm.
+- the talk group (or Private) and its name, TS and CC.
+- **Voice** and a percentage: how much of the call's voice arrived whole (green 95 % and up, orange from 80 %, red below).
+
+The top line says IN CALL, EMERGENCY (the card turns red, and stays red until the screen closes), ENCRYPTED (red: no key for it) or DECRYPTING (your key), with the call's seconds. When the call ends it says CALL ENDED, and the home screen comes back after 3 seconds. Any key or <kbd>PTT</kbd> also goes back home, and the screen stays away until the next call. It opens only over the home screen: never over an app or a menu, while you type a frequency or channel, or while a message is showing.
+
 <table>
 <tr><td align="center" valign="top" width="220"><img src="guide/home_rpt.png" width="200" alt="A repeater channel: - offset, tx T100.0."><br><sub>A repeater channel: - offset, tx T100.0.</sub></td><td align="center" valign="top" width="220"><img src="guide/home_dmr.png" width="200" alt="A DMR call: talk group, name and caller."><br><sub>A DMR call: talk group, name and caller.</sub></td><td align="center" valign="top" width="220"><img src="guide/home_muted.png" width="200" alt="A signal muted by the receive tone: no tone."><br><sub>A signal muted by the receive tone: no tone.</sub></td></tr>
-<tr><td align="center" valign="top" width="220"><img src="guide/home_tx.png" width="200" alt="Transmitting: TX, power and seconds."><br><sub>Transmitting: TX, power and seconds.</sub></td></tr>
+<tr><td align="center" valign="top" width="220"><img src="guide/home_tx.png" width="200" alt="Transmitting: TX, power and seconds."><br><sub>Transmitting: TX, power and seconds.</sub></td><td align="center" valign="top" width="220"><img src="guide/bigcall.png" width="200" alt="Big caller: a call with a talker alias, Light theme."><br><sub>Big caller: a call with a talker alias, Light theme.</sub></td></tr>
 </table>
 
 <a id="howto"></a>
@@ -600,7 +611,7 @@ DMR texts while the radio is in DMR; otherwise texts with WaveX UV-32 and AR-5RM
 | Channel | Mode (FM, DMR, NXDN, P25, NXDN96, dPMR (RX), YSF, M17, D-STAR, SSB (RX), AM (RX)), Squelch, Step (2.5k to 25k), Width (Narrow, Wide), Offset, ARS (the repeater offset from your region's band plan), TX power, High power (Full, 5 W), TX limit, Busy lock. |
 | FM | CTCSS and DCS (pages with Receive and Transmit), Roger (Off, On, Long, Low, Melody), Roger level (High, Mid, Low), Mic TX (0-7), RX gain (-6 to +6 dB), MDC ID (Off, Start, End, Both), DTMF lead-in. |
 | DMR & digital | Color code, Timeslot, Talkgroup, Trunking (Off, All calls, My group), Roaming (Off, On, Keep TG), Roam below, Roam after, Talk tone, Mic TX (As FM or 0-7), RX AGC (Off, Auto), RX gain, Decoders (DTMF, MDC, Morse on FM), Call freq (the CALL app's channel), Share GPS (your position after you talk on DMR, at most every 2 minutes), Send alias, DMR replies (On, Off), Text format (Standard, ETSI, Motorola). |
-| Display & sound | Theme (with Outdoor), Brightness, Beep level (Mid, Low, High), Backlight, When idle (Dim, Dim + signal, Dark), LED (Off, RX / TX, RX/TX + blink, All), Clock (12 h, 24 h), Time zone (<kbd>&#35;</kbd>: the UTC offset), Start-up sound, End beep, Pager mode (POCSAG + FLEX, POCSAG only, FLEX only), Page alert, Zone name. |
+| Display & sound | Theme (with Outdoor), Brightness, Beep level (Mid, Low, High), Backlight, When idle (Dim, Dim + signal, Dark), LED (Off, RX / TX, RX/TX + blink, All), Clock (12 h, 24 h), Time zone (<kbd>&#35;</kbd>: the UTC offset), Start-up sound, End beep, Pager mode (POCSAG + FLEX, POCSAG only, FLEX only), Page alert, Zone name, Big caller (a DMR call fills the screen, see [The home screen](#home)), Volume range (Loud, Mid, Low, Indoor: 6 dB quieter a step before the volume knob, for FM, AM, digital voice, the beeps and the FM radio; Loud is as before). |
 | Lock & power | Auto lock, Power-on PIN (four digits asked at power-on), Auto off, Sleep timer, Battery saver, Watchdog, PTT latch, Battery trim. |
 | Scan & more | Resume (Carrier, 5 s, Stop), Scan (This zone, My zones, All zones), Priority ch., Scan at start, Weather alert, GPS track, Pass alarm, Wide receive (to 1300 MHz, receive only), Freq trim (-5.0 to +5.0 ppm in 0.1 ppm steps), GPS, Text alerts, Cable. |
 | Keys | SK1 key, SK2 key (with Roam now), SK1 hold, SK2 hold, P1 hold, P2 hold (see [The keys](#keys)). |

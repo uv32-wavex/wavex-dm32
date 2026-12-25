@@ -3,6 +3,12 @@
 [x] works on the radio  [b] built and checked in the simulator, not yet on the radio  [ ] to do
 
 
+## Next (not released yet)
+- [b] Big caller screen: Settings > Display & sound > Big caller (off at first). A DMR call fills the screen with the callsign large, the name, country, distance and ID, the S-meter with dBm, the talk group, TS/CC and how much voice came through. It stays 3 seconds after the call ends, and any key or PTT goes home.
+- [b] Talker alias: a caller who isn't in the ID list shows the callsign and name from their alias ("N0CALL Joe" → N0CALL, Joe) and not only the number.
+- [b] The country of a DMR ID for every ITU mobile country code and the extra blocks RadioID hands out beyond them (USA 110-115 and 320-329, Canada 102, Spain 215, Italy 223-224, UK 236-237, UAE 430-431, China 461, ...), not only about 60. 376 is the US Virgin Islands, as in the ID list.
+- [b] Volume range (Settings > Display & sound): Loud, Mid, Low or Indoor makes the whole turn of the volume knob 0, 6, 12 or 18 dB quieter, so a small twist indoors is no longer suddenly loud. FM, AM, digital voice, the beeps and the FM radio; transmit audio stays as it is.
+
 ## 1.8
 - [x] What people reported on 1.7 is fixed (#241): DMR channels no longer turn into TG 0 or "-", dual watch doesn't hang on a busy side B or miss the start of calls, leaving APRS or the Pager puts you back on your channel, and sides A and B each keep their own squelch. A clock you type is kept with the radio off.
 - [x] The radio doesn't transmit by itself on DMR: the APRS app's emergency beeps and open microphone, the Morse app's CW beacon, fox and ARTS could key up a DMR talk group. They now work on FM only. The emergency position still goes out over DMR, once a minute. Share GPS follows your own voice only, and timed positions over DMR are at least a minute apart.

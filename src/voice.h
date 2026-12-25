@@ -10,6 +10,7 @@ void voice_idle_check(void);		// stops the speaker 200 ms after the last frame
 void voice_stop(void);
 void voice_agc(int on);			// Settings > Digital level: automatic gain on
 void voice_gain_db(int db);		// EA7JRS (#76): the fixed gain with the AGC off, -6 .. +12 dB in steps of 3
+void voice_range_db(int db);		// Settings > Volume range: 0, -6, -12, -18 dB on all that plays here (voice, beeps)
 // 1.7: the channel's receive filters (radio.c): 0 = the call now on the air doesn't play there (another NAC, RAN,
 // DG-ID or CAN, or another talk group on a selective channel). Weak, so a decoder built on its own plays everything
 extern int (*voice_gate)(void) __attribute__((weak));

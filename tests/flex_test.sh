@@ -10,8 +10,8 @@ trap 'rm -rf "$out"' EXIT
 python3 -I "$here/flex_gen.py" "$out/cases"
 # pocsag.c with its pager_add renamed: the test collects the pages itself
 cc -O1 -Wall -Wno-unused -std=gnu11 -Dpager_add=pocsag_pager_add -c -o "$out/pocsag.o" "$src/pocsag.c"
-cc -O1 -Wall -Wextra -Wno-unused-parameter -std=gnu11 -D_FORTIFY_SOURCE=0 -DFLEX_DEDUP=0 -o "$out/flex_test" "$here/flex_test.c" "$out/pocsag.o"
-cc -O1 -Wall -Wextra -Wno-unused-parameter -std=gnu11 -D_FORTIFY_SOURCE=0 -DFLEX_DEDUP=1 -o "$out/flex_test_dedup" "$here/flex_test.c" "$out/pocsag.o"
+cc -O1 -Wall -Wextra -Wno-unused-parameter -std=gnu11 -D_FORTIFY_SOURCE=0 -DFLEX_DEDUP=0 -o "$out/flex_test" "$here/flex_test.c" "$out/pocsag.o" "$here/weak_stubs.c" -I"$src"
+cc -O1 -Wall -Wextra -Wno-unused-parameter -std=gnu11 -D_FORTIFY_SOURCE=0 -DFLEX_DEDUP=1 -o "$out/flex_test_dedup" "$here/flex_test.c" "$out/pocsag.o" "$here/weak_stubs.c" -I"$src"
 real=""
 if [ -n "$1" ] && [ -f "$1/test/samples/FLEX_1600_2fsk_P2000_proef_alarm.flac" ]; then
 	mm=${MULTIMON:-$(command -v multimon-ng || true)}

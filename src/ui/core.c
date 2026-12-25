@@ -10,6 +10,7 @@
 #include "chrome.h"
 #include "channel_views.h"
 #include "call_view.h"
+#include "caller_view.h"
 #include "digital_views.h"
 #include "message_views.h"
 #include "sstv_view.h"
@@ -421,6 +422,7 @@ static void app_key(int k)
 	if (app_id == A_KEYTEST) { keytest_key(k); return; }
 	if (app_id == A_CALL) { call_key(k); return; }
 	if (app_id == A_WXALERT) { weather_alert_dismiss(); return; }
+	if (app_id == A_CALLER) { caller_key(k); return; }
 	if (app_id == A_CHEDIT) { ched_key(k); return; }
 	if (app_id == A_ZONES && zones_edit_key(k)) return;
 	if (app_id == A_NUMENT) { nument_key(k); return; }
@@ -563,6 +565,7 @@ void ui_ptt(int down)
 	if (pttb_hold) return;		// (PR #204) side B's key owns this transmission
 	if (down) radio_wake();
 	if (screen == S_PIN && pin_requires_unlock()) return;		// locked until the PIN
+	if (down && ui_is_app(A_CALLER)) ui_open_home();
 	if (latch_on()) { if (!down) return; down = !rv.tx; }
 	if (down) {
 		if (fm_playing()) fm_toggle();		// broadcast FM pauses for a transmission
@@ -908,6 +911,11 @@ void ui_tick_activity(uint32_t ms)
 	  if (screen == S_APP && app_id == A_WIRESX) wiresx_tick(ms);	// (PR #120: the node's answers and its rooms as they come)
 	if (ui_is_app(A_NET)) net_view_refresh();
 	call_tick(ms);
+	// the big caller screen (Settings > Display & sound > Big caller): only over the home screen at rest (no number
+	// being typed, no message up); never over an app, Settings or the PIN
+	caller_track(ms);
+	if (screen == S_HOME && !home_entry.frequency[0] && !home_entry.channel[0] && !active_toast.remaining_ms && caller_open_now()) { screen = S_APP; app_id = A_CALLER; caller_draw(1); }
+	else if (ui_is_app(A_CALLER) && !active_toast.remaining_ms) { if (caller_done()) ui_open_home(); else caller_draw(0); }
 }
 
 void ui_tick_radio_feedback(uint32_t ms)
@@ -967,8 +975,9 @@ void ui_tick_location(uint32_t ms)
 	{ static uint32_t rg; if ((rg += ms) >= 1000) { rg = 0; region_update(); } }	// the band plan follows the position
 	if (screen == S_APP && app_id == A_SAT) sat_work();	// pass search, bit by bit (sat_ui.inc)
 	if (gps.fix) {
-		int32_t dla = gps.lat_e5 - saved.last_lat, dlo = gps.lon_e5 - saved.last_lon;
-		if (saved.last_lat == 0x7FFFFFFF || dla > 2000 || dla < -2000 || dlo > 3000 || dlo < -3000) {
+		int none = saved.last_lat == 0x7FFFFFFF;	// no position kept yet: not subtracted from (int32 overflow)
+		int32_t dla = none ? 0 : gps.lat_e5 - saved.last_lat, dlo = none ? 0 : gps.lon_e5 - saved.last_lon;
+		if (none || dla > 2000 || dla < -2000 || dlo > 3000 || dlo < -3000) {
 			saved.last_lat = gps.lat_e5; saved.last_lon = gps.lon_e5; settings_dirty();
 		}
 	}

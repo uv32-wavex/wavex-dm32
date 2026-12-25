@@ -9,13 +9,16 @@ DEMO_PORT ?= 8766
 CC      = $(TC)gcc
 OBJCOPY = $(TC)objcopy
 SIZE    = $(TC)size
-UI_SRC  = src/ui/app_views.c src/ui/aprs_app.c src/ui/assets.c src/ui/chrome.c src/ui/clock.c src/ui/core.c src/ui/diagnostics.c src/ui/draw.c src/ui/fm.c src/ui/format.c \
+UI_SRC  = src/ui/app_views.c src/ui/aprs_app.c src/ui/caller_view.c src/ui/assets.c src/ui/chrome.c src/ui/clock.c src/ui/core.c src/ui/diagnostics.c src/ui/draw.c src/ui/fm.c src/ui/format.c \
           src/ui/games.c src/ui/home.c src/ui/launcher.c src/ui/list.c src/ui/monitors.c src/ui/morse.c src/ui/navigation.c src/ui/overlay.c src/ui/pc_progress.c \
           src/ui/pin.c src/ui/preferences.c src/ui/receiver_tools.c src/ui/settings_view.c src/ui/ssdv_app.c src/ui/sweep_tools.c src/ui/tick.c src/ui/weather_view.c \
           src/ui/tool_menu.c src/ui/utility_tools.c src/ui/signal_meters.c src/ui/wiresx_view.c src/ui/navigation_tools.c src/ui/morse_view.c \
           src/ui/channel_views.c src/ui/name_entry.c src/ui/number_entry.c src/ui/call_view.c src/ui/sstv_view.c \
           src/ui/contacts_view.c src/ui/gateway_view.c src/ui/text_view.c src/ui/inbox_view.c src/ui/pager_view.c src/ui/radio_views.c
 SIM_OUT ?= build/sim
+# rf_test and dmr_host map the radio's register addresses, below 4 GB: arm64 macOS keeps that range unmapped and
+# kills a program built with a smaller page zero, so they are skipped there (run them on Linux or in Docker)
+LOW_MAP_OK := $(if $(filter Darwin_arm64,$(shell uname -s)_$(shell uname -m)),,1)
 SIM_FLAGS ?= -O1 -Wall -Wextra -Wno-unused-parameter
 CFLAGS  = $(EXTRA) -mcpu=ck803s -Os -g -ffunction-sections -fdata-sections -Wall -Wextra -Wno-unused-parameter \
           -ffreestanding -fno-builtin -std=gnu11 -Isrc
@@ -89,21 +92,21 @@ test: sim
 	# EA7JRS (PR #107): AX.25 S and U frames (15 bytes: SABM, UA, RR, DISC) through AX.25, FX.25 and IL2P
 	gcc -O2 -Wall -Wextra -Isrc -o build/ax25_short_test tests/ax25_short_test.c $(APRS_TEST)
 	./build/ax25_short_test
-	gcc -O2 -Wall -Wextra -Wno-unused-parameter -Isrc -o build/aprs_core_test tests/aprs_core_test.c src/aprs.c src/gps.c src/geo.c src/fmath.c $(APRS_TEST) -lm
+	gcc -O2 -Wall -Wextra -Wno-unused-parameter -Isrc -o build/aprs_core_test tests/aprs_core_test.c tests/weak_stubs.c src/aprs.c src/gps.c src/geo.c src/fmath.c $(APRS_TEST) -lm
 	./build/aprs_core_test
 	gcc -O2 -Wall -Wextra -Wno-unused-parameter -Isrc -o build/ysf_gps_test tests/ysf_gps_test.c src/ysf_gps.c $(APRS_TEST) -lm
 	./build/ysf_gps_test
-	gcc -O2 -w -DYSFTX_TEST -Isrc -o build/ysf_gm_test tests/ysf_gm_test.c src/ysf_gps.c src/ysftx.c src/ambe.c src/conceal.c src/p25fec.c -lm
+	gcc -O2 -w -DYSFTX_TEST -Isrc -o build/ysf_gm_test tests/ysf_gm_test.c tests/weak_stubs.c src/ysf_gps.c src/ysftx.c src/ambe.c src/conceal.c src/p25fec.c -lm
 	./build/ysf_gm_test
-	gcc -O1 -w -DYSFTX_TEST -Isrc -o build/ysfvw_test tests/ysfvw_test.c src/ysftx.c src/ysf_gps.c src/ambe.c src/conceal.c src/p25fec.c -lm
+	gcc -O1 -w -DYSFTX_TEST -Isrc -o build/ysfvw_test tests/ysfvw_test.c tests/weak_stubs.c src/ysftx.c src/ysf_gps.c src/ambe.c src/conceal.c src/p25fec.c -lm
 	./build/ysfvw_test
-	gcc -O1 -w -DYSFTX_TEST -Isrc -o build/ysf_dgid_test tests/ysf_dgid_test.c src/ysftx.c src/ysf_gps.c src/ambe.c src/conceal.c src/p25fec.c -lm
+	gcc -O1 -w -DYSFTX_TEST -Isrc -o build/ysf_dgid_test tests/ysf_dgid_test.c tests/weak_stubs.c src/ysftx.c src/ysf_gps.c src/ambe.c src/conceal.c src/p25fec.c -lm
 	./build/ysf_dgid_test
 	gcc -O2 -Wall -Wextra -Wno-unused-parameter -Isrc -o build/gps_test tests/gps_test.c src/gps.c
 	./build/gps_test
 	gcc -O2 -Wall -Wextra -Isrc -o build/geo_test tests/geo_test.c src/geo.c -lm
 	./build/geo_test
-	gcc -O2 -Wall -Wextra -Isrc -o build/dstar_gw_test tests/dstar_gw_test.c src/dstar.c src/fsk4.c -lm
+	gcc -O2 -Wall -Wextra -Isrc -o build/dstar_gw_test tests/dstar_gw_test.c tests/weak_stubs.c src/dstar.c src/fsk4.c -lm
 	./build/dstar_gw_test
 	gcc -O2 -Wall -Wextra -Isrc -o build/led_test tests/led_test.c src/led.c
 	./build/led_test
@@ -127,21 +130,25 @@ test: sim
 	./build/sstvtx_test
 	gcc -O2 -Wall -Wextra -Isrc -o build/region_test tests/region_test.c src/region.c
 	./build/region_test
-	gcc -O2 -w -Isrc -o build/dstar_lock_test tests/dstar_lock_test.c src/dstar.c src/fsk4.c src/mbe/*.c -lm
+	gcc -O2 -w -Isrc -o build/dstar_lock_test tests/dstar_lock_test.c tests/weak_stubs.c src/dstar.c src/fsk4.c src/mbe/*.c -lm
 	./build/dstar_lock_test
-	gcc -O2 -w -Isrc -o build/dstar_end_test tests/dstar_end_test.c src/dstar.c src/fsk4.c src/mbe/*.c -lm
+	gcc -O2 -w -Isrc -o build/dstar_end_test tests/dstar_end_test.c tests/weak_stubs.c src/dstar.c src/fsk4.c src/mbe/*.c -lm
 	./build/dstar_end_test
-	gcc -O2 -w -DDSTAR_TEST -Isrc -o build/dstar_air_test tests/dstar_air_test.c src/dstar.c src/fsk4.c src/mbe/*.c -lm
+	gcc -O2 -w -DDSTAR_TEST -Isrc -o build/dstar_air_test tests/dstar_air_test.c tests/weak_stubs.c src/dstar.c src/fsk4.c src/mbe/*.c -lm
 	./build/dstar_air_test -c
 	gcc -O2 -Wall -Wextra -Isrc -o build/bandplan_test tests/bandplan_test.c src/bandplan.c
 	./build/bandplan_test
+ifeq ($(LOW_MAP_OK),1)
 	gcc -O1 -w -Isrc -o build/rf_test tests/rf_test.c
 	./build/rf_test
-	gcc -O1 -w -Isrc -o build/m17_loop tests/m17_loop.c src/m17.c src/m17meta.c src/fsk4.c src/c2/codec2_fixed_3200.c src/c2/codec2_hifi_3200_dec.c src/c2/pack.c src/mini.c -lm
+else
+	@echo "rf_test: skipped on arm64 macOS (it maps the radio's register addresses below 4 GB)"
+endif
+	gcc -O1 -w -Isrc -o build/m17_loop tests/m17_loop.c tests/weak_stubs.c src/m17.c src/m17meta.c src/fsk4.c src/c2/codec2_fixed_3200.c src/c2/codec2_hifi_3200_dec.c src/c2/pack.c src/mini.c -lm
 	./build/m17_loop
 	gcc -O1 -w -Isrc -o build/c2enc_test tests/c2enc_test.c src/c2/codec2_fixed_3200.c src/c2/pack.c -lm
 	./build/c2enc_test
-	gcc -O2 -Wall -Wextra -Wno-unused-parameter -Isrc -o build/m17meta_test tests/m17meta_test.c src/m17meta.c src/m17.c src/fsk4.c src/c2/codec2_fixed_3200.c src/c2/codec2_hifi_3200_dec.c src/c2/pack.c src/mini.c -lm
+	gcc -O2 -Wall -Wextra -Wno-unused-parameter -Isrc -o build/m17meta_test tests/m17meta_test.c tests/weak_stubs.c src/m17meta.c src/m17.c src/fsk4.c src/c2/codec2_fixed_3200.c src/c2/codec2_hifi_3200_dec.c src/c2/pack.c src/mini.c -lm
 	./build/m17meta_test
 	gcc -O1 -w -Isrc -o build/chans_test tests/chans_test.c src/chans.c src/mini.c
 	./build/chans_test
@@ -153,22 +160,27 @@ test: sim
 	sh tests/contacts_test.sh
 	sh tests/chats_test.sh
 	sh tests/quick_test.sh
-	gcc -O1 -w -Isrc -o build/dmr_host tests/dmr_host.c tests/dmr_host_c7.c
+ifeq ($(LOW_MAP_OK),1)
+	gcc -O1 -w -Isrc -o build/dmr_host tests/dmr_host.c tests/weak_stubs.c tests/dmr_host_c7.c
 	./build/dmr_host
-	gcc -O1 -w -Isrc -o build/conceal_test tests/conceal_test.c tests/conceal_stubs.c src/conceal.c src/p25.c src/p25fec.c src/ambe.c src/mini.c
+else
+	@echo "dmr_host: skipped on arm64 macOS (it maps the radio's register addresses below 4 GB)"
+endif
+	gcc -O1 -w -Isrc -o build/conceal_test tests/conceal_test.c tests/weak_stubs.c tests/conceal_stubs.c src/conceal.c src/p25.c src/p25fec.c src/ambe.c src/mini.c
 	./build/conceal_test
 	gcc -O1 -w -Isrc -o build/txpace_test tests/txpace_test.c src/p25tx.c src/p25fec.c src/mbe/*.c src/mini.c -lm
 	./build/txpace_test
 	gcc -O2 -Wall -Wextra -Isrc -o build/cat_test tests/cat_test.c
 	./build/cat_test
-	gcc -O1 -w -Isrc -o build/nxdn_loop tests/nxdn_loop.c src/nxdn.c src/nxdntx.c src/nxdnfec.c src/fsk4.c src/ambe.c src/conceal.c src/mini.c -lm
+	gcc -O1 -w -Isrc -o build/nxdn_loop tests/nxdn_loop.c tests/weak_stubs.c src/nxdn.c src/nxdntx.c src/nxdnfec.c src/fsk4.c src/ambe.c src/conceal.c src/mini.c -lm
 	./build/nxdn_loop
-	gcc -O2 -w -DM17_TEST -Isrc -o build/dig_air_test tests/dig_air_test.c src/m17.c src/m17meta.c src/fsk4.c src/c2/codec2_fixed_3200.c src/c2/codec2_hifi_3200_dec.c src/c2/pack.c src/nxdn.c src/nxdntx.c src/nxdnfec.c src/ambe.c src/conceal.c -lm
+	gcc -O2 -w -DM17_TEST -Isrc -o build/dig_air_test tests/dig_air_test.c tests/weak_stubs.c src/m17.c src/m17meta.c src/fsk4.c src/c2/codec2_fixed_3200.c src/c2/codec2_hifi_3200_dec.c src/c2/pack.c src/nxdn.c src/nxdntx.c src/nxdnfec.c src/ambe.c src/conceal.c -lm
 	./build/dig_air_test -c
 	sh tests/rows_test.sh
 	sh tests/aprsf_test.sh
 	sh tests/dmrroute_test.sh
 	sh tests/beeplvl_test.sh
+	sh tests/volrange_test.sh
 	sh tests/notes_test.sh
 	sh tests/privcall_test.sh
 	sh tests/scan_test.sh
@@ -179,6 +191,9 @@ test: sim
 	sh tests/roam_test.sh
 	sh tests/keylock_test.sh
 	sh tests/call_test.sh
+	sh tests/alias_test.sh
+	sh tests/caller_test.sh
+	sh tests/country_test.sh
 	sh tests/irq_test.sh
 	sh tests/vox_test.sh
 	sh tests/autooffs_test.sh
@@ -190,13 +205,13 @@ test: sim
 	sh tests/sat_test.sh
 	gcc -O2 -w -Isrc -o build/sstv_test tests/sstv_test.c src/sstv.c -lm
 	./build/sstv_test
-	gcc -O2 -Wall -Wextra -Wno-unused-parameter -Isrc -o build/dpmr_test tests/dpmr_test.c src/dpmrfec.c
+	gcc -O2 -Wall -Wextra -Wno-unused-parameter -Isrc -o build/dpmr_test tests/dpmr_test.c tests/weak_stubs.c src/dpmrfec.c
 	./build/dpmr_test
-	gcc -O1 -w -Isrc -o build/dpmr_loop tests/dpmr_loop.c src/dpmr.c src/dpmrtx.c src/dpmrfec.c src/fsk4.c src/ambe.c src/conceal.c src/mini.c -lm
+	gcc -O1 -w -Isrc -o build/dpmr_loop tests/dpmr_loop.c tests/weak_stubs.c src/dpmr.c src/dpmrtx.c src/dpmrfec.c src/fsk4.c src/ambe.c src/conceal.c src/mini.c -lm
 	./build/dpmr_loop
 	sh tests/dpmrtx_test.sh
-	gcc -O2 -w -DP25_AIRTEST -Isrc -o build/p25_air_test tests/p25_air_test.c src/p25.c src/fsk4.c src/p25fec.c src/conceal.c src/mini.c -lm
-	gcc -O2 -w -DYSFTX_TEST -Isrc -o build/wiresx_test tests/wiresx_test.c src/ysftx.c src/ysf_gps.c src/ambe.c src/conceal.c src/p25fec.c -lm
+	gcc -O2 -w -DP25_AIRTEST -Isrc -o build/p25_air_test tests/p25_air_test.c tests/weak_stubs.c src/p25.c src/fsk4.c src/p25fec.c src/conceal.c src/mini.c -lm
+	gcc -O2 -w -DYSFTX_TEST -Isrc -o build/wiresx_test tests/wiresx_test.c tests/weak_stubs.c src/ysftx.c src/ysf_gps.c src/ambe.c src/conceal.c src/p25fec.c -lm
 	./build/wiresx_test
 	./build/p25_air_test -c
 	python3 tests/asan_ui.py quick

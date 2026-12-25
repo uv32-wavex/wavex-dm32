@@ -159,10 +159,14 @@ static void set_freq(uint32_t hz)
 // in the FD6818's AF gains (0x48, as the chip family's: bits 11:10 a first stage of 0 / -6 / -12 / -18 dB, bits 9:4 a
 // second of 0.5 dB steps). 0 dB leaves each section's own word. The digital modes write their own 0x48 (rf_dmr)
 static int fm_rx_db;
+// Settings > Display & sound > Volume range: 0, -6, -12 or -18 dB more, before the volume knob (the speaker
+// amplifier's, which the processor can't read): the knob's whole turn quieter, so a small twist is a smaller step
+static int fm_range_db;
+static int fm_db(void) { return fm_rx_db + fm_range_db; }
 static uint16_t af48(uint16_t base)
 {
-	if (!fm_rx_db) return base;
-	int g1 = (base >> 10) & 3, g2 = (base >> 4) & 63, dac = base & 15, half = g2 + 2 * fm_rx_db;	// the second stage first
+	if (!fm_db()) return base;
+	int g1 = (base >> 10) & 3, g2 = (base >> 4) & 63, dac = base & 15, half = g2 + 2 * fm_db();	// the second stage first
 	while (half > 63 && g1 > 0) { g1--; half -= 12; }	// out of room: 6 dB less loss in the first stage
 	while (half < 0 && g1 < 3) { g1++; half += 12; }
 	if (half > 63) { dac += (half - 63 + 2) / 4; half = 63; }	// still out of room (section B starts at 0 dB there):
@@ -173,6 +177,7 @@ static uint16_t af48(uint16_t base)
 static int dmr_mode;
 static void fm_af(void) { fd_wr(0x48, af48(section == 'B' ? 0xB386 : 0xBBBF)); }	// (after the FM tables)
 void rf_fm_rx_db(int db) { fm_rx_db = db; if (section == 'A' || section == 'B') { if (!dmr_mode) fm_af(); } }
+void rf_fm_range_db(int db) { fm_range_db = db; if (section == 'A' || section == 'B') { if (!dmr_mode) fm_af(); } }
 static void load(char s)
 {
 	fd_wr(0x00, 0x8000);		// soft reset
@@ -182,7 +187,7 @@ static void load(char s)
 	for (int i = 0; i < 16; i++) fd_wr(0x09, gain09[i]);
 	if (s == 'A') { fd_table(a_post, N(a_post)); fd_table(a_fm, N(a_fm)); }
 	else { fd_table(b_tail, N(b_tail)); fd_table(b_fm, N(b_fm)); }
-	if (fm_rx_db) fd_wr(0x48, af48(s == 'B' ? 0xB386 : 0xBBBF));	// 1.5: Settings > FM > RX gain
+	if (fm_db()) fd_wr(0x48, af48(s == 'B' ? 0xB386 : 0xBBBF));	// 1.5: Settings > FM > RX gain (and the Volume range)
 }
 
 static int locked(int ms)		// 0x0C bit 9: the synthesizer locked, three reads in a row
@@ -807,7 +812,7 @@ void rf_dmr(int on, uint32_t rx_hz)	// DMR receive on rx_hz (on), or back to FM 
 		cur_tone = 0xFFFF; cur_dcs = 0;
 	} else if (dmr_mode) {
 		if (section == 'B') { fd_wr(0x73, B_AFC_ON); fd_table(b_fm, N(b_fm)); } else fd_table(a_fm, N(a_fm));	// FM as before
-		if (fm_rx_db) fm_af();				// 1.5: Settings > FM > RX gain
+		if (fm_db()) fm_af();				// 1.5: Settings > FM > RX gain (and the Volume range)
 		cur_tone = 0xFFFF; b_af = 0;
 	}
 	dmr_mode = on;

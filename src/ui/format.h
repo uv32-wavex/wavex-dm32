@@ -15,7 +15,9 @@ char *put_who(char *p, uint32_t id);
 char *put_tg(char *p, int kind, uint32_t tg);
 const char *tg_name(uint32_t id);
 const char *dmr_country(uint32_t id);
+const char *dmr_country_code(uint32_t id);	// its ISO 3166 code ("NL"), 0 if not known
 int iddb_has(uint32_t id);
+int alias_call(const char *alias, char *call, int size, const char **name);	// a talker alias that starts with a callsign: 1, the callsign and the name after it
 int call_is(const char *station, const char *source);
 void ui_seed_contacts(void);
 int ui_units(void);

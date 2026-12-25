@@ -377,13 +377,14 @@ void home_side_b(void)
 		else { p = put_s(t, "My NXDN ID "); put_u(p, saved.nxdn_id ? saved.nxdn_id : 1, 1, ' '); }
 		SB_FIT(&f_small, 14, B_Y + 46, t, rv.rx ? C_TEXT : C_DIM);
 	} else if (sm == 1) {
+		int ta = rv.rx && !dmr_call.emergency && dmr_call.alias[0] && !iddb_has(rv.src);	// the caller shown from its talker alias
 		if (t3.state != T3_OFF && !rv.rx) {
 			char tt[80], *q = put_s(tt, t3.state == T3_FOLLOW ? "TIER III  CALL" : t3.state == T3_CAMPED ? "TIER III  CONTROL" : "TIER III  SEARCHING");
 			if (t3.unmapped_n) { q = put_s(q, "  ch "); put_u(q, t3.unmapped, 1, ' '); q = put_s(q + strlen(q), "?"); }
 			SB_FIT(&f_small, 14, B_Y + 6, tt, C_ORANGE);
 		} else
 		{ int cs = rv.rx ? crypt_rx_state() : 0;
-		  SB_FIT(&f_small, 14, B_Y + 6, cs == 2 ? "ENCRYPTED  (no key)" : cs == 1 ? "IN CALL  (decrypting)" : rv.rx ? "IN CALL" : crypt_tx_on() ? "TX ENCRYPTED" : radio_roam_kept() ? "TALK GROUP  (roaming)" :
+		  SB_FIT(&f_small, 14, B_Y + 6, cs == 2 ? "ENCRYPTED  (no key)" : cs == 1 ? "IN CALL  (decrypting)" : rv.rx ? (ta ? "IN CALL  (talker alias)" : "IN CALL") : crypt_tx_on() ? "TX ENCRYPTED" : radio_roam_kept() ? "TALK GROUP  (roaming)" :
 			   radio_dst_active() ? (radio_dst_group() ? "TALK GROUP  (Contacts)" : "PRIVATE CALL  (Contacts)") :
 			   radio_dst_group() ? "TALK GROUP" : "PRIVATE CALL",	// 1.7: two words, as everywhere on the radio (PR #151: a contact in use)
 			   cs == 2 ? C_RED : rv.rx ? C_GREEN : C_DIM); }
@@ -392,7 +393,11 @@ void home_side_b(void)
 		if (nm) { p = put_s(p, "  "); put_s(p, nm); }
 		SB_FIT(&f_med, 14, B_Y + 24, t, C_CYAN);
 		if (rv.rx && dmr_call.emergency) { p = put_s(t, "EMERGENCY  "); put_u(p, rv.src, 1, ' '); }
-		else if (rv.rx && dmr_call.alias[0] && !iddb_has(rv.src)) { p = put_s(t, dmr_call.alias); const dmr_pos_t *ps = dmr_pos_of(rv.src); if (ps) { char w[80]; char *q = put_caller(w, rv.src, 1); (void)q; char *d = w; while (*d && !(d[0] == ' ' && d[1] == ' ' && d[2] >= '0' && d[2] <= '9')) d++; if (*d) put_s(p, d); } }
+		else if (ta) {	// the name from the other radio: "N0CALL Joe" as callsign and name, other text after the ID
+			char cl[12]; const char *an;
+			if (alias_call(dmr_call.alias, cl, sizeof cl, &an)) { p = put_s(t, cl); if (*an) { p = put_s(p, " "); p = put_s(p, an); } }
+			else { p = put_u(t, rv.src, 1, ' '); p = put_s(p, "  "); p = put_s(p, dmr_call.alias); }
+			const dmr_pos_t *ps = dmr_pos_of(rv.src); if (ps) { char w[80]; char *q = put_caller(w, rv.src, 1); (void)q; char *d = w; while (*d && !(d[0] == ' ' && d[1] == ' ' && d[2] >= '0' && d[2] <= '9')) d++; if (*d) put_s(p, d); } }
 		else if (rv.rx && rv.src) { p = put_s(t, "From "); put_caller(p, rv.src, 1); }
 		else if (!codec_ready()) put_s(t, "No voice codec installed");
 		else { uint32_t me = radio_dmr_id_now(); p = put_s(t, "My ID "); if (me) put_u(p, me, 1, ' '); else put_s(p, "not set"); }

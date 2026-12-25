@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "app_views.h"
 #include "call_view.h"
+#include "caller_view.h"
 #include "channel_views.h"
 #include "digital_views.h"
 #include "message_views.h"
@@ -95,6 +96,7 @@ static const ui_app_view_t views[A_NONE] = {
 	[A_SSDV] = { ssdv_open, ssdv_key },
 	[A_WEATHER] = { weather_draw, weather_key },
 	[A_WXALERT] = { weather_alert_draw, 0 },
+	[A_CALLER] = { caller_draw_full, 0 },
 };
 
 void ui_app_draw(ui_app_t app, ui_list_t *list)

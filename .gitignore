@@ -1,0 +1,4 @@
+# Build output: the firmware, the PC simulator and the test programs (make, make sim, make test)
+build/
+# macOS Finder
+.DS_Store

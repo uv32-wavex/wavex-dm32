@@ -9,6 +9,7 @@
 #include <stdlib.h>
 #include "../src/gfx.h"
 #include "../src/ui.h"
+#include "../src/ui/route.h"
 #include "../src/gps.h"
 #include "../src/tonefind.h"
 #include "../src/fmath.h"
@@ -23,6 +24,11 @@
 #include "../src/ysf.h"
 #include "../src/dpmr.h"
 #include "../src/aprs.h"
+// The sim's clock: millis() (sim_hw.c) moves with the time the script lets pass, so what times itself by it
+// (the DMR S-meter, the dPMR carrier gate, the PC notes) runs as on the radio. Was always 0
+extern uint32_t sim_ms;
+static void sim_ui_tick(uint32_t ms) { sim_ms += ms; ui_tick(ms); }
+#define ui_tick sim_ui_tick
 void gps_power(int on) { (void)on; }
 void gps_poll(void) {}
 
@@ -387,6 +393,18 @@ int main(int argc, char **argv)
 				void aprs_heard_m17(const char *, int32_t, int32_t, int, int, int, int, const char *); aprs_heard_m17(cl, (int32_t)(la * 1e5), (int32_t)(lo * 1e5), ty, ty == 1 ? 90 : -1, ty == 1 ? 50 : -1, 120, tx); ui_tick(400); ui_redraw(); continue;
 			}
 			if (!strcmp(t, "who")) { printf("%s|", rv.name); continue; }	// tests: the channel the radio is on
+			if (!strncmp(t, "cty:", 4)) {	// tests: the country of a DMR ID, "NL Netherlands|", "-|" if not known
+				const char *dmr_country(uint32_t), *dmr_country_code(uint32_t); uint32_t id = (uint32_t)strtoul(t + 4, 0, 10);
+				if (dmr_country(id)) printf("%s %s|", dmr_country_code(id), dmr_country(id)); else printf("-|"); continue;
+			}
+			if (!strcmp(t, "bigcall")) { printf("%d|", ui_is_app(A_CALLER)); continue; }	// tests: the big caller screen is up
+			if (!strncmp(t, "ta:", 3)) {	// tests: a talker alias (_ for a space) as alias_call() reads it: "CALL=name|", "-|" if no callsign
+				int alias_call(const char *alias, char *call, int size, const char **name);
+				char a[40], c[12]; const char *nm; strncpy(a, t + 3, sizeof a - 1); a[sizeof a - 1] = 0;
+				for (char *q = a; *q; q++) if (*q == '_') *q = ' ';
+				if (alias_call(a, c, sizeof c, &nm)) printf("%s=%s|", c, nm); else printf("-|");
+				continue;
+			}
 			if (!strcmp(t, "lock")) { int ui_key_locked(void); printf("%d|", ui_key_locked()); continue; }	// tests: the keys locked
 			if (!strcmp(t, "tg")) { printf("%u/%u|", (unsigned)rv.tg, (unsigned)rv.ts); continue; }	// EA7JRS: tests: the talk group and slot in use
 			if (!strcmp(t, "cc")) { printf("%u|", (unsigned)rv.cc); continue; }	// 1.7: tests: the colour code in use (Quick settings)
