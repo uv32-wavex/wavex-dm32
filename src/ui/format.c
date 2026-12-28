@@ -163,7 +163,7 @@ int wp_bearing(int32_t la, int32_t lo)		// degrees from north, 0-359 (great circ
 	return geo_bearing_e5(gps.lat_e5, gps.lon_e5, la, lo);
 }
 
-const char *const taps[10] = { " 0", ".,?!-/1", "ABC2", "DEF3", "GHI4", "JKL5", "MNO6", "PQRS7", "TUV8", "WXYZ9" };
+const char *const taps[10] = { " 0", "1@.,?!-/", "ABC2", "DEF3", "GHI4", "JKL5", "MNO6", "PQRS7", "TUV8", "WXYZ9" };
 
 uint32_t ui_parse_mhz(const char *b)	// "14652" -> 146.520 MHz; "*" is the decimal point; 3 digits of MHz otherwise
 {

@@ -395,7 +395,7 @@ static void aprs_edit_draw(void)
 	gfx_text_r(&f_tiny, 212, 116, t, C_DIM, C_BG);
 	gfx_text_c(&f_tiny, SAFE_W / 2, 150, "Keys type letters like a phone:", C_DIM, C_BG);
 	gfx_text_c(&f_tiny, SAFE_W / 2, 168, "2 = A B C 2, press again to cycle", C_DIM, C_BG);
-	gfx_text_c(&f_tiny, SAFE_W / 2, 196, aed_kind ? "1: -   # or Back: delete" : "0: space   1: . , ? ! - /   # or Back: delete", C_DIM, C_BG);
+	gfx_text_c(&f_tiny, SAFE_W / 2, 196, aed_kind ? "1: -   # or Back: delete" : "0: space   1: 1 @ . , ? ! - /   #: delete", C_DIM, C_BG);
 	gfx_text_c(&f_tiny, SAFE_W / 2, 214, "OK: done", C_DIM, C_BG);
 }
 static void aprs_edit_open(const char *title, char *buf, int max, int kind, int back)

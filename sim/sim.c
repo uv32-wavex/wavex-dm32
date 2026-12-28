@@ -324,6 +324,7 @@ int main(int argc, char **argv)
 				for (int i = 0; i < dmr_nmsg; i++) { const dmr_msg_t *m = &dmr_msgs[i]; printf("%u>%u%s%s%s:%s;", m->src, m->dst, m->group ? "" : "p", m->unread ? "u" : "", m->mine ? (m->st == DMR_ST_SENT ? "s" : m->st == DMR_ST_FAILED ? "f" : "o") : "", m->text); }
 				printf("|"); continue;
 			}	// 1.6: tests: a DMR text from that ID (bug 41)
+			if (!strcmp(t, "aprsmsgs")) { for (int i = 0; i < aprs_nmsgs; i++) printf("%s:%s;", aprs_msgs[i].call, aprs_msgs[i].text); printf("|"); continue; }	// tests: the APRS messages kept, oldest first: call:text
 			if (!strcmp(t, "dmrcap")) { static const uint8_t h[10] = { 0x43, 0x40, 0x30, 0xA3, 0xC6, 0x2F, 0x4D, 0x61, 0x05, 0x50 }; memcpy(dmr_cap.hdr, h, 10); for (int i = 0; i < 48; i++) dmr_cap.pkt[i] = (uint8_t)(0x45 + i * 7); dmr_cap.n = 60; dmr_cap.shown = 0; for (int j = 0; j < 3; j++) for (int i = 0; i < 10; i++) dmr_cap.csbk[j][i] = (uint8_t)(0xA4 + j * 16 + i); dmr_cap.ncsbk = 3; dmr_cap.seq++; continue; }	// 1.6: tests: Tools > DMR check's raw page, filled (GitHub #75)
 			if (!strcmp(t, "callst")) { int call_state(void); printf("%d|", call_state()); continue; }	// 1.8: tests: the Call app's state
 			if (!strcmp(t, "callend")) { dmr_call.active = 0; continue; }	// 1.6: tests: the DMR call heard ends

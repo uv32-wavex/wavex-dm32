@@ -152,6 +152,8 @@ test: sim
 	if command -v node >/dev/null; then node tests/contacts_web.mjs build/contacts_web.bin && ./build/contacts_host build/contacts_web.bin; else ./build/contacts_host; fi
 	sh tests/contacts_test.sh
 	sh tests/chats_test.sh
+	# @ on key 1 in messages and texts (#279)
+	sh tests/atsign_test.sh
 	sh tests/quick_test.sh
 	gcc -O1 -w -Isrc -o build/dmr_host tests/dmr_host.c tests/dmr_host_c7.c
 	./build/dmr_host

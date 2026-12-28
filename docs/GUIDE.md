@@ -581,7 +581,7 @@ DMR private calls, like a phone. It tunes the call channel (Settings \> DMR & di
 
 DMR texts while the radio is in DMR; otherwise texts with WaveX UV-32 and AR-5RM radios on the same frequency.
 
-- Digits type letters like a phone.
+- Digits type letters like a phone. <kbd>1</kbd>: 1 @ . , ? ! - / (in APRS messages and Chats too).
 - <kbd>OK</kbd>: send. <kbd>&#42;</kbd> or <kbd>&#35;</kbd>: delete.
 - <kbd>P1</kbd> / <kbd>P2</kbd>: quick texts (ham messages too, and your position at the end).
 
