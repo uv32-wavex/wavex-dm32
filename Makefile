@@ -187,6 +187,7 @@ test: sim
 	sh tests/xlx_test.sh
 	sh tests/dmrplus_test.sh
 	sh tests/dstar_refl_test.sh
+	sh tests/dstar_cmd_test.sh
 	sh tests/sat_test.sh
 	gcc -O2 -w -Isrc -o build/sstv_test tests/sstv_test.c src/sstv.c -lm
 	./build/sstv_test

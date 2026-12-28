@@ -377,6 +377,8 @@ Conventional P25 (Phase 1) receives and transmits on the ham bands; set your rad
 
 The digital voice apps in one place: **P25 trunking** (the P25 app), **Reflectors** (rooms through a hotspot or repeater with Pi-Star: M17, D-STAR, YSF and DMR, with XLX and Link status on DMR), **WIRES-X** and **DMR check** (<kbd>0</kbd>: the raw page; <kbd>OK</kbd> clears it). <kbd>Back</kbd> from any of them returns here.
 
+On a D-STAR channel through a gateway, Reflectors \> **Send Command** sends a command as on other D-STAR radios: <kbd>Up</kbd> / <kbd>Down</kbd> pick REF, XRF, DCS or XLX, then type the three digits and the module letter ("REF030C"; the L that links is added), and <kbd>OK</kbd> sends it, also for reflectors that aren't in the list. The fifth pick is any command of 8 characters; U, I or E alone goes in the last place, where the gateways expect it. It starts empty each time.
+
 ### SCOPE
 
 <table>

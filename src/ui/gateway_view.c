@@ -45,9 +45,10 @@
 enum { GR_CHAN, GR_ROUTE, GR_GWCALL, GR_MODULE, GR_TALK, GR_LINK, GR_UNLINK, GR_INFO,
        GR_M17TALK, GR_M17LINK, GR_M17UNLINK, GR_M17INFO,
        GR_TG, GR_TGUNLINK, GR_PARROT, GR_DGID, GR_WIRESX, GR_DMRUNLINK, GR_DMRPARROT,
-       GR_DMRSTATUS, GR_XLXLINK, GR_XLXMOD, GR_XLXSTATUS, GR_XLXUNLINK, GR_DMRPLINK, GR_DMRPREFIX };	// (EA7JRS, PR #105: DMR+)
+       GR_DMRSTATUS, GR_XLXLINK, GR_XLXMOD, GR_XLXSTATUS, GR_XLXUNLINK, GR_DMRPLINK, GR_DMRPREFIX,
+       GR_CMD };	// (EA7JRS, PR #105: DMR+)
 static uint8_t gw_rows[10]; static int gw_nrows, gw_mode;
-static int gw_v;			// 0 the rows, 1 D-STAR reflectors, 2 the module letter, 3 letters typed, 4 a number typed
+static int gw_v;			// 0 the rows, 1 D-STAR reflectors, 2 the module letter, 3 letters typed, 4 a number typed, 5 a D-STAR command
 static int gw_list, gw_kind, gw_pick, gw_jump;	// the reflector list (0 D-STAR, 1 M17), REF / XRF / DCS, the one picked, digits typed
 static char gw_mod = 'C';		// the reflector's module
 static char gw_txt[10]; static int gw_txt_what;	// letters: 0 the gateway's callsign, 1 an M17 reflector (after "M17-")
@@ -64,6 +65,21 @@ static uint16_t gw_xlx_last = 0xFFFF; static char gw_xlx_mod;	// the XLX reflect
 static uint16_t gw_dmrp_last;		// the DMR+ reflector last linked (shown on its row)
 #define DMRP_PFX ((uint32_t)(saved.x[39] >> 4))
 static uint32_t dmrp_id(uint32_t n) { return DMRP_PFX && DMRP_PFX <= 9 ? DMRP_PFX * 10000u + n : n; }
+
+// #283: a D-STAR command typed, as on Icom and Kenwood radios (the URCALL, 8 characters): the kind of reflector picked, its
+// three digits and the module typed, the L added ("REF030CL"); any other command typed whole. Empty each time it is opened
+static const char *const cmd_kind[5] = { "REF", "XRF", "DCS", "XLX", "" };	// the last: any command
+#define CMD_ANY 4
+static int cmd_k;			// the kind
+static char cmd_ref[5], cmd_any[9];	// "030C"; the whole of another command
+static void cmd_text(char *o)		// the 8 characters as they go out, what isn't typed yet as spaces
+{
+	memset(o, ' ', 8); o[8] = 0;
+	if (cmd_k != CMD_ANY) { memcpy(o, cmd_kind[cmd_k], 3); memcpy(o + 3, cmd_ref, strlen(cmd_ref)); o[7] = 'L'; return; }
+	int n = (int)strlen(cmd_any);
+	if (n == 1 && (cmd_any[0] == 'U' || cmd_any[0] == 'I' || cmd_any[0] == 'E')) o[7] = cmd_any[0];	// unlink, status, echo: the gateways read them there
+	else memcpy(o, cmd_any, (size_t)n);
+}
 
 // 1.7: the channel in use may have its own reflector, room or talk group (Edit channel), route, UR and talk-to: they
 // come first ("This channel": OK links it, only when pressed) and the rows show what the channel uses
@@ -99,7 +115,7 @@ static void gw_build(void)
 	char t1[9], t2[9];
 	gw_mode = radio_digital(); gw_nrows = 0;
 	if (gw_chan_target(t1)) gw_rows[gw_nrows++] = GR_CHAN;
-	static const uint8_t ds[] = { GR_ROUTE, GR_GWCALL, GR_MODULE, GR_TALK, GR_LINK, GR_UNLINK, GR_INFO };
+	static const uint8_t ds[] = { GR_ROUTE, GR_GWCALL, GR_MODULE, GR_TALK, GR_LINK, GR_CMD, GR_UNLINK, GR_INFO };
 	static const uint8_t ds_direct[] = { GR_ROUTE, GR_TALK };
 	static const uint8_t m17[] = { GR_M17TALK, GR_M17LINK, GR_M17UNLINK, GR_M17INFO };
 	static const uint8_t tg[] = { GR_TG, GR_TGUNLINK, GR_PARROT };
@@ -131,6 +147,7 @@ static void gw_row(int i, char *a, char *b)
 		if (own) put_s(b, chm_ds_ur(c) == DSUR_ECHO ? "Echo test (ch)" : "CQCQCQ (ch)"); else put_s(b, saved.x[38] == 1 ? "Echo test" : "CQCQCQ");
 		break;
 	case GR_LINK: case GR_M17LINK: put_s(a, "Link reflector"); put_s(b, ">"); break;
+	case GR_CMD: put_s(a, "Send Command"); put_s(b, ">"); break;
 	case GR_UNLINK: case GR_M17UNLINK: put_s(a, "Unlink"); put_s(b, "Send"); break;
 	case GR_INFO: case GR_M17INFO: put_s(a, "Link status"); put_s(b, "Send"); break;
 	case GR_M17TALK: put_s(a, "Talk to");
@@ -191,6 +208,7 @@ static void gw_draw(int full)
 	char t[40], *p;
 	(void)full;
 	if (gw_v == 1) {
+		if (ui_screen_list()->row != dref_row || ui_screen_list()->count != refl_count()) refl_open(gw_list);	// (another screen used the list meanwhile)
 		if (gw_list) { put_s(t, "M17 reflectors"); list_draw(ui_screen_list(), t, "P1 P2: M17- URF VEX   0-9: number   #: type"); return; }
 		p = put_s(t, "D-STAR "); put_s(p, dref_kind[gw_kind]);
 		list_draw(ui_screen_list(), t, "P1 P2: REF XRF DCS   0-9: number   OK: link");
@@ -218,6 +236,13 @@ static void gw_draw(int full)
 			gw_num_what ? "OK: save" : "OK: link to it");
 		return;
 	}
+	if (gw_v == 5) {
+		app_title("D-STAR command");
+		cmd_text(t); for (int i = 0; i < 8; i++) if (t[i] == ' ') t[i] = '_';
+		if (cmd_k == CMD_ANY) gw_card("ANY COMMAND (UP TO 8)", t, "Up Dn: REF XRF DCS XLX   #: delete", "0-9: letters, digits   OK: send");
+		else gw_card("LINK: 3 DIGITS, MODULE LETTER", t, "Up Dn: REF XRF DCS XLX, any", "#: delete   OK: send");
+		return;
+	}
 	gw_build();
 	if (!gw_nrows) {
 		app_title("Reflectors");
@@ -243,7 +268,8 @@ void gw_tick(uint32_t ms)
 	gw_burst_ms += ms;
 	if (gw_burst_ms > 1200) { gw_burst_ms = 0; ui_ptt(0); if (ui_is_app(A_GW)) gw_draw(1); }
 }
-void gw_open(void) { gw_v = 0; gw_jump = 0; list_set(ui_screen_list(), 0, 0, gw_row); ui_screen_list()->count = -1; gw_draw(1); }
+void gw_open(void) { gw_v = 0; gw_jump = 0; list_set(ui_screen_list(), 0, 0, gw_row); ui_screen_list()->count = -1; }
+void gw_draw_full(void) { gw_draw(1); }	// drawn again (a message gone): the same step and row (it went back to the first row)
 void gw_leave(void) { if (gw_parrot) { gw_parrot = 0; radio_call_target(0); } gw_v = 0; }
 static void gw_link_chan(void)		// 1.7: "This channel": link what the channel names (a short transmission)
 {
@@ -284,6 +310,7 @@ static void gw_choose_row(void)
 	case GR_MODULE: { int m = saved.x[29] >= 'A' && saved.x[29] <= 'Z' ? saved.x[29] : 'B'; saved.x[29] = (uint8_t)(m >= 'E' ? 'A' : m + 1); settings_dirty(); break; }
 	case GR_TALK: saved.x[38] = saved.x[38] == 1 ? 0 : 1; settings_dirty(); break;
 	case GR_LINK: if (gw_list != 0) gw_pick = 0; refl_open(0); break;
+	case GR_CMD: cmd_k = 0; cmd_ref[0] = cmd_any[0] = 0; ui_name_multitap_reset(); gw_v = 5; break;
 	case GR_UNLINK: if (!radio_ds_route(r1, r2)) { ui_toast("Route: Gateway first"); return; } gw_send("       U", 0, "Unlinking..."); return;
 	case GR_INFO: if (!radio_ds_route(r1, r2)) { ui_toast("Route: Gateway first"); return; } gw_send("       I", 0, "Asking the gateway..."); return;
 	case GR_M17TALK: saved.x[39] ^= 1; settings_dirty(); break;	// (bit 0; bits 4-7: the DMR+ gateway prefix)
@@ -320,8 +347,38 @@ static void gw_letter(int k)		// the module letter: 2-9 as on a phone (the same 
 	if (d < 2) return;
 	gw_mod = ui_name_entry_cycle(d, nt[d]);
 }
+static void gw_rows_at(int row)		// the rows again, on this one
+{
+	int at = 0;
+	gw_v = 0; gw_build();
+	for (int i = 0; i < gw_nrows; i++) if (gw_rows[i] == row) at = i;
+	list_set(ui_screen_list(), gw_nrows, at, gw_row); gw_draw(1);
+}
+static void cmd_key(int k)		// #283: the D-STAR command
+{
+	char *b = cmd_k == CMD_ANY ? cmd_any : cmd_ref, r1[9], r2[9], t[9]; int n = (int)strlen(b);
+	if (k == K_UP || k == K_DOWN || k == K_P1 || k == K_P2) {
+		cmd_k = (cmd_k + (k == K_DOWN || k == K_P2 ? 1 : 4)) % 5;	// what is typed stays: REF030C, XRF030C
+		ui_name_multitap_reset();
+	} else if (k >= K_0 && k <= K_9) {
+		if (cmd_k == CMD_ANY) ui_name_multitap(cmd_any, 8, k);
+		else if (n < 3) { b[n] = (char)('0' + k - K_0); b[n + 1] = 0; ui_name_multitap_reset(); }
+		else if (k >= K_2) { static const char *const nt[8] = { "ABC", "DEF", "GHI", "JKL", "MNO", "PQRS", "TUV", "WXYZ" }; b[3] = ui_name_entry_cycle(k - K_0, nt[k - K_2]); b[4] = 0; }
+	} else if (k == K_HASH) { if (n) b[n - 1] = 0; ui_name_multitap_reset(); }
+	else if (k == K_OK) {
+		if (cmd_k != CMD_ANY && n < 4) { ui_toast(n < 3 ? "Type 3 digits, then the module" : "Type the module letter (A-Z)"); return; }
+		cmd_text(t);
+		int i = 0; while (t[i] == ' ') i++;
+		if (i == 8) { ui_toast("Type a command"); return; }
+		gw_rows_at(GR_CMD);
+		if (!radio_ds_route(r1, r2)) { ui_toast("Route: Gateway first"); return; }
+		gw_send(t, 0, cmd_k == CMD_ANY ? "Sending..." : "Linking..."); return;
+	} else return;
+	gw_draw(1);
+}
 void gw_key(int k)
 {
+	if (gw_v == 5) { cmd_key(k); return; }
 	if (gw_v == 1) {
 		int n = refl_count();
 		if (k == K_HASH && gw_list) { gw_txt_what = 1; gw_txt[0] = 0; ui_name_multitap_reset(); gw_v = 3; gw_draw(1); return; }
@@ -414,6 +471,7 @@ int gw_back(void)		// 1 when Back stayed in the app
 	if (gw_v == 2 && gw_list == 2) { gw_list = 0; gw_v = 0; gw_build(); list_set(ui_screen_list(), gw_nrows, 0, gw_row); gw_draw(1); return 1; }	// (XLX module)
 	if (gw_v == 2) { if (gw_typed) gw_v = 3; else refl_open(gw_list); gw_draw(1); return 1; }
 	if (gw_v == 3 && gw_txt_what) { refl_open(1); gw_draw(1); return 1; }
+	if (gw_v == 5) { gw_rows_at(GR_CMD); return 1; }
 	if (gw_v) { gw_v = 0; gw_build(); list_set(ui_screen_list(), gw_nrows, 0, gw_row); gw_draw(1); return 1; }
 	gw_leave();
 	return 0;

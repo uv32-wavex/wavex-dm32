@@ -9,6 +9,7 @@ int contacts_back(void);
 void contacts_tick(uint32_t ms);
 
 void gw_open(void);
+void gw_draw_full(void);
 void gw_leave(void);
 void gw_key(int key);
 int gw_back(void);

@@ -360,6 +360,7 @@ void open_app(ui_app_t id)
 	app_id = id;
 	if (id == A_CHANNELS) channels_open(radio_zone());
 	if (id == A_ZONES) zones_open();
+	if (id == A_GW) gw_open();
 	ysf_wx_list = 0; if (id == A_WIRESX) wiresx_open();	// (EA7JRS: its rooms' list shares the scope's waterfall)
 	if (id == A_SCOPE) scope_app_open();
 	if (id == A_HUNT) hunt_open();
