@@ -7,6 +7,8 @@ char *put_s(char *p, const char *s);
 char *put_freq(char *p, uint32_t hz, int decimals);
 char *put_fix(char *p, int32_t v, int decimals);
 const char *mode_name(int mode);
+// Display only: keep stored/codeplug zone names and protocol records unchanged.
+const char *ui_zone_name(int zone);
 char *put_tone(char *p, uint16_t tone);
 char *put_hex3(char *p, int value);
 uint32_t ui_parse_mhz(const char *digits);

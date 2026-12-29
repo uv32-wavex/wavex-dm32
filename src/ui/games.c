@@ -8,14 +8,15 @@
 #include "gfx.h"
 #include "mini.h"
 #include "ui.h"
+#include "language.h"
 
 enum { GM_MENU = -1, GM_SNAKE, GM_TETRIS, GM_FLAPPY, GM_PAC, GM_N };
 static int gm_cur = GM_MENU, gm_sel, gm_dead;
 static uint32_t gm_seed = 12345, gm_acc, gm_acc2;
 static uint16_t gm_best[GM_N];
-static const char *const gm_name[GM_N] = { "Snake", "Tetris", "Flappy", "Pac-Man" };
-static const char *const gm_help[GM_N] = { "Steer: Up Dn P1 P2 or 2 4 6 8", "4 6 move  2 turn  8 faster  0 drop",	// 1.7: the radio has no
-	"Any key flaps", "Steer: Up Dn P1 P2 or 2 4 6 8" };	// left / right arrows (P1 P2 are); Tetris's keys as its side panel says them
+static const char *gm_name(int i) { return i == GM_SNAKE ? ui_tr(TXT_GAME_SNAKE) : i == GM_TETRIS ? "Tetris" : i == GM_FLAPPY ? "Flappy" : "Pac-Man"; }
+static const ui_text_id_t gm_help[GM_N] = { TXT_GAME_STEER, TXT_GAME_TETRIS_HELP,	// 1.7: the radio has no
+	TXT_GAME_FLAP, TXT_GAME_STEER };	// left / right arrows (P1 P2 are); Tetris's keys as its side panel says them
 static const color_t gm_col[GM_N] = { C_GREEN, C_PURPLE, C_YELLOW, RGB(255, 204, 0) };
 
 static uint32_t gm_rand(uint32_t n) { gm_seed = gm_seed * 1103515245u + 12345u + board_ticks(); return (gm_seed >> 16) % n; }
@@ -42,10 +43,10 @@ static void gm_over(uint32_t score)
 	gm_dead = 1;
 	if (score > gm_best[gm_cur]) gm_best[gm_cur] = (uint16_t)(score > 65535 ? 65535 : score);
 	gfx_round(30, 120, 160, 70, 14, C_GROUP, C_GROUP);
-	gfx_text_c(&f_med, SAFE_W / 2, 128, "Game over", C_TEXT, C_GROUP);
-	p = put_s(t, "Best "); put_u(p, gm_best[gm_cur], 1, ' ');
+	gfx_text_c(&f_med, SAFE_W / 2, 128, ui_tr(TXT_GAME_OVER), C_TEXT, C_GROUP);
+	p = put_s(t, ui_tr(TXT_GAME_BEST)); put_u(p, gm_best[gm_cur], 1, ' ');
 	gfx_text_c(&f_tiny, SAFE_W / 2, 152, t, C_DIM, C_GROUP);
-	gfx_text_c(&f_tiny, SAFE_W / 2, 168, "OK to play again", C_DIM, C_GROUP);
+	gfx_text_c(&f_tiny, SAFE_W / 2, 168, ui_tr(TXT_GAME_REPLAY), C_DIM, C_GROUP);
 }
 
 // ---- Snake: 20 x 20 cells of 11 pixels ----
@@ -62,12 +63,12 @@ static void sn_new(void)
 {
 	gm_page();
 	gfx_fill(0, SN_Y, SN_W * 11, SN_H * 11, C_CARD);
-	gfx_text_c(&f_tiny, SAFE_W / 2, 276, gm_help[GM_SNAKE], C_DIM, C_BG);
+	gfx_text_c(&f_tiny, SAFE_W / 2, 276, ui_tr(gm_help[GM_SNAKE]), C_DIM, C_BG);
 	sn_len = 4; sn_head = 3; sn_dir = sn_want = 1; sn_score = 0; gm_dead = 0;
 	for (int i = 0; i < 4; i++) { sn_body[i] = (uint16_t)(10 * SN_W + 6 + i); sn_cell(sn_body[i], C_GREEN); }
 	sn_cell(sn_body[3], RGB(140, 255, 160));
 	sn_food_put();
-	gm_head("Snake", 0);
+	gm_head(ui_tr(TXT_GAME_SNAKE), 0);
 }
 static void sn_step(void)
 {
@@ -80,7 +81,7 @@ static void sn_step(void)
 	sn_cell(h, C_GREEN);
 	sn_head = (sn_head + 1) % SN_MAX; sn_body[sn_head] = (uint16_t)c; sn_len++;
 	sn_cell(c, RGB(140, 255, 160));			// the head, lighter
-	if (c == sn_food) { sn_score++; gm_head("Snake", (uint32_t)sn_score); if (sn_len < SN_MAX - 1) sn_food_put(); }
+	if (c == sn_food) { sn_score++; gm_head(ui_tr(TXT_GAME_SNAKE), (uint32_t)sn_score); if (sn_len < SN_MAX - 1) sn_food_put(); }
 }
 static void sn_tick(uint32_t ms) { uint32_t pace = sn_len < 44 ? 150u - (uint32_t)sn_len * 2u : 62u; if ((gm_acc += ms) >= pace) { gm_acc = 0; sn_step(); } }
 static void sn_key(int k) { int d = gm_dir(k); if (d >= 0) sn_want = d; }
@@ -141,12 +142,12 @@ static void tr_new(void)
 {
 	gm_page();
 	gfx_fill(TR_X - 2, TR_Y - 2, 124, 244, C_GROUP);
-	gfx_text(&f_tiny, 136, 54, "LINES", C_DIM, C_BG);
-	gfx_text(&f_tiny, 136, 112, "NEXT", C_DIM, C_BG);
-	gfx_text(&f_tiny, 136, 200, "4 6  move", C_DIM, C_BG);
-	gfx_text(&f_tiny, 136, 216, "2 OK  turn", C_DIM, C_BG);
-	gfx_text(&f_tiny, 136, 232, "8  faster", C_DIM, C_BG);
-	gfx_text(&f_tiny, 136, 248, "0  drop", C_DIM, C_BG);
+	gfx_text(&f_tiny, 136, 54, ui_tr(TXT_GAME_LINES), C_DIM, C_BG);
+	gfx_text(&f_tiny, 136, 112, ui_tr(TXT_GAME_NEXT), C_DIM, C_BG);
+	gfx_text(&f_tiny, 136, 200, ui_tr(TXT_GAME_MOVE), C_DIM, C_BG);
+	gfx_text(&f_tiny, 136, 216, ui_tr(TXT_GAME_ROTATE), C_DIM, C_BG);
+	gfx_text(&f_tiny, 136, 232, ui_tr(TXT_GAME_FASTER), C_DIM, C_BG);
+	gfx_text(&f_tiny, 136, 248, ui_tr(TXT_GAME_DROP), C_DIM, C_BG);
 	memset(tr_well, 0, sizeof tr_well); tr_score = tr_lines = 0; gm_dead = 0;
 	tr_nx = (int)gm_rand(7);
 	tr_well_draw(); tr_side(); tr_next();
@@ -227,7 +228,7 @@ static void fl_show(void)
 {
 	char t[80], *p;
 	gm_head("Flappy", (uint32_t)fl_score);
-	p = put_s(t, "Best "); put_u(p, gm_best[GM_FLAPPY], 1, ' ');
+	p = put_s(t, ui_tr(TXT_GAME_BEST)); put_u(p, gm_best[GM_FLAPPY], 1, ' ');
 	gfx_fill(0, 286, SAFE_W, 18, FL_DIRT);
 	gfx_text_c(&f_tiny, SAFE_W / 2, 288, t, RGB(138, 68, 16), FL_DIRT);
 }
@@ -239,7 +240,7 @@ static void fl_new(void)
 	gfx_fill(0, FL_GND + 5, SAFE_W, SAFE_H - FL_GND - 5, FL_DIRT);
 	fl_y = 140 << 4; fl_v = 0; fl_px = 260; fl_gap = 120; fl_score = 0; fl_go = 0; fl_passed = 0; gm_dead = 0;
 	fl_show(); fl_bird(1);
-	gfx_text_c(&f_small, SAFE_W / 2, 200, "Press any key", C_TEXT, FL_SKY);
+	gfx_text_c(&f_small, SAFE_W / 2, 200, ui_tr(TXT_GAME_ANY_KEY), C_TEXT, FL_SKY);
 }
 static void fl_frame(void)
 {
@@ -420,9 +421,9 @@ static void gm_card(int i)		// a game's card, painted line by line once (no clea
 	char d[2] = { (char)('1' + i), 0 }, t[24];
 	int y = 62 + i * 52, sel = i == gm_sel;
 	color_t bg = sel ? (SEL_ON ? C_SELBG : C_GROUP) : C_CARD, row[CARD_W];
-	put_u(put_s(t, "Best "), gm_best[i], 1, ' ');
+	put_u(put_s(t, ui_tr(TXT_GAME_BEST)), gm_best[i], 1, ' ');
 	gfx_item_t it[3] = { { &f_med, (int16_t)(CARD_X + 24 - gfx_text_w(&f_med, d) / 2), (int16_t)(y + 11), C_BG, d },
-			     { &f_med, CARD_X + 50, (int16_t)(y + 5), SEL_TX(C_TEXT, sel), gm_name[i] },
+			     { &f_med, CARD_X + 50, (int16_t)(y + 5), SEL_TX(C_TEXT, sel), gm_name(i) },
 			     { &f_tiny, CARD_X + 50, (int16_t)(y + 27), SEL_TX(C_DIM, sel), t } };
 	for (int line = 0; line < 46; line++) {
 		int e = line < 12 ? line : 45 - line < 12 ? 45 - line : 12, s = line - 7;
@@ -434,9 +435,9 @@ static void gm_card(int i)		// a game's card, painted line by line once (no clea
 }
 static void games_menu(void)
 {
-	app_title("Games");
+	app_title(ui_tr(TXT_GAME_TITLE));
 	for (int i = 0; i < GM_N; i++) gm_card(i);
-	gfx_text_c(&f_tiny, SAFE_W / 2, 284, "OK or 1-4 to play", C_DIM, C_BG);
+	gfx_text_c(&f_tiny, SAFE_W / 2, 284, ui_tr(TXT_GAME_START), C_DIM, C_BG);
 }
 static void game_start(int g)
 {
@@ -450,14 +451,14 @@ void games_draw(void)			// the whole screen again (after a toast), the game as i
 	gm_page();
 	if (gm_cur == GM_SNAKE) {
 		gfx_fill(0, SN_Y, SN_W * 11, SN_H * 11, C_CARD);
-		gfx_text_c(&f_tiny, SAFE_W / 2, 276, gm_help[GM_SNAKE], C_DIM, C_BG);
+		gfx_text_c(&f_tiny, SAFE_W / 2, 276, ui_tr(gm_help[GM_SNAKE]), C_DIM, C_BG);
 		for (int i = 0; i < sn_len; i++) sn_cell(sn_body[(sn_head + SN_MAX - i) % SN_MAX], i ? C_GREEN : RGB(140, 255, 160));
-		sn_cell(sn_food, C_RED); gm_head("Snake", (uint32_t)sn_score);
+		sn_cell(sn_food, C_RED); gm_head(ui_tr(TXT_GAME_SNAKE), (uint32_t)sn_score);
 	} else if (gm_cur == GM_TETRIS) {
 		gfx_fill(TR_X - 2, TR_Y - 2, 124, 244, C_GROUP);
-		gfx_text(&f_tiny, 136, 54, "LINES", C_DIM, C_BG); gfx_text(&f_tiny, 136, 112, "NEXT", C_DIM, C_BG);
-		gfx_text(&f_tiny, 136, 200, "4 6  move", C_DIM, C_BG); gfx_text(&f_tiny, 136, 216, "2 OK  turn", C_DIM, C_BG);
-		gfx_text(&f_tiny, 136, 232, "8  faster", C_DIM, C_BG); gfx_text(&f_tiny, 136, 248, "0  drop", C_DIM, C_BG);
+		gfx_text(&f_tiny, 136, 54, ui_tr(TXT_GAME_LINES), C_DIM, C_BG); gfx_text(&f_tiny, 136, 112, ui_tr(TXT_GAME_NEXT), C_DIM, C_BG);
+		gfx_text(&f_tiny, 136, 200, ui_tr(TXT_GAME_MOVE), C_DIM, C_BG); gfx_text(&f_tiny, 136, 216, ui_tr(TXT_GAME_ROTATE), C_DIM, C_BG);
+		gfx_text(&f_tiny, 136, 232, ui_tr(TXT_GAME_FASTER), C_DIM, C_BG); gfx_text(&f_tiny, 136, 248, ui_tr(TXT_GAME_DROP), C_DIM, C_BG);
 		tr_well_draw(); tr_side();
 		for (int i = 0; i < 8; i++) if (tr_shape[tr_nx] & (0x8000u >> i)) gfx_fill(136 + (i & 3) * 12, 130 + (i >> 2) * 12, 11, 11, tr_col[tr_nx]);
 		if (!gm_dead) tr_piece(1);

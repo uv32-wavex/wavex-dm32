@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include "language.h"
 #include "chrome.h"
 #include "draw.h"		// fit_dots
 #include "clock.h"
@@ -21,7 +22,7 @@ void chrome_status_draw(const ui_status_bar_t *bar)
 #endif
 	// 1.6: with a missed call or text to show (below), they start right after the clock (not at 74, the widest clock's room)
 	if ((bar->unread_texts || bar->missed_calls) && x == 74) { int cx = 10 + gfx_text_w(&f_med, t) + 6; if (cx < x) x = cx; }
-	if (bar->locked) { const char *l = x > 74 || bar->unread_texts || bar->missed_calls ? "LOCK" : "LOCKED"; it[n++] = (gfx_item_t){ &f_tiny, x, 4, C_ORANGE, l }; x += gfx_text_w(&f_tiny, l) + 4; }
+	if (bar->locked) { const char *l = x > 74 || bar->unread_texts || bar->missed_calls ? ui_tr(TXT_STATUS_LOCK_SHORT) : ui_tr(TXT_STATUS_LOCKED); it[n++] = (gfx_item_t){ &f_tiny, x, 4, C_ORANGE, l }; x += gfx_text_w(&f_tiny, l) + 4; }
 	// 1.8 (#212): on the home screen, on a channel, the zone it is in, after the clock (when nothing else is there)
 	static char zn[24];
 	if (n == 1 && bar->zone && bar->zone[0] && !bar->unread_texts && !bar->missed_calls) {

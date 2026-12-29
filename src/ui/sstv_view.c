@@ -20,6 +20,7 @@
 #include "sstv.h"
 #include "sstvtx.h"
 #include "ui.h"
+#include "language.h"
 
 // ---- SSTV. The picture (sstv.c) is drawn line by line as it comes, 220 x 176 below the title; it isn't kept
 // in RAM (there is no room), so it stays only while this app is open. Its frequency is kept in saved.x[60..63]
@@ -49,14 +50,14 @@ void sstv_status(void)		// below the picture: the mode and progress, the frequen
 	if (sstv_typing) {
 		p = put_s(t, sstv_buf); put_s(p, "_ MHz");
 		gfx_text_c(&f_med, SAFE_W / 2, 236, t, C_TEXT, C_BG);
-		gfx_text_c(&f_tiny, SAFE_W / 2, 262, "*: point  OK: keep  Back: erase", C_DIM, C_BG);
+		gfx_text_c(&f_tiny, SAFE_W / 2, 262, ui_tr(TXT_SSTV_FREQ_HINT), C_DIM, C_BG);
 		return;
 	}
 	if (sstv_busy()) { p = put_s(t, sstv_mode()); p = put_s(p, "  "); p = put_u(p, (uint32_t)sstv_pct(), 1, ' '); put_s(p, "%"); }
-	else if (sstv_mode()[0]) { p = put_s(t, sstv_mode()); p = put_s(p, "  pictures "); put_u(p, sstv_count(), 1, ' '); }
-	else put_s(t, "Waiting for a picture");
+	else if (sstv_mode()[0]) { p = put_s(t, sstv_mode()); p = put_s(p, ui_tr(TXT_SSTV_PICTURES)); put_u(p, sstv_count(), 1, ' '); }
+	else put_s(t, ui_tr(TXT_SSTV_WAIT));
 	gfx_text_c(&f_small, SAFE_W / 2, 236, t, sstv_busy() ? C_GREEN : C_TEXT, C_BG);
-	p = put_freq(t, rv.hz, 4); put_s(p, " MHz   0-9: frequency");
+	p = put_freq(t, rv.hz, 4); put_s(p, ui_tr(TXT_SSTV_FREQ_MHZ));
 	gfx_text_c(&f_tiny, SAFE_W / 2, 262, t, C_DIM, C_BG);
 }
 void sstv_draw(void)
@@ -66,14 +67,14 @@ void sstv_draw(void)
 		sstv_fresh = 0;
 		app_title("SSTV");
 		gfx_fill(0, SSTV_Y, SSTV_W, SSTV_H, RGB(0, 0, 0));
-		gfx_text_c(&f_small, SAFE_W / 2, SSTV_Y + 70, "The picture shows here", C_DIM, RGB(0, 0, 0));
+		gfx_text_c(&f_small, SAFE_W / 2, SSTV_Y + 70, ui_tr(TXT_SSTV_EMPTY), C_DIM, RGB(0, 0, 0));
 		gfx_text_c(&f_tiny, SAFE_W / 2, SSTV_Y + 96, "Martin, Scottie, PD, Robot, SC2, B&W", C_DIM, RGB(0, 0, 0));
 	} else {				// later (a toast gone): all but the picture
 		gfx_fill(0, 0, SAFE_W, SSTV_Y, C_BG); status_bar();
 		gfx_text_c(&f_big, SAFE_W / 2, 19, "SSTV", C_TEXT, C_BG);
 		gfx_fill(0, 277, SAFE_W, SAFE_H - 277, C_BG);
 	}
-	gfx_text_c(&f_tiny, SAFE_W / 2, 282, "#: send a picture", C_DIM, C_BG);	// 1.5
+	gfx_text_c(&f_tiny, SAFE_W / 2, 282, ui_tr(TXT_SSTV_SEND_HINT), C_DIM, C_BG);	// 1.5
 	sstv_status();
 }
 static uint8_t st_moved, st_pv; static int st_pz, st_pi; static uint32_t st_ph;	// (bug 29) where the radio was
@@ -108,13 +109,13 @@ int sstv_key(int k)		// 1: the key was taken (the typed frequency)
 	else if (k == K_BACK) { if (n) sstv_buf[n - 1] = 0; else sstv_typing = 0; }
 	else if (k == K_OK) {
 		uint32_t hz = n ? ui_parse_mhz(sstv_buf) : 0;
-		if (n && (hz < 16000000 || hz > rf_rx_max())) { ui_toast("Out of the radio's range"); return 1; }
+		if (n && (hz < 16000000 || hz > rf_rx_max())) { ui_toast(ui_tr(TXT_SSTV_RANGE)); return 1; }
 		sstv_typing = 0;
 		memcpy(&saved.x[60], &hz, 4); settings_dirty();
 		vfo_clean();
 		radio_vfo(sstv_hz());
 		sstv_status();
-		ui_toast(n ? "Frequency kept" : "Back to 145.800");
+		ui_toast(n ? ui_tr(TXT_SSTV_FREQ_SAVED) : ui_tr(TXT_SSTV_FREQ_RESET));
 		return 1;
 	}
 	else return 1;
@@ -134,7 +135,7 @@ int sstv_key(int k)		// 1: the key was taken (the typed frequency)
 // The receive decoder is off on this page until Back returns to receive.
 
 static uint8_t sx_mode, sx_pic, sx_drawn = 0xFF;	// the mode and picture chosen (until power off); the frame the preview shows
-static char sx_last[40];		// how the last one went
+static uint8_t sx_last;		// how the last one went
 #define SX_BAR_Y 233			// the progress bar while sending
 static int sx_picture(void) { return sx_pic != SSTVTX_CARD && !sstvtx_have_picture() ? SSTVTX_CARD : sx_pic; }
 static uint8_t sx_frame(void) { return (uint8_t)((sstvtx_lines(sx_mode) == 240) << 2 | sx_picture()); }	// (the picture, its height)
@@ -154,13 +155,13 @@ static uint32_t sx_id_ms(void)		// the Morse ID's time: "DE " and the callsign a
 }
 static const char *sx_why(void)		// why it can't be sent here ("" it can)
 {
-	static const char *const reg[4] = { "Ham bands only", "Not a ham band in Region 1", "Not a ham band in Region 2", "Not a ham band in Region 3" };
+	static const ui_text_id_t reg[4] = { TXT_CW_HAM_ONLY, TXT_CW_REGION_1, TXT_CW_REGION_2, TXT_CW_REGION_3 };
 	uint32_t hz = radio_tx_hz(), lim = tot_s[ui_setting(SET_TOT)->v];
-	if (!saved.call[0]) return "Set your callsign first";
-	if (radio_digital()) return "FM only: set the VFO to FM";
-	if (!radio_ham_tx()) return reg[radio_region() & 3];
-	if ((hz >= 145800000u && hz <= 146000000u) || (hz >= 435000000u && hz <= 438000000u)) return "Satellite band: Back, type another";
-	if (lim && (sstvtx_ms(sx_mode) + sx_id_ms()) / 1000u + 1u > lim) return "Longer than the TX limit (Settings)";
+	if (!saved.call[0]) return ui_tr(TXT_RADIO_SET_CALLSIGN_FIRST);
+	if (radio_digital()) return ui_tr(TXT_SSTV_FM);
+	if (!radio_ham_tx()) return ui_tr(reg[radio_region() & 3]);
+	if ((hz >= 145800000u && hz <= 146000000u) || (hz >= 435000000u && hz <= 438000000u)) return ui_tr(TXT_SSTV_SAT_BAND);
+	if (lim && (sstvtx_ms(sx_mode) + sx_id_ms()) / 1000u + 1u > lim) return ui_tr(TXT_SSTV_TX_LIMIT);
 	return "";
 }
 static void sx_preview(void)		// the frame as it will go, 220 wide in the picture's place
@@ -178,26 +179,26 @@ static void sx_preview(void)		// the frame as it will go, 220 wide in the pictur
 static void sx_draw(int full)
 {
 	char t[80], *p;
-	if (full || sx_drawn != sx_frame()) { app_title("SSTV send"); sx_preview(); }
-	else { gfx_fill(0, 0, SAFE_W, SSTV_Y, C_BG); status_bar(); gfx_text_c(&f_big, SAFE_W / 2, 19, "SSTV send", C_TEXT, C_BG); }
+	if (full || sx_drawn != sx_frame()) { app_title(ui_tr(TXT_SSTV_SEND)); sx_preview(); }
+	else { gfx_fill(0, 0, SAFE_W, SSTV_Y, C_BG); status_bar(); gfx_text_c(&f_big, SAFE_W / 2, 19, ui_tr(TXT_SSTV_SEND), C_TEXT, C_BG); }
 	gfx_fill(0, SSTV_Y + SSTV_H, SAFE_W, SAFE_H - SSTV_Y - SSTV_H, C_BG);
 	gfx_text(&f_small, 8, 231, sstvtx_name(sx_mode), C_TEXT, C_BG);
 	p = put_u(t, (sstvtx_ms(sx_mode) + 999u) / 1000u, 1, ' '); put_s(p, " s");
 	gfx_text_r(&f_small, SAFE_W - 8, 231, t, C_DIM, C_BG);
 	int pic = sx_picture();
-	const char *pn = pic == SSTVTX_WHOLE ? "Start-up, whole" : pic == SSTVTX_FILL ? "Start-up, filled" : "Test card";
+	const char *pn = pic == SSTVTX_WHOLE ? ui_tr(TXT_SSTV_BOOT_WHOLE) : pic == SSTVTX_FILL ? ui_tr(TXT_SSTV_BOOT_FILL) : ui_tr(TXT_SSTV_TEST_CARD);
 	int x = gfx_text(&f_small, 8, 250, pn, C_TEXT, C_BG);
 	{ char c[10]; int n = 0; while (n < 9 && saved.call[n]) { c[n] = saved.call[n]; n++; } c[n] = 0;	// (your callsign, when it fits)
 	  if (x + 8 + gfx_text_w(&f_small, c) <= SAFE_W - 8) gfx_text_r(&f_small, SAFE_W - 8, 250, c, C_DIM, C_BG); }
 	const char *w = sx_why();
 	if (w[0]) text_fit(&f_tiny, 8, 271, w, C_ORANGE, C_BG, SAFE_W - 8);
-	else if (sx_last[0]) text_fit(&f_tiny, 8, 271, sx_last, C_TEXT, C_BG, SAFE_W - 8);
+	else if (sx_last) text_fit(&f_tiny, 8, 271, ui_tr(sx_last == 1 ? TXT_MSG_SENT : TXT_SSTV_STOPPED), C_TEXT, C_BG, SAFE_W - 8);
 	else { p = put_freq(t, radio_tx_hz(), 4); put_s(p, " MHz"); text_fit(&f_tiny, 8, 271, t, C_TEXT, C_BG, SAFE_W - 8); }
-	gfx_text_c(&f_tiny, SAFE_W / 2, 289, "Up Dn: mode  *: picture  OK #: send", C_DIM, C_BG);
+	gfx_text_c(&f_tiny, SAFE_W / 2, 289, ui_tr(TXT_SSTV_TX_HINT), C_DIM, C_BG);
 }
 static void sx_open(void)
 {
-	sx_on = 1; sx_last[0] = 0;
+	sx_on = 1; sx_last = 0;
 	radio_decoders(0);			// (the receiver would draw over the preview)
 	sx_draw(1);
 }
@@ -207,9 +208,9 @@ static void sx_progress(int line, uint32_t el_ms, uint32_t total_ms, int *bar)	/
 	int w = (int)(204u * (el_ms < total_ms ? el_ms : total_ms) / total_ms);
 	if (w > *bar) { gfx_fill(8 + *bar, SX_BAR_Y, w - *bar, 8, C_GREEN); *bar = w; }
 	uint32_t left = total_ms > el_ms ? (total_ms - el_ms + 999u) / 1000u : 0;
-	if (line < 0) p = put_s(t, "VIS code");
-	else { p = put_s(t, "Line "); p = put_u(p, (uint32_t)line + 1u, 1, ' '); p = put_s(p, " of "); p = put_u(p, (uint32_t)sstvtx_lines(sx_mode), 1, ' '); }
-	p = put_s(p, "   "); p = put_u(p, left / 60u, 1, ' '); *p++ = ':'; p = put_u(p, left % 60u, 2, '0'); put_s(p, " left");
+	if (line < 0) p = put_s(t, ui_tr(TXT_SSTV_VIS));
+	else { p = put_s(t, ui_tr(TXT_SSTV_LINE)); p = put_u(p, (uint32_t)line + 1u, 1, ' '); p = put_s(p, ui_tr(TXT_SSTV_OF)); p = put_u(p, (uint32_t)sstvtx_lines(sx_mode), 1, ' '); }
+	p = put_s(p, "   "); p = put_u(p, left / 60u, 1, ' '); *p++ = ':'; p = put_u(p, left % 60u, 2, '0'); put_s(p, ui_tr(TXT_SSTV_LEFT));
 	int x = gfx_text(&f_small, 8, 246, t, C_TEXT, C_BG);	// (then the rest of the line cleared: no flicker)
 	if (x < SAFE_W - 8) gfx_fill(x, 246, SAFE_W - 8 - x, f_small.h, C_BG);
 }
@@ -253,18 +254,18 @@ static void sx_send(void)
 	while (keys_scan() != K_NONE) { delay_ms(10); wd_feed(); }	// (the key that asked for it, let go first)
 	if (fm_playing()) fm_toggle();			// broadcast FM pauses, as for PTT
 	sx_setup();
-	if (!radio_ptt(1)) { ui_toast(radio_tx_why()); return; }
+	if (!radio_ptt(1)) { ui_toast(ui_tr_radio_notice(radio_tx_why())); return; }
 	gfx_fill(0, SSTV_Y + SSTV_H, SAFE_W, SAFE_H - SSTV_Y - SSTV_H, C_BG);
 	gfx_fill(8, SX_BAR_Y, 204, 8, C_GROUP);
-	p = put_s(t, "Sending "); p = put_s(p, sstvtx_name(sx_mode)); p = put_s(p, " on "); put_freq(p, radio_tx_hz(), 4);
+	p = put_s(t, ui_tr(TXT_SSTV_SENDING)); p = put_s(p, sstvtx_name(sx_mode)); p = put_s(p, ui_tr(TXT_SSTV_ON)); put_freq(p, radio_tx_hz(), 4);
 	text_fit(&f_tiny, 8, 271, t, C_TEXT, C_BG, SAFE_W - 8);
-	gfx_text_c(&f_tiny, SAFE_W / 2, 289, "Any key stops it", C_ORANGE, C_BG);
+	gfx_text_c(&f_tiny, SAFE_W / 2, 289, ui_tr(TXT_SSTV_STOP_HINT), C_ORANGE, C_BG);
 	int ok = sx_air();
 	c7_tone(0);
 	if (ok) {				// who sent it: the callsign in Morse
 		char id[24];
 		cwb_expand(id, sizeof id, "DE {CALL}");
-		p = put_s(t, "Morse ID: "); put_s(p, id);
+		p = put_s(t, ui_tr(TXT_SSTV_ID)); put_s(p, id);
 		gfx_fill(0, 246, SAFE_W, f_small.h, C_BG); gfx_text(&f_small, 8, 246, t, C_TEXT, C_BG);
 		ok = cwb_wait(300) && cwb_key(id) && cwb_wait(200);
 		c7_tone(0);
@@ -272,9 +273,9 @@ static void sx_send(void)
 	radio_ptt(0);
 	while (keys_scan() != K_NONE) { delay_ms(10); wd_feed(); }	// (the key that stopped it: not taken by the page as well)
 	sstv_reset();
-	put_s(sx_last, ok ? "Sent" : "Stopped");
+	sx_last = ok ? 1 : 2;
 	sx_draw(0);
-	ui_toast(ok ? "Sent" : "Stopped by a key");
+	ui_toast(ok ? ui_tr(TXT_MSG_SENT) : ui_tr(TXT_CW_STOPPED));
 }
 static int sx_key(int k)		// 1: taken (every key is, on this page)
 {
@@ -284,10 +285,10 @@ static int sx_key(int k)		// 1: taken (every key is, on this page)
 		sstv_fresh = 1; sstv_draw();
 		return 1;
 	}
-	if (k == K_UP || k == K_DOWN) { sx_mode = (uint8_t)((sx_mode + (k == K_DOWN ? 1 : SSTVTX_NMODES - 1)) % SSTVTX_NMODES); sx_last[0] = 0; sx_draw(0); return 1; }
+	if (k == K_UP || k == K_DOWN) { sx_mode = (uint8_t)((sx_mode + (k == K_DOWN ? 1 : SSTVTX_NMODES - 1)) % SSTVTX_NMODES); sx_last = 0; sx_draw(0); return 1; }
 	if (k == K_STAR) {
-		if (!sstvtx_have_picture()) { ui_toast("No start-up picture: put one on from the PC"); return 1; }
-		sx_pic = (uint8_t)((sx_pic + 1) % SSTVTX_NPICS); sx_last[0] = 0; sx_draw(0);
+		if (!sstvtx_have_picture()) { ui_toast(ui_tr(TXT_SSTV_NO_BOOT)); return 1; }
+		sx_pic = (uint8_t)((sx_pic + 1) % SSTVTX_NPICS); sx_last = 0; sx_draw(0);
 		return 1;
 	}
 	if (k == K_OK || k == K_HASH) sx_send();

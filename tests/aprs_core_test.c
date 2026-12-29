@@ -262,6 +262,22 @@ int main(void)
 	CHECK(aprs_emergency_on() && aprs_emergency_left_s() == 60, "a timed emergency (man down)");
 	for (int i = 0; i < 61; i++) aprs_tick(1000);
 	CHECK(!aprs_emergency_on(), "a timed emergency ends by itself");
+	// Localized UI may translate decoder-generated comments, never received text.
+	aprs_inject("N0TEST>TRSP0W:`c0ol!O[/>", RXK_AX25);
+	const station_t *ls = 0;
+	for (int i = 0; i < nstations; i++) if (!strcmp(stations[i].call, "N0TEST")) ls = &stations[i];
+	CHECK(ls && (ls->flags & ST_LOCAL_TEXT) && !strcmp(ls->text, "Off duty"), "locally generated Mic-E status");
+	aprs_inject("N0TEST>APRS:!3632.00N/00602.00W>Off duty", RXK_AX25);
+	ls = 0;
+	for (int i = 0; i < nstations; i++) if (!strcmp(stations[i].call, "N0TEST")) ls = &stations[i];
+	CHECK(ls && !(ls->flags & ST_LOCAL_TEXT) && !strcmp(ls->text, "Off duty"), "same received words are not a generated status");
+	aprs_heard_m17("N0TEST", 3653000, -629000, 1, 90, 50, 100, "");
+	CHECK(ls && (ls->flags & ST_LOCAL_TEXT) && !strcmp(ls->text, "M17 mobile"), "M17 synthesized label");
+	aprs_heard_m17("N0TEST", 3653000, -629000, 1, 90, 50, 100, "M17 mobile");
+	CHECK(ls && !(ls->flags & ST_LOCAL_TEXT) && !strcmp(ls->text, "M17 mobile"), "M17 received comment");
+	aprs_heard_m17("N0TEST", 3653000, -629000, 1, 90, 50, 100, "");
+	aprs_heard_c4fm("N0TEST", 3653000, -629000, "FT5D");
+	CHECK(ls && !(ls->flags & ST_LOCAL_TEXT), "C4FM clears the local-comment marker");
 	printf("%d checks, %d failed\n", checks, fails);
 	return fails != 0;
 }

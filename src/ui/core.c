@@ -3,6 +3,7 @@
 // The APRS app (aprs_ui.inc): Copyright (C) 2026 Manuel - EA7JRS
 #include "mini.h"
 #include "ui.h"
+#include "language.h"
 #include "weather_view.h"
 #include "app_views.h"
 #include "aprs_app.h"
@@ -178,7 +179,7 @@ void app_title(const char *t)
 	status_bar();
 	if (gfx_text_w(&f_big, t) <= SAFE_W - 8) gfx_text_c(&f_big, SAFE_W / 2, 19, t, C_TEXT, C_BG);
 	else if (gfx_text_w(&f_med, t) <= SAFE_W - 8) gfx_text_c(&f_med, SAFE_W / 2, 22, t, C_TEXT, C_BG);	// 1.6: a title too wide for the big size (it was cut at both edges)
-	else { char c[64]; strncpy(c, t, 60); c[60] = 0; fit_dots(&f_med, c, SAFE_W - 8); gfx_text_c(&f_med, SAFE_W / 2, 22, c, C_TEXT, C_BG); }	// 1.7: and too wide for that (a zone's 16 letters): cut with ".."
+	else { char c[64]; int n = utf8_prefix_len(t, 60); memcpy(c, t, (size_t)n); c[n] = 0; fit_dots(&f_med, c, SAFE_W - 8); gfx_text_c(&f_med, SAFE_W / 2, 22, c, C_TEXT, C_BG); }	// 1.7: and too wide for that (a zone's 16 letters): cut with ".."
 }
 
 #include "boot.h"
@@ -204,14 +205,14 @@ static int chan_zone(void)	// a zone with channels: the radio's own, else the fi
 }
 static void ch_note(void)	// 1.3: "CH" and the zone: the step of the mode button's round that is the channels
 {
-	char t[40], *p = put_s(t, "CH  "); strncpy(p, zone_name(radio_zone()), 16); p[16] = 0;
+	char t[40], *p = put_s(t, ui_tr(TXT_UI_CH_SHORT_PREFIX)); const char *name = ui_zone_name(radio_zone()); int n = utf8_prefix_len(name, 16); memcpy(p, name, n); p[n] = 0;
 	toast_c(t, C_TEAL);
 }
 static void to_channels(void)
 {
 	int z = chan_zone();
 	ui_setting(SET_MODE)->v = 0; settings_apply(SET_MODE);	// the VFO keeps FM for next time
-	if (z < 0) { toast("No channels loaded"); return; }
+	if (z < 0) { toast(ui_tr(TXT_HOME_NO_CHANNELS)); return; }
 	if (z == radio_zone()) radio_toggle_vfo(); else radio_select(z, 0);
 }
 static void mode_button(void)
@@ -240,7 +241,7 @@ static void mode_button(void)
 	vfo_clean_note(was);
 	// 1.3.1 (video IMG_0029): just onto the VFO from a channel: how to get back (a press here steps the mode)
 	if (entered && !was && radio_is_vfo() && !ui_setting(SET_SK1L)->v)
-		toast(rf_is_air(rv.hz) ? "VFO. SK1 again: the channel" : "VFO. Hold SK1: the channel");
+		toast(rf_is_air(rv.hz) ? ui_tr(TXT_HOME_VFO_CHANNEL_AGAIN) : ui_tr(TXT_HOME_VFO_CHANNEL_HOLD));
 }
 
 
@@ -262,20 +263,20 @@ static void key_action(int a)
 	switch (a) {
 	case 1: fm_button(); return;
 	case 2: light_home = screen == S_HOME; open_app(A_LIGHT); return;
-	case 3: radio_monitor(!radio_monitoring()); toast(radio_monitoring() ? "Monitor on" : "Monitor off"); if (screen == S_HOME) home_pills(); return;
+	case 3: radio_monitor(!radio_monitoring()); toast(radio_monitoring() ? ui_tr(TXT_HOME_MONITOR_ON) : ui_tr(TXT_HOME_MONITOR_OFF)); if (screen == S_HOME) home_pills(); return;
 	case 4: if (screen != S_HOME) { screen = S_HOME; home_draw(); } radio_scan(!radio_scanning()); home_live(); return;
 	case 5: open_app(A_CALL); return;
 	case 6: open_app(A_SMETER); return;
 	case 7: { int was = radio_is_vfo() ? 0 : vfo_clean(); radio_toggle_vfo(); if (screen == S_HOME) home_draw(); vfo_clean_note(was); return; }	// (1.3: the VFO comes up clean)
 	case 8: { int z = radio_zone(), zc = zone_count();
 		for (int k = 0; k < zc; k++) { z = (z + 1) % zc; if (zone_len(z)) break; }
-		radio_select(z, 0); { char t[80], *p = put_s(t, "Zone "); strncpy(p, zone_name(z), 16); p[16] = 0; toast(t); }
+		radio_select(z, 0); { char t[80], *p = put_s(t, ui_tr(TXT_UI_ZONE_PREFIX)); const char *name = ui_zone_name(z); int n = utf8_prefix_len(name, 16); memcpy(p, name, n); p[n] = 0; toast(t); }
 		if (screen == S_HOME) home_draw();
 		return; }
 	case 9: ui_setting(SET_POWER)->v = (uint8_t)((ui_setting(SET_POWER)->v + 1) % 3); settings_apply(SET_POWER);
-		{ char t[80], *p = put_s(t, "TX power "); put_s(p, v_pow[ui_setting(SET_POWER)->v]); toast(t); } return;
-	case 10: key_lock = !key_lock; status_bar(); toast(key_lock ? "Keys locked: hold Back or this key to unlock" : "Keys unlocked"); return;	// 1.5: the same key unlocks
-	case 11: dual_set(!radio_dual_on()); toast(radio_dual_on() ? "Dual watch on" : "Dual watch off"); if (screen == S_HOME) home_draw(); return;
+		{ char t[80], *p = put_s(t, ui_tr(TXT_HOME_TX_POWER_PREFIX)); put_s(p, ui_setting_value(SET_POWER, ui_setting(SET_POWER)->v)); toast(t); } return;
+	case 10: key_lock = !key_lock; status_bar(); toast(key_lock ? ui_tr(TXT_HOME_KEYS_LOCKED_HINT) : ui_tr(TXT_HOME_KEYS_UNLOCKED)); return;	// 1.5: the same key unlocks
+	case 11: dual_set(!radio_dual_on()); toast(radio_dual_on() ? ui_tr(TXT_HOME_DUAL_ON) : ui_tr(TXT_HOME_DUAL_OFF)); if (screen == S_HOME) home_draw(); return;
 	case 12: open_app(A_TEXT); return;
 	case 13: open_app(A_GPS); return;
 	case 14: open_app(A_WEATHER); return;
@@ -395,11 +396,11 @@ static void sk2_action(void)		// Settings > SK2 key
 {
 	switch (ui_setting(SET_SK2)->v) {
 	case 1: light_home = screen == S_HOME; open_app(A_LIGHT); return;
-	case 2: radio_monitor(!radio_monitoring()); toast(radio_monitoring() ? "Monitor on" : "Monitor off"); if (screen == S_HOME) home_pills(); return;
+	case 2: radio_monitor(!radio_monitoring()); toast(radio_monitoring() ? ui_tr(TXT_HOME_MONITOR_ON) : ui_tr(TXT_HOME_MONITOR_OFF)); if (screen == S_HOME) home_pills(); return;
 	case 3: if (screen != S_HOME) { screen = S_HOME; home_draw(); } radio_scan(!radio_scanning()); home_live(); return;
 	case 4: open_app(A_CALL); return;
 	case 5: open_app(A_SMETER); return;
-	case 6: toast(radio_roam_now() ? "Looking for a repeater" : "Roaming: on a DMR repeater channel"); return;	// EA7JRS (#66)
+	case 6: toast(radio_roam_now() ? ui_tr(TXT_HOME_ROAM_SEARCH) : ui_tr(TXT_HOME_ROAM_NEEDS_DMR)); return;	// EA7JRS (#66)
 	default: fm_button(); return;
 	}
 }
@@ -535,14 +536,14 @@ static void pttb_begin(void)
 		scope_off_for_tx();
 		ok = radio_ptt(1);
 	} else if (saved.x[140] != 0xB1) {
-		toast("Side B is not set");
+		toast(ui_tr(TXT_HOME_SIDE_B_UNSET));
 		return;
 	} else {
 		if (fm_playing()) fm_toggle();
 		scope_off_for_tx();
 		ok = radio_ptt_other(1);
 	}
-	if (!ok) { toast(radio_tx_why()); return; }
+	if (!ok) { toast(ui_tr_radio_notice(radio_tx_why())); return; }
 	pttb_hold = 1;
 	if (screen == S_HOME) home_live();
 	else toast("TX B");
@@ -567,14 +568,14 @@ void ui_ptt(int down)
 	if (down) {
 		if (fm_playing()) fm_toggle();		// broadcast FM pauses for a transmission
 		scope_off_for_tx();
-		if (!radio_ptt(1)) { toast(radio_tx_why()); return; }
+		if (!radio_ptt(1)) { toast(ui_tr_radio_notice(radio_tx_why())); return; }
 	} else {
 		if (!rv.tx) return;
 		radio_ptt(0);
 	}
 	if (screen == S_HOME) { home_live(); }
-	else if (down && !(screen == S_APP && (app_id == A_CALL || app_id == A_DMRCHK))) toast("Transmitting");
-	if (down) { const char *n = bandplan_note(ui_region(), radio_tx_hz(), radio_digital() ? BP_DV : BP_FM, radio_digital() ? 0 : rv.wide); if (n) toast(n); }	// the band plan: a note, it goes anyway
+	else if (down && !(screen == S_APP && (app_id == A_CALL || app_id == A_DMRCHK))) toast(ui_tr(TXT_UI_TRANSMITTING));
+	if (down) { const char *n = bandplan_note(ui_region(), radio_tx_hz(), radio_digital() ? BP_DV : BP_FM, radio_digital() ? 0 : rv.wide); if (n) toast(ui_tr_radio_notice(n)); }	// the band plan: a note, it goes anyway
 }
 // 1.3: the first time a signal shows up muted by the tone or code on a frequency: what that is and how to hear it
 static void blocked_note(void)
@@ -582,9 +583,9 @@ static void blocked_note(void)
 	static uint32_t told_hz;
 	if (!rv.blocked || rv.scan || screen != S_HOME || told_hz == rv.hz || active_toast.remaining_ms) return;
 	told_hz = rv.hz;
-	char t[80], *p = put_s(t, radio_tone() & 0x8000 ? "Muted: signal without code " : "Muted: signal without tone ");
+	char t[80], *p = put_s(t, radio_tone() & 0x8000 ? ui_tr(TXT_HOME_MUTED_CODE_PREFIX) : ui_tr(TXT_HOME_MUTED_TONE_PREFIX));
 	p = put_tone(p, radio_tone());
-	put_s(p, "\nHold * to hear it");
+	put_s(p, ui_tr(TXT_HOME_HOLD_STAR));
 	toast(t);
 }
 // The band plan of the region as a note (bandplan.c; Copyright (C) 2026 Manuel - EA7JRS): once each time the transmit
@@ -603,7 +604,7 @@ static void plan_note(void)
 	if (!n) { told[0] = 0; return; }
 	if (!strcmp(n, told)) return;
 	strcpy(told, n);
-	toast(n);
+	toast(ui_tr_radio_notice(n));
 }
 void home_live(void) { home_name(); home_freq(); home_pills(); home_meter(); home_info(); blocked_note(); plan_note(); }
 
@@ -621,7 +622,7 @@ int vfo_clean(void)		// what was on: 1 an offset, 2 a tone or code
 }
 void vfo_clean_note(int was)		// said once the screen is drawn
 {
-	if (was) toast(was == 3 ? "Offset and tone turned off" : was == 1 ? "Offset turned off" : "Tone turned off");
+	if (was) toast(was == 3 ? ui_tr(TXT_HOME_OFFSET_TONE_OFF) : was == 1 ? ui_tr(TXT_HOME_OFFSET_OFF) : ui_tr(TXT_HOME_TONE_OFF));
 }
 #ifdef WAVEX_NORPT
 void ui_clean_start(void)	// a personal build kept clean (radio.c): the VFO's offset, tone and code off, no automatic offset
@@ -662,7 +663,7 @@ static void ars_step(void)
 	int o = auto_offs(ui_region(), rv.hz), cur = ui_setting(SET_OFFS)->v;
 	if (o == cur || (!o && cur != ars_set)) return;
 	ui_setting(SET_OFFS)->v = (uint8_t)o; settings_apply(SET_OFFS); ars_set = (uint8_t)o;
-	toast(o ? v_offs[o] : "Offset turned off");
+	toast(o ? ui_setting_value(SET_OFFS, o) : ui_tr(TXT_HOME_OFFSET_OFF));
 }
 static void entry_done(void)
 {
@@ -677,11 +678,11 @@ static void entry_done(void)
 		if (ui_setting(SET_AUTOOFS)->v) {		// ARS, the automatic repeater shift: the usual split for where it is (the band plan of its region)
 			o = auto_offs(ui_region(), hz);
 			ui_setting(SET_OFFS)->v = (uint8_t)o; settings_apply(SET_OFFS); ars_set = (uint8_t)o;
-			if (o) toast(v_offs[o]);
+			if (o) toast(ui_setting_value(SET_OFFS, o));
 		}
 		if (!o) vfo_clean_note(was);
 	}
-	else toast("Out of range");
+	else toast(ui_tr(TXT_UI_OUT_OF_RANGE));
 	home_live();
 }
 
@@ -693,7 +694,7 @@ static void chn_done(void)
 	int v = chn_value(), z = radio_zone();
 	home_entry.channel[0] = 0;
 	if (v >= 1 && v <= zone_len(z)) radio_select(z, v - 1);
-	else { char t[80], *p = put_s(t, "No channel "); put_u(p, (uint32_t)v, 1, ' '); toast(t); }
+	else { char t[80], *p = put_s(t, ui_tr(TXT_HOME_NO_CHANNEL_PREFIX)); put_u(p, (uint32_t)v, 1, ' '); toast(t); }
 	home_live();
 }
 static void home_key(int k)
@@ -728,15 +729,15 @@ static void home_key(int k)
 		rv.sq = (uint8_t)(k == K_P2 ? (rv.sq < 9 ? rv.sq + 1 : 9) : (rv.sq ? rv.sq - 1 : 0));
 		ui_setting(SET_SQ)->v = rv.sq; settings_apply(SET_SQ);	// 1.1.3: kept across power-off (it wasn't)
 		home_pills();
-		if (radio_sq_now() != rv.sq) toast("This channel has its own squelch");	// 1.1.3: per-channel squelch wins
+		if (radio_sq_now() != rv.sq) toast(ui_tr(TXT_HOME_OWN_SQUELCH));	// 1.1.3: per-channel squelch wins
 		return;
 	case K_HASH: radio_scan(!radio_scanning()); home_live(); return;	// # scans (the SCAN pill shows it), as on the UV-32
 	case K_BACK: if (rv.scan) { radio_scan(0); home_live(); } return;	// 1.7 (PR #180, EA7JRS): Back stops the scan where it is, as PTT does
 	case K_STAR:
 		if (rv.scan) {		// *: this one out until power-off; * again within 3 s: for good (1.3)
-			if (skip_ms < 3000) { skip_ms = 999999; toast(radio_scan_skip_last() ? "Left out of scans for good" : "Skipped until off only"); return; }
+			if (skip_ms < 3000) { skip_ms = 999999; toast(radio_scan_skip_last() ? ui_tr(TXT_HOME_SCAN_PERMANENT_SKIP) : ui_tr(TXT_HOME_SCAN_TEMP_SKIP)); return; }
 			skip_ms = 0;
-			radio_scan_lockout(); home_live(); toast("Skipped. * again: for good");
+			radio_scan_lockout(); home_live(); toast(ui_tr(TXT_HOME_SCAN_SKIP_HINT));
 			return;
 		}
 		dual_star_arm(); return;		// * : A/B on release, monitor when held (star_tick)
@@ -745,7 +746,7 @@ static void home_key(int k)
 		if (rv.mode == 1 && dmr_call.dst && dmr_call.group && radio_is_vfo()) {
 			int ts = dmr_call.ts ? dmr_call.ts : ui_setting(SET_TS)->v + 1;
 			radio_set_dmr(1, ui_setting(SET_CC)->v, ts, dmr_call.dst);
-			char t[80], *p = put_s(t, "Talking to TG "); put_u(p, dmr_call.dst, 1, ' '); toast(t); home_live(); return;
+			char t[80], *p = put_s(t, ui_tr(TXT_HOME_TALKING_TG_PREFIX)); put_u(p, dmr_call.dst, 1, ' '); toast(t); home_live(); return;
 		}
 		sk2_action(); return;
 	case K_SK1 + 100: return;
@@ -790,16 +791,16 @@ void ui_crash_screen(uint32_t vec, uint32_t pc)
 	const color_t bk = RGB(0, 0, 0), dim = RGB(170, 180, 190);
 	char t[80], *p;
 	gfx_fill(0, 0, 240, 320, bk);
-	gfx_text_c(&f_med, SAFE_W / 2, 56, "WaveX stopped", RGB(255, 69, 58), bk);
-	p = put_s(t, "Error "); p = put_u(p, vec, 1, ' '); p = put_s(p, " at ");
+	gfx_text_c(&f_med, SAFE_W / 2, 56, ui_tr(TXT_CRASH_STOPPED), RGB(255, 69, 58), bk);
+	p = put_s(t, ui_tr(TXT_CRASH_ERROR_PREFIX)); p = put_u(p, vec, 1, ' '); p = put_s(p, ui_tr(TXT_CRASH_AT));
 	for (int i = 28; i >= 0; i -= 4) *p++ = hx[(pc >> i) & 15];
 	*p = 0;
 	gfx_text_c(&f_small, SAFE_W / 2, 104, t, RGB(255, 255, 255), bk);
 	gfx_text_c(&f_tiny, SAFE_W / 2, 130, "WaveX " WAVEX_VERSION, dim, bk);
-	gfx_text_c(&f_small, SAFE_W / 2, 170, "Turn the radio off", RGB(255, 255, 255), bk);
-	gfx_text_c(&f_small, SAFE_W / 2, 192, "and on again", RGB(255, 255, 255), bk);
-	gfx_text_c(&f_tiny, SAFE_W / 2, 240, "A photo of this screen helps", dim, bk);
-	gfx_text_c(&f_tiny, SAFE_W / 2, 257, "us fix it: wavexradio.com", dim, bk);
+	gfx_text_c(&f_small, SAFE_W / 2, 170, ui_tr(TXT_CRASH_REBOOT_1), RGB(255, 255, 255), bk);
+	gfx_text_c(&f_small, SAFE_W / 2, 192, ui_tr(TXT_CRASH_REBOOT_2), RGB(255, 255, 255), bk);
+	gfx_text_c(&f_tiny, SAFE_W / 2, 240, ui_tr(TXT_CRASH_PHOTO_1), dim, bk);
+	gfx_text_c(&f_tiny, SAFE_W / 2, 257, ui_tr(TXT_CRASH_PHOTO_2), dim, bk);
 }
 
 void ui_key(int k)
@@ -809,7 +810,7 @@ void ui_key(int k)
 	if (screen == S_PIN) {
 		switch (pin_key(k)) {
 		case PIN_CANCEL: screen = S_SETTINGS; settings_draw(); break;
-		case PIN_SAVED: screen = S_SETTINGS; settings_draw(); toast("PIN set"); break;
+		case PIN_SAVED: screen = S_SETTINGS; settings_draw(); toast(ui_tr(TXT_SET_MSG_PIN_SET)); break;
 		case PIN_UNLOCKED: ui_open_home(); break;
 		case PIN_STAY: break;
 		}
@@ -837,7 +838,7 @@ static void ui_key2(int k)
 		int ls = long_setting(k);
 		if (ls >= 0 && ui_setting(ls)->v == 10 && keys11_key(k)) return;
 		if (ls >= 0 && (k == K_SK1 || k == K_SK2) && ui_setting(ls)->v == ACT_PTTB && keys11_key(k)) return;	// (PR #204)
-		if (k != K_BACK) toast(ls >= 0 && ui_setting(ls)->v == 10 ? "Hold it to unlock" : "Hold Back to unlock");
+		if (k != K_BACK) toast(ls >= 0 && ui_setting(ls)->v == 10 ? ui_tr(TXT_HOME_HOLD_UNLOCK) : ui_tr(TXT_HOME_BACK_UNLOCK));
 		return;
 	}
 	if (keys11_key(k)) return;
@@ -860,9 +861,9 @@ static void text_banner(const char *msg, uint32_t from, int dmr)	// (dmr: a DMR 
 	gfx_round(2, 2, SAFE_W - 4, 76, 16, bg, C_BG);
 	gfx_round(12, 10, 26, 26, 7, C_GREEN, bg);
 	gfx_icon(15, 13, icons_small[IC_CHAT], ICON_SMALL, C_WHITE, C_GREEN);
-	gfx_text(&f_tiny, 46, 15, "MESSAGES", C_DIM, bg);
-	gfx_text_r(&f_tiny, SAFE_W - 14, 15, "now", C_DIM, bg);
-	p = put_s(t, "From "); if (dmr) put_caller(p, from, 0); else put_u(p, from, 1, ' ');
+	gfx_text(&f_tiny, 46, 15, ui_tr(TXT_APP_MESSAGES), C_DIM, bg);
+	gfx_text_r(&f_tiny, SAFE_W - 14, 15, ui_tr(TXT_UI_NOW), C_DIM, bg);
+	p = put_s(t, ui_tr(TXT_UI_FROM_PREFIX)); if (dmr) put_caller(p, from, 0); else put_u(p, from, 1, ' ');
 	gfx_text(&f_small, 14, 36, t, C_TEXT, bg);
 	text_fit(&f_small, 14, 55, msg, C_DIM, bg, SAFE_W - 14);
 	active_toast.remaining_ms = 5000;
@@ -899,7 +900,7 @@ void ui_tick_activity(uint32_t ms)
 	// 1.1.2: unlocking works on every screen (auto-lock can lock in a menu, where only Home took the hold: issue #54)
 	if (raw_key == K_BACK && (screen == S_HOME || key_lock) && !lock_fired && (raw_ms += ms) >= 1500) {
 		lock_fired = 1; key_lock = !key_lock;
-		status_bar(); toast(key_lock ? "Keys locked" : "Keys unlocked");
+		status_bar(); toast(key_lock ? ui_tr(TXT_HOME_KEYS_LOCKED) : ui_tr(TXT_HOME_KEYS_UNLOCKED));
 	}
 	if (screen == S_APP && app_id == A_GAME) games_tick(ms);
 	if (screen == S_APP && app_id == A_TONE) tone_tick(ms); else radio_tone_find(0);	// (the finder only while its app is up)
@@ -922,9 +923,9 @@ void ui_tick_radio_feedback(uint32_t ms)
 		else { if (rx_ms >= 1000 && !rv.tx && ui_setting(SET_ENDBEEP)->v) { beep_tone(1200, 70); beep_done(); } rx_ms = 0; }
 		uint32_t lim = tot_s[ui_setting(SET_TOT)->v];
 		if (!rv.tx) warned = 0;
-		else if (lim && !warned && radio_tx_seconds() + 10 >= lim) { warned = 1; toast("TX limit in 10 s"); }
+		else if (lim && !warned && radio_tx_seconds() + 10 >= lim) { warned = 1; toast(ui_tr(TXT_HOME_TX_LIMIT)); }
 	}
-	{ static uint32_t off_seq; if (dmr_offer_seq != off_seq) { off_seq = dmr_offer_seq; if (dmr_offer[0]) { char w[80], *q = put_s(w, "Channel shared: "); for (int i = 0; i < 14 && dmr_offer[i] && dmr_offer[i] != '|'; i++) *q++ = dmr_offer[i]; *q = 0; toast(w); chime(); } } }
+	{ static uint32_t off_seq; if (dmr_offer_seq != off_seq) { off_seq = dmr_offer_seq; if (dmr_offer[0]) { char w[80], *q = put_s(w, ui_tr(TXT_UI_CHANNEL_SHARED_PREFIX)); for (int i = 0; i < 14 && dmr_offer[i] && dmr_offer[i] != '|'; i++) *q++ = dmr_offer[i]; *q = 0; toast(w); chime(); } } }
 	{	// Share position: 1 s after a DMR transmission ends, at most every 2 minutes
 		static int was_tx; static uint32_t wait_ms, since_ms = 120000;
 		if (since_ms < 120000) since_ms += ms;
@@ -946,7 +947,7 @@ void ui_tick_idle(uint32_t ms)
 		static const uint32_t al[] = { 0, 60000, 120000, 300000, 600000 };
 		idle_key_ms += ms;
 		uint32_t lim = al[ui_setting(SET_AUTOLOCK)->v % 5];
-		if (lim && !key_lock && idle_key_ms > lim && screen != S_PIN) { key_lock = 1; if (screen == S_HOME) { status_bar(); toast("Keys locked"); } }
+		if (lim && !key_lock && idle_key_ms > lim && screen != S_PIN) { key_lock = 1; if (screen == S_HOME) { status_bar(); toast(ui_tr(TXT_HOME_KEYS_LOCKED)); } }
 	}
 	morse_elapsed(ms); channel_name_elapsed(ms);
 	morse_tick(ms);
@@ -1030,7 +1031,7 @@ static void receiver_display_update(ui_receiver_display_t *seen)
 		}
 		if (screen == S_APP && app_id == A_SCAN) scan_draw_part(0);
 		if (rv.tx != seen->tx) {		// a transmission ended by itself (TX limit)
-			if (!rv.tx && screen == S_HOME) { home_live(); if (radio_tx_why()[0]) toast(radio_tx_why()); }
+			if (!rv.tx && screen == S_HOME) { home_live(); if (radio_tx_why()[0]) toast(ui_tr_radio_notice(radio_tx_why())); }
 			seen->tx = rv.tx;
 		}
 		seen->level = rv.level; seen->rx = rv.rx; seen->src = rv.src; seen->tg = rv.tg; strcpy(seen->name, rv.name); seen->hz = rv.hz;
@@ -1120,11 +1121,11 @@ static void missed_call_tick(void)
 			call_log_missed(pc_src);
 			if (screen == S_HOME) status_bar();	// (first: the banner goes over its top)
 			if (screen != S_PIN && screen != S_PC) {
-				char w[80], *q = put_s(w, "From "); q = put_caller(q, pc_src, 0); q = put_s(q, "   "); time_text(q);
+				char w[80], *q = put_s(w, ui_tr(TXT_UI_FROM_PREFIX)); q = put_caller(q, pc_src, 0); q = put_s(q, "   "); time_text(q);
 				gfx_round(2, 2, SAFE_W - 4, 60, 16, C_GROUP, C_BG);
 				gfx_round(12, 10, 26, 26, 7, C_ORANGE, C_GROUP);
 				gfx_icon(15, 13, icons_small[IC_PHONE], ICON_SMALL, C_WHITE, C_ORANGE);
-				gfx_text(&f_tiny, 46, 15, "MISSED PRIVATE CALL", C_DIM, C_GROUP);
+				gfx_text(&f_tiny, 46, 15, ui_tr(TXT_HOME_MISSED_PRIVATE_CALL), C_DIM, C_GROUP);
 				text_fit(&f_small, 14, 38, w, C_TEXT, C_GROUP, SAFE_W - 14);
 				active_toast.remaining_ms = 5000;
 			}

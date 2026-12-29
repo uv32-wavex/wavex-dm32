@@ -20,10 +20,10 @@ int pin_requires_unlock(void) { return !pin.phase; }
 // Forgotten: the PC page's "Reset settings" clears it ----
 void pin_part(void)		// what changes as digits are typed: each part painted whole, nothing cleared first
 {
-	const char *q = pin.phase == 1 ? "Choose a 4-digit PIN" : pin.phase == 2 ? "Type it again" : "Enter your PIN";
+	const char *q = pin.phase == 1 ? ui_tr(TXT_PIN_CHOOSE) : pin.phase == 2 ? ui_tr(TXT_PIN_REPEAT) : ui_tr(TXT_PIN_ENTER);
 	gfx_text_box(&f_med, 0, 122, SAFE_W, 28, (SAFE_W - gfx_text_w(&f_med, q)) / 2, 2, q, C_TEXT, C_BG);
 	for (int i = 0; i < 4; i++) gfx_round(56 + i * 30, 170, 18, 18, 9, i < pin.count ? C_TEXT : C_SEP, C_BG);	// (a dot over itself)
-	const char *h = pin.phase ? "Back: cancel" : "Back: delete a digit";
+	const char *h = pin.phase ? ui_tr(TXT_PIN_CANCEL_HINT) : ui_tr(TXT_PIN_DELETE_HINT);
 	gfx_text_box(&f_tiny, 0, 268, SAFE_W, 18, (SAFE_W - gfx_text_w(&f_tiny, h)) / 2, 2, h, C_DIM, C_BG);
 	gfx_fill(0, 286, SAFE_W, SAFE_H - 286, C_BG);	// (a toast's place)
 }
@@ -48,11 +48,11 @@ ui_pin_result_t pin_key(int k)
 	pin.attempt[4] = 0; pin.count = 0;
 	if (pin.phase == 1) { memcpy(pin.first, pin.attempt, 5); pin.phase = 2; pin_part(); return PIN_STAY; }
 	if (pin.phase == 2) {
-		if (memcmp(pin.first, pin.attempt, 4)) { pin.phase = 1; pin_part(); ui_toast("They didn't match: again"); return PIN_STAY; }
+		if (memcmp(pin.first, pin.attempt, 4)) { pin.phase = 1; pin_part(); ui_toast(ui_tr(TXT_PIN_MISMATCH)); return PIN_STAY; }
 		saved.x[200] = 0xA5; memcpy(&saved.x[201], pin.attempt, 4); *slot(SET_PIN) = 1; settings_dirty();
 		pin.phase = 0; return PIN_SAVED;
 	}
 	if (!memcmp(&saved.x[201], pin.attempt, 4)) { return PIN_UNLOCKED; }
-	pin_part(); ui_toast("Wrong PIN");
+	pin_part(); ui_toast(ui_tr(TXT_PIN_WRONG));
 	return PIN_STAY;
 }

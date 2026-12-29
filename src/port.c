@@ -30,7 +30,6 @@ void net_out(const uint8_t *p, int n) { if (port_mode() == PORT_NET) port_write(
 #define IRQ_UART0 12
 #define U_IER(b)  REG((b) + 0x04)
 #define U_IIR(b)  REG((b) + 0x08)
-const char *const port_names[PORT_N] = { "PC link", "Hotspot", "KISS TNC", "CAT", "NMEA out", "Network" };
 
 #define RXN 2048
 static uint8_t rx[RXN];

@@ -20,6 +20,7 @@
 #include "rf.h"
 #include "route.h"
 #include "ui.h"
+#include "language.h"
 
 static const uint32_t spans[] = { 5000, 12500, 25000, 50000, 100000 };	// the step between points; 41 points
 static const char *const span_names[] = { "100 kHz", "250 kHz", "500 kHz", "1 MHz", "2 MHz" };	// half the width
@@ -130,19 +131,19 @@ static void scope_info(void)
 	p = put_freq(t, sc_hz(sc_mk), 4); p = put_s(p, "   ");
 	if (sc_have) { p = put_slevel(p, d); p = put_s(p, "  "); p = put_fix(p, d, 0); put_s(p, " dBm"); } else put_s(p, "...");
 	gfx_text_c(&f_small, SAFE_W / 2, 214, t, sc_have && sc_seg(d) >= 0 ? s_col[sc_seg(d)] : C_TEXT, C_BG);
-	p = put_s(t, sc_pause ? "PAUSED  +/- " : "+/- "); p = put_s(p, span_names[span_i]);
-	if (!sc_pause) { p = put_s(p, "  noise "); p = put_slevel(p, sc_noise); }
-	p = put_s(p, "  "); p = put_u(p, (uint32_t)n, 1, ' '); put_s(p, n == 1 ? " signal" : " signals");
+	p = put_s(t, sc_pause ? ui_tr(TXT_SCOPE_PAUSED) : "+/- "); p = put_s(p, span_names[span_i]);
+	if (!sc_pause) { p = put_s(p, ui_tr(TXT_SCOPE_NOISE_PREFIX)); p = put_slevel(p, sc_noise); }
+	p = put_s(p, "  "); p = put_u(p, (uint32_t)n, 1, ' '); put_s(p, n == 1 ? ui_tr(TXT_SCOPE_SIGNAL_SUFFIX) : ui_tr(TXT_SCOPE_SIGNALS_SUFFIX));
 	gfx_text_c(&f_tiny, SAFE_W / 2, 234, t, sc_pause ? C_ORANGE : C_DIM, C_BG);
 }
 static void scope_draw_part(int full)
 {
 	if (full) {
-		app_title("Scope");
+		app_title(ui_tr(TXT_SCOPE_TITLE));
 		gfx_round(CARD_X, SC_Y - 4, CARD_W, WF_Y + WF_ROWS + 6 - (SC_Y - 4), 12, C_CARD, C_BG);
-		gfx_text_c(&f_tiny, SAFE_W / 2, 254, "* # knob: marker   OK: listen there", C_DIM, C_BG);
-		gfx_text_c(&f_tiny, SAFE_W / 2, 270, "P1 P2: signals   1 3: width   5: center", C_DIM, C_BG);
-		gfx_text_c(&f_tiny, SAFE_W / 2, 286, "Up Dn: move   0: pause", C_DIM, C_BG);
+		gfx_text_c(&f_tiny, SAFE_W / 2, 254, ui_tr(TXT_SCOPE_MARKER_KEYS), C_DIM, C_BG);
+		gfx_text_c(&f_tiny, SAFE_W / 2, 270, ui_tr(TXT_SCOPE_SPAN_KEYS), C_DIM, C_BG);
+		gfx_text_c(&f_tiny, SAFE_W / 2, 286, ui_tr(TXT_SCOPE_MOVE_KEYS), C_DIM, C_BG);
 		scope_waterfall();
 	}
 	scope_bars();
@@ -237,9 +238,9 @@ static void hunt_render(int full)
 {
 	char t[80], *p;
 	if (full) {
-		app_title("Hunt");
-		gfx_text_c(&f_tiny, SAFE_W / 2, 278, hunt_mode ? "#: find mode   *: reset peak" : "OK 1-6: listen   *: clear   #: fox hunt", C_DIM, C_BG);	// 1.7: two lines, "att" written out
-		gfx_text_c(&f_tiny, SAFE_W / 2, 293, "0: attenuator (for close by)", C_DIM, C_BG);
+		app_title(ui_tr(TXT_HUNT_TITLE));
+		gfx_text_c(&f_tiny, SAFE_W / 2, 278, hunt_mode ? ui_tr(TXT_HUNT_FOX_KEYS) : ui_tr(TXT_HUNT_FIND_KEYS), C_DIM, C_BG);	// 1.7: two lines, "att" written out
+		gfx_text_c(&f_tiny, SAFE_W / 2, 293, ui_tr(TXT_HUNT_ATT_HINT), C_DIM, C_BG);
 	}
 	// 1.5: the card once; what changes is painted in place, each pixel once (it was cleared each time: issue #74)
 	if (full) gfx_round(CARD_X, 52, CARD_W, 210, 14, C_CARD, C_BG);
@@ -267,11 +268,11 @@ static void hunt_render(int full)
 				gfx_row(14, y, row, 192);
 			}
 		}
-		p = put_s(t, "Peak "); p = put_s(p, fox_peak < 0 ? "-" : ""); p = put_u(p, (uint32_t)(fox_peak < 0 ? -fox_peak : fox_peak), 1, ' '); put_s(p, " dBm");
+		p = put_s(t, ui_tr(TXT_HUNT_PEAK_PREFIX)); p = put_s(p, fox_peak < 0 ? "-" : ""); p = put_u(p, (uint32_t)(fox_peak < 0 ? -fox_peak : fox_peak), 1, ' '); put_s(p, " dBm");
 		gfx_text_box(&f_small, 14, 198, 192, 22, SAFE_W / 2 - gfx_text_w(&f_small, t) / 2 - 14, 2, t, C_TEXT, C_CARD);
 		return;
 	}
-	{ const char *h = hunt_fine ? (rf_atten_on() ? "FINE SWEEP  ATT" : "FINE SWEEP") : (rf_atten_on() ? "SWEEPING VHF + UHF  ATT" : "SWEEPING VHF + UHF"); gfx_text_box(&f_tiny, 14, 56, 192, 16, 0, 2, h, C_DIM, C_CARD); }
+	{ const char *h = hunt_fine ? (rf_atten_on() ? ui_tr(TXT_HUNT_FINE_ATT) : ui_tr(TXT_HUNT_FINE)) : (rf_atten_on() ? ui_tr(TXT_HUNT_SWEEP_ATT) : ui_tr(TXT_HUNT_SWEEP)); gfx_text_box(&f_tiny, 14, 56, 192, 16, 0, 2, h, C_DIM, C_CARD); }
 	int done = hunt_fine ? (int)HUNT_WINS : hunt_win, dw = done * 190 / (int)HUNT_WINS;
 	if (dw > 0) gfx_fill(15, 76, dw, 6, C_CYAN);
 	if (dw < 190) gfx_fill(15 + dw, 76, 190 - dw, 6, C_GROUP);
@@ -279,15 +280,15 @@ static void hunt_render(int full)
 	if (hunt_found > -200) {
 		p = put_freq(t, hunt_found_hz, 4); put_s(p, " MHz");
 		it[0] = (gfx_item_t){ &f_med, (int16_t)(SAFE_W / 2 - gfx_text_w(&f_med, t) / 2), 110, C_TEXT, t };
-		p = put_s(t2, hunt_found < 0 ? "-" : ""); p = put_u(p, (uint32_t)(hunt_found < 0 ? -hunt_found : hunt_found), 1, ' '); put_s(p, " dBm, strongest heard");
+		p = put_s(t2, hunt_found < 0 ? "-" : ""); p = put_u(p, (uint32_t)(hunt_found < 0 ? -hunt_found : hunt_found), 1, ' '); put_s(p, ui_tr(TXT_HUNT_STRONGEST_SUFFIX));
 		it[1] = (gfx_item_t){ &f_small, (int16_t)(SAFE_W / 2 - gfx_text_w(&f_small, t2) / 2), 146, hunt_found > -90 ? C_GREEN : C_DIM, t2 }; n = 2;
 	} else if (hunt_best > -100) {		// something well over the noise already
-		p = put_s(t, "Strongest so far "); put_freq(p, hunt_best_hz, 3);
+		p = put_s(t, ui_tr(TXT_HUNT_STRONGEST_PREFIX)); put_freq(p, hunt_best_hz, 3);
 		it[0] = (gfx_item_t){ &f_small, (int16_t)(SAFE_W / 2 - gfx_text_w(&f_small, t) / 2), 120, C_ORANGE, t };
-	} else it[0] = (gfx_item_t){ &f_small, (int16_t)(SAFE_W / 2 - gfx_text_w(&f_small, "Waiting for a nearby radio") / 2), 120, C_DIM, "Waiting for a nearby radio" };
+	} else it[0] = (gfx_item_t){ &f_small, (int16_t)(SAFE_W / 2 - gfx_text_w(&f_small, ui_tr(TXT_HUNT_WAITING)) / 2), 120, C_DIM, ui_tr(TXT_HUNT_WAITING) };
 	gfx_text_panel(10, 100, 200, 70, C_CARD, it, n);
 	if (hunt_n) {				// 1.5: the list, each box painted once (it covers the two lines below)
-		gfx_text_box(&f_tiny, 14, 182, 192, 16, 0, 0, "Found, strongest first", C_DIM, C_CARD);
+		gfx_text_box(&f_tiny, 14, 182, 192, 16, 0, 0, ui_tr(TXT_HUNT_FOUND_ORDER), C_DIM, C_CARD);
 		for (int i = 0; i < 6; i++) {		// the key's digit dim, then the frequency and the reading
 			char n[2] = { (char)('1' + i), 0 }, c[32], *q = c;
 			int x = 14 + (i & 1) * 96, y = 198 + (i >> 1) * 16, d = i < hunt_n ? hunt_list[i].dbm : 0;
@@ -297,8 +298,8 @@ static void hunt_render(int full)
 			gfx_text_panel(x, y, 96, 16, C_CARD, it, i < hunt_n ? 2 : 0);
 		}
 	} else if (full) {
-		gfx_text_c(&f_tiny, SAFE_W / 2, 190, "Key up a radio close by: it shows", C_DIM, C_CARD);
-		gfx_text_c(&f_tiny, SAFE_W / 2, 206, "here as the strongest signal", C_DIM, C_CARD);
+		gfx_text_c(&f_tiny, SAFE_W / 2, 190, ui_tr(TXT_HUNT_HELP_1), C_DIM, C_CARD);
+		gfx_text_c(&f_tiny, SAFE_W / 2, 206, ui_tr(TXT_HUNT_HELP_2), C_DIM, C_CARD);
 	}
 }
 static void hunt_tick(void)		// a sweep finished: the next window, then the fine sweep round the best
@@ -349,7 +350,7 @@ static void detect_try(void)
 	det_ms = 0; det_proof0 = det_proof(det_modes[det_i]); det_bursts = dmr_stats.bursts;
 	if (ui_screen_current() == S_HOME) home_live();
 }
-static void detect_start(void) { det_i = 0; ui_toast("Finding the mode..."); detect_try(); }
+static void detect_start(void) { det_i = 0; ui_toast(ui_tr(TXT_HUNT_DETECT_MODE)); detect_try(); }
 void hunt_detection_tick(uint32_t ms)
 {
 	if (det_i < 0) return;
@@ -357,9 +358,9 @@ void hunt_detection_tick(uint32_t ms)
 	if (pr < det_proof0) det_proof0 = pr;		// the decoder started over after the mode change: its counts from 0
 	if ((det_ms += ms) < 800) return;
 	int got = det_modes[det_i] == 1 ? dmr_stats.bursts - det_bursts >= 4 || dmr_call.active : pr - det_proof0 >= 2;
-	if (got) { char t[80], *p = put_s(t, "Found: "); put_s(p, v_mode[det_modes[det_i]]); ui_toast(t); det_i = -1; return; }
+	if (got) { char t[80], *p = put_s(t, ui_tr(TXT_HUNT_MODE_FOUND)); put_s(p, ui_setting_value(SET_MODE, det_modes[det_i])); ui_toast(t); det_i = -1; return; }
 	if (++det_i < (int)sizeof det_modes) { detect_try(); return; }
-	det_i = -1; ui_setting(SET_MODE)->v = 0; settings_apply(SET_MODE); if (ui_screen_current() == S_HOME) home_live(); ui_toast("No digital mode found: FM");
+	det_i = -1; ui_setting(SET_MODE)->v = 0; settings_apply(SET_MODE); if (ui_screen_current() == S_HOME) home_live(); ui_toast(ui_tr(TXT_HUNT_MODE_FM));
 }
 
 
@@ -378,12 +379,12 @@ void hunt_key(int k)
 	if (k == K_STAR && hunt_mode) { fox_peak = -200; hunt_render(0); return; }
 	if (k == K_OK && !hunt_mode && hunt_found > -200) { hunt_listen(hunt_found_hz); return; }
 	if (k >= K_1 && k <= K_6 && !hunt_mode && k - K_1 < hunt_n) { hunt_listen(hunt_list[k - K_1].hz); return; }	// 1.5
-	if (k == K_STAR && !hunt_mode && hunt_n) { hunt_n = 0; hunt_render(1); ui_toast("List cleared"); return; }
+	if (k == K_STAR && !hunt_mode && hunt_n) { hunt_n = 0; hunt_render(1); ui_toast(ui_tr(TXT_HUNT_LIST_CLEARED)); return; }
 	if (k == K_0) {				// 1.5 (Discord, Eric): the attenuator, for a strong transmitter close by
 		rf_atten(!rf_atten_on());
 		if (hunt_mode) rf_quick_tune(rv.hz);	// (the sweep takes it at its next step)
 		fox_peak = -200;
-		ui_toast(rf_atten_on() ? "Attenuator on: for close by" : "Attenuator off");
+		ui_toast(rf_atten_on() ? ui_tr(TXT_HUNT_ATT_ON) : ui_tr(TXT_HUNT_ATT_OFF));
 		hunt_render(1);
 		return;
 	}

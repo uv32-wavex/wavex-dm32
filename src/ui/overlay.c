@@ -7,8 +7,10 @@
 void toast_show(ui_toast_t *toast, int home, const char *s, color_t c)	// a toast in a colour (the mode button: the mode's own)
 {
 	// 1.3: a message too long for one line of the small type goes on two lines of the tiny one (it was cut off at both ends)
-	char l1[80], l2[80];
-	strncpy(l1, s, 79); l1[79] = 0; l2[0] = 0;
+	char l1[80] = {0}, l2[80];
+	int n = utf8_prefix_len(s, (int)sizeof l1 - 1);
+	memcpy(l1, s, n);
+	l2[0] = 0;
 	if (s != toast->text) memcpy(toast->text, l1, sizeof toast->text);
 	toast->color = c; toast->sequence++;
 	int room = home ? 196 : SAFE_W - 24;

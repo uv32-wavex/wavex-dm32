@@ -12,6 +12,7 @@
 #include "settings.h"
 #include "tick.h"
 #include "ui.h"
+#include "language.h"
 
 static struct {
 	uint32_t seconds_acc, stopwatch_ms, stopwatch_refresh_ms;
@@ -122,21 +123,21 @@ static void clock_set_draw(int full)
 {
 	char t[24];
 	if (full) {
-		app_title("Set the time");
+		app_title(ui_tr(TXT_CLOCK_SET));
 		gfx_round(CARD_X, 56, CARD_W, 116, 14, C_CARD, C_BG);
-		gfx_text_c(&f_tiny, SAFE_W / 2, 182, "Your local time, then the date:", C_DIM, C_BG);
-		gfx_text_c(&f_tiny, SAFE_W / 2, 198, "hour, minute, day, month, year", C_DIM, C_BG);
-		gfx_text_c(&f_tiny, SAFE_W / 2, 222, "OK: set (the time alone will do)", C_DIM, C_BG);
-		gfx_text_c(&f_tiny, SAFE_W / 2, 238, "*: delete   Up: back to the clock", C_DIM, C_BG);
-		gfx_text_c(&f_tiny, SAFE_W / 2, 270, "The GPS sets it by itself", C_DIM, C_BG);
-		gfx_text_c(&f_tiny, SAFE_W / 2, 286, "when it has the time", C_DIM, C_BG);
+		gfx_text_c(&f_tiny, SAFE_W / 2, 182, ui_tr(TXT_CLOCK_LOCAL_HINT), C_DIM, C_BG);
+		gfx_text_c(&f_tiny, SAFE_W / 2, 198, ui_tr(TXT_CLOCK_INPUT_ORDER), C_DIM, C_BG);
+		gfx_text_c(&f_tiny, SAFE_W / 2, 222, ui_tr(TXT_CLOCK_SET_HINT), C_DIM, C_BG);
+		gfx_text_c(&f_tiny, SAFE_W / 2, 238, ui_tr(TXT_CLOCK_DELETE_HINT), C_DIM, C_BG);
+		gfx_text_c(&f_tiny, SAFE_W / 2, 270, ui_tr(TXT_CLOCK_GPS_AUTO), C_DIM, C_BG);
+		gfx_text_c(&f_tiny, SAFE_W / 2, 286, ui_tr(TXT_CLOCK_GPS_TIME), C_DIM, C_BG);
 	}
 	char d[16];		// the time and the date typed so far, in one panel painted whole (it is drawn every second)
 	for (int i = 0; i < 4; i++) t[i + (i >= 2)] = i < clock.digits_entered ? clock.digits[i] : '-';
 	t[2] = ':'; t[5] = 0;
 	for (int i = 0; i < 6; i++) d[i + i / 2] = 4 + i < clock.digits_entered ? clock.digits[4 + i] : '-';
 	d[2] = d[5] = '/'; d[8] = 0;
-	{ static const char dmy[] = "day / month / year";
+	{ const char *dmy = ui_tr(TXT_CLOCK_DMY);
 	  gfx_item_t it[3] = { { &f_freq, (int16_t)(SAFE_W / 2 - gfx_text_w(&f_freq, t) / 2), 66, clock.digits_entered >= 4 ? C_TEXT : C_ORANGE, t },
 			       { &f_med, (int16_t)(SAFE_W / 2 - gfx_text_w(&f_med, d) / 2), 122, clock.digits_entered > 4 ? (clock.digits_entered == 10 ? C_TEXT : C_ORANGE) : C_DIM, d },
 			       { &f_tiny, (int16_t)(SAFE_W / 2 - gfx_text_w(&f_tiny, dmy) / 2), 150, C_DIM, dmy } };
@@ -192,45 +193,56 @@ static int clock_set_apply(void)	// the local time typed, to UTC
 	return ok;
 }
 // a centred line of text painted once over the full width (issue #74: no clearing first)
+// Localize the displayed date; the keypad's day/month/year input order stays unchanged.
+static char *clock_date_text(char *p, int year, int month, int day)
+{
+    static const ui_text_id_t mon[12] = { TXT_CLOCK_JAN, TXT_CLOCK_FEB, TXT_CLOCK_MAR, TXT_CLOCK_APR, TXT_CLOCK_MAY, TXT_CLOCK_JUN, TXT_CLOCK_JUL, TXT_CLOCK_AUG, TXT_CLOCK_SEP, TXT_CLOCK_OCT, TXT_CLOCK_NOV, TXT_CLOCK_DEC };
+    if (ui_language_get() == UI_LANG_HU) {
+        p = put_u(p, (uint32_t)year, 4, '0'); p = put_s(p, ". ");
+        p = put_s(p, ui_tr(mon[(month + 11) % 12])); *p++ = ' ';
+        p = put_u(p, (uint32_t)day, 1, ' '); return put_s(p, ".");
+    }
+    p = put_u(p, (uint32_t)day, 1, ' '); *p++ = ' ';
+    p = put_s(p, ui_tr(mon[(month + 11) % 12])); *p++ = ' ';
+    return put_u(p, (uint32_t)year, 4, '0');
+}
 static void clock_rtc_draw(int full)	// 1.7 (Eric, PR #157): Up: the radio's clock set from the GPS, the two compared
 {
 	char t[40], *p;
 	if (full) {
-		app_title("Radio's clock");
-		line_c(&f_tiny, 236, 16, 238, "It keeps the time while the radio is off", C_DIM);
-		line_c(&f_tiny, 258, 24, 262, "OK: set it from the GPS   Back: cancel", C_DIM);
+		app_title(ui_tr(TXT_CLOCK_RTC));
+		line_c(&f_tiny, 236, 16, 238, ui_tr(TXT_CLOCK_RTC_OFF), C_DIM);
+		line_c(&f_tiny, 258, 24, 262, ui_tr(TXT_CLOCK_RTC_HINT), C_DIM);
 		clock.rtc_ok = (uint8_t)board_rtc_read(clock.rtc_now); clock.rtc_refresh_ms = 0;
 	}
 	int ready = clock_gps_ready(), y, mo, d;
 	if (clock.time_known) { p = put_u(t, rv.hour, 2, '0'); *p++ = ':'; p = put_u(p, rv.minute, 2, '0'); *p++ = ':'; put_u(p, gps.second, 2, '0'); } else put_s(t, "--:--:--");	// (24 h, as the RTC keeps it)
 	line_c(&f_freq, 52, 44, 56, t, C_TEXT);
-	static const char *const mon[12] = { "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" };
-	if (clock.day) { p = put_u(t, clock.day, 1, ' '); *p++ = ' '; p = put_s(p, mon[(clock.month + 11) % 12]); *p++ = ' '; put_u(p, 2000u + clock.year, 4, '0'); } else put_s(t, "No date yet");
+	if (clock.day) clock_date_text(t, 2000 + clock.year, clock.month, clock.day); else put_s(t, ui_tr(TXT_CLOCK_NO_DATE));
 	line_c(&f_small, 96, 20, 96, t, C_TEXT);
-	line_c(&f_tiny, 116, 20, 118, ready ? "Local time from the GPS" : "Waiting for the GPS time", ready ? C_GREEN : C_ORANGE);
+	line_c(&f_tiny, 116, 20, 118, ready ? ui_tr(TXT_CLOCK_GPS_LOCAL) : ui_tr(TXT_CLOCK_WAIT_GPS), ready ? C_GREEN : C_ORANGE);
 	int ok = clock.rtc_ok && clock_rtc_date(clock.rtc_now, &y, &mo, &d);
 	if (ok) { p = put_u(t, clock.rtc_now[2], 2, '0'); *p++ = ':'; p = put_u(p, clock.rtc_now[1], 2, '0'); *p++ = ':'; put_u(p, clock.rtc_now[0], 2, '0'); } else put_s(t, "--:--:--");
 	line_c(&f_freq, 140, 44, 144, t, ok ? C_TEXT : C_DIM);
-	if (ok) { p = put_u(t, (uint32_t)d, 1, ' '); *p++ = ' '; p = put_s(p, mon[(mo + 11) % 12]); *p++ = ' '; put_u(p, (uint32_t)y, 4, '0'); } else put_s(t, clock.rtc_ok ? "Not set" : "Can't be read");
+	if (ok) clock_date_text(t, y, mo, d); else put_s(t, clock.rtc_ok ? ui_tr(TXT_CLOCK_NOT_SET) : ui_tr(TXT_CLOCK_READ_FAIL));
 	line_c(&f_small, 184, 20, 184, t, ok ? C_TEXT : C_DIM);
-	line_c(&f_tiny, 204, 20, 206, "In the radio's clock now", C_TEAL);
+	line_c(&f_tiny, 204, 20, 206, ui_tr(TXT_CLOCK_RTC_CURRENT), C_TEAL);
 }
 static void clock_part(int full)
 {
 	char t[80], *p;
 	if (clock.rtc_confirm) { clock_rtc_draw(full); return; }
 	if (clock.editing) { clock_set_draw(full); return; }
-	if (full) app_title("Clock");
+	if (full) app_title(ui_tr(TXT_PREF_HOURS));
 	time_text(t);
 	// issue #74: each line painted once with its background, not cleared first (the time redraws every second)
 	int w = gfx_text_w(&f_freq, t), x0 = (SAFE_W - w - (clock.time_known ? 30 : 0)) / 2;
 	char sx[4] = ""; if (clock.time_known) *put_u(sx, gps.second, 2, '0') = 0;	// the seconds
 	// 1.7: on the 12 h clock, AM or PM above the seconds (the big time alone didn't say which)
-	{ gfx_item_t it[3] = { { &f_freq, (int16_t)x0, 56, C_TEXT, t }, { &f_small, (int16_t)(x0 + w + 6), 74, C_DIM, sx }, { &f_tiny, (int16_t)(x0 + w + 7), 60, C_DIM, rv.hour < 12 ? "AM" : "PM" } };
+	{ gfx_item_t it[3] = { { &f_freq, (int16_t)x0, 56, C_TEXT, t }, { &f_small, (int16_t)(x0 + w + 6), 74, C_DIM, sx }, { &f_tiny, (int16_t)(x0 + w + 7), 60, C_DIM, rv.hour < 12 ? ui_tr(TXT_CLOCK_AM) : ui_tr(TXT_CLOCK_PM) } };
 	  gfx_text_panel(0, 56, SAFE_W, 44, C_BG, it, clock.time_known ? (ui_setting(SET_HOURS)->v ? 2 : 3) : 1); }
 	if (clock.time_known) {
-		static const char *mon[] = { "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" };
-		static const char *const wd[7] = { "Sat", "Sun", "Mon", "Tue", "Wed", "Thu", "Fri" };	// (1 Jan 2000 was a Saturday)
+		static const ui_text_id_t wd[7] = { TXT_CLOCK_SAT, TXT_CLOCK_SUN, TXT_CLOCK_MON, TXT_CLOCK_TUE, TXT_CLOCK_WED, TXT_CLOCK_THU, TXT_CLOCK_FRI };	// (1 Jan 2000 was a Saturday)
 		static const char *const std[] = { "HST", "AKST", "PST", "MST", "MST", "CST", "EST", "AST", "UTC", "GMT", "CET",
 			"EET", "MSK", "GST", "IST", "ICT", "CST", "AWST", "JST", "ACST", "AEST", "AEST", "NZST", "NST", "BRT", "AZOT", "SAST", "UTC" };
 		static const char *const sum[] = { "HST", "AKDT", "PDT", "MDT", "MST", "CDT", "EDT", "ADT", "UTC", "BST", "CEST",
@@ -239,35 +251,43 @@ static void clock_part(int full)
 		p = t;
 		if (clock.day) {
 			int32_t dn = days_from_civil(2000 + clock.year, clock.month, clock.day);
-			p = put_s(p, wd[((dn % 7) + 7) % 7]); *p++ = ' ';
-			p = put_u(p, clock.day, 1, ' '); *p++ = ' '; p = put_s(p, mon[(clock.month + 11) % 12]); p = put_s(p, " 20"); p = put_u(p, clock.year, 2, '0'); p = put_s(p, "  ");
-		} else p = put_s(p, "No date yet  ");
+			const char *weekday = ui_tr(wd[((dn % 7) + 7) % 7]);
+            if (ui_language_get() == UI_LANG_HU) {
+                p = clock_date_text(p, 2000 + clock.year, clock.month, clock.day);
+                p = put_s(p, ", "); p = put_s(p, weekday);
+            } else {
+                p = put_s(p, weekday); *p++ = ' ';
+                p = clock_date_text(p, 2000 + clock.year, clock.month, clock.day);
+            }
+            p = put_s(p, "  ");
+		} else p = put_s(p, ui_tr(TXT_CLOCK_NO_DATE_SP));
 		if (z == TZ_CUSTOM) put_utc_off(p, tz_custom()); else put_s(p, clock.dst ? sum[z] : std[z]);
-		line_c(&f_small, 100, 21, 102, t, C_DIM);
+		if (ui_language_get() != UI_LANG_EN && gfx_text_w(&f_small, t) > SAFE_W) line_c(&f_tiny, 100, 21, 104, t, C_DIM);
+		else line_c(&f_small, 100, 21, 102, t, C_DIM);
 		p = put_s(t, "UTC "); p = put_u(p, gps.hour, 2, '0'); *p++ = ':'; p = put_u(p, gps.minute, 2, '0'); *p++ = ':'; *put_u(p, gps.second, 2, '0') = 0;
 		line_c(&f_small, 121, 20, 121, t, C_TEXT);
 		// where it comes from, and how long it has run by itself
-		static const char *const src[6] = { "", "From the GPS", "From another station", "Set by hand", "From the radio's clock", "From FM radio (RDS)" };
+		const char *const src[6] = { "", ui_tr(TXT_CLOCK_SRC_GPS), ui_tr(TXT_CLOCK_SRC_STATION), ui_tr(TXT_CLOCK_SRC_MANUAL), ui_tr(TXT_CLOCK_SRC_RTC), ui_tr(TXT_CLOCK_SRC_RDS) };
 		p = put_s(t, src[gps.time_src < 6 ? gps.time_src : 0]);
 		uint32_t a = gps.time_age_s;
-		if (gps.time_src == GPS_TIME_GPS && a < 3) p = put_s(p, ", in step");
-		else if (a < 90) { p = put_s(p, ", "); p = put_u(p, a, 1, ' '); p = put_s(p, " s ago"); }
-		else if (a < 5400) { p = put_s(p, ", "); p = put_u(p, a / 60, 1, ' '); p = put_s(p, " min ago"); }
-		else { p = put_s(p, ", "); p = put_u(p, a / 3600, 1, ' '); p = put_s(p, " h ago"); }
+		if (gps.time_src == GPS_TIME_GPS && a < 3) p = put_s(p, ui_tr(TXT_CLOCK_IN_STEP));
+		else if (a < 90) { p = put_s(p, ", "); p = put_u(p, a, 1, ' '); p = put_s(p, ui_tr(TXT_TIME_AGO_S)); }
+		else if (a < 5400) { p = put_s(p, ", "); p = put_u(p, a / 60, 1, ' '); p = put_s(p, ui_tr(TXT_TIME_AGO_MIN)); }
+		else { p = put_s(p, ", "); p = put_u(p, a / 3600, 1, ' '); p = put_s(p, ui_tr(TXT_TIME_AGO_H)); }
 		*p = 0;
 		line_c(&f_tiny, 141, 15, 141, t, gps.time_src == GPS_TIME_GPS && a < 3 ? C_GREEN : C_ORANGE);
 	} else {
-		line_c(&f_small, 100, 21, 102, "No time yet", C_DIM);
-		line_c(&f_tiny, 121, 20, 124, "It comes from the GPS,", C_DIM);
-		line_c(&f_tiny, 141, 15, 141, "or press Down to type it", C_DIM);
+		line_c(&f_small, 100, 21, 102, ui_tr(TXT_CLOCK_NO_TIME), C_DIM);
+		line_c(&f_tiny, 121, 20, 124, ui_tr(TXT_CLOCK_FROM_GPS), C_DIM);
+		line_c(&f_tiny, 141, 15, 141, ui_tr(TXT_CLOCK_TYPE_TIME), C_DIM);
 	}
 	if (full) {
 		gfx_round(CARD_X, 162, CARD_W, 90, 14, C_CARD, C_BG);
-		gfx_text(&f_small, 16, 168, clock.timer_page ? "TIMER" : "STOPWATCH", C_DIM, C_CARD);
+		gfx_text(&f_small, 16, 168, clock.timer_page ? ui_tr(TXT_CLOCK_TIMER) : ui_tr(TXT_CLOCK_STOPWATCH), C_DIM, C_CARD);
 		// 1.7: the timer's keys on two lines (one was cut at both edges), each with its colon
-		gfx_text_c(&f_tiny, SAFE_W / 2, 260, clock.timer_page ? "0-9: minutes  OK: start/stop  *: clear" : "OK: start / stop   *: reset   #: timer", C_DIM, C_BG);
-		gfx_text_c(&f_tiny, SAFE_W / 2, 278, clock.timer_page ? "#: stopwatch   Down: set the time" : "Down: set the time by hand", C_DIM, C_BG);
-		gfx_text_c(&f_tiny, SAFE_W / 2, 294, "Up: the radio's clock from the GPS", C_DIM, C_BG);	// (PR #157)
+		gfx_text_c(&f_tiny, SAFE_W / 2, 260, clock.timer_page ? ui_tr(TXT_CLOCK_TIMER_HINT) : ui_tr(TXT_CLOCK_STOP_HINT), C_DIM, C_BG);
+		gfx_text_c(&f_tiny, SAFE_W / 2, 278, clock.timer_page ? ui_tr(TXT_CLOCK_TIMER_MODE) : ui_tr(TXT_CLOCK_MANUAL_HINT), C_DIM, C_BG);
+		gfx_text_c(&f_tiny, SAFE_W / 2, 294, ui_tr(TXT_CLOCK_SYNC_HINT), C_DIM, C_BG);	// (PR #157)
 	}
 	gfx_item_t sw = { &f_freq, 16, 190, C_TEXT, t };	// issue #74: painted once, not cleared first
 	if (clock.timer_page) {
@@ -294,7 +314,7 @@ int clock_confirm_key(int k)
 		if (clock.day && clock.year >= 24 && clock.year < 80) r = board_rtc_write((uint16_t)(days_from_civil(2000 + clock.year, clock.month, clock.day) + 10957), rv.hour, rv.minute, gps.second);
 	}
 	clock_part(1);
-	if (k == K_OK) ui_toast(!ready ? "Wait for the GPS time" : r == RTC_WRITE_IN_SYNC ? "The radio's clock is right" : r == RTC_WRITE_UPDATED ? "Radio's clock set" : "The radio's clock didn't take it");
+	if (k == K_OK) ui_toast(!ready ? ui_tr(TXT_CLOCK_WAIT_TIME) : r == RTC_WRITE_IN_SYNC ? ui_tr(TXT_CLOCK_RTC_RIGHT) : r == RTC_WRITE_UPDATED ? ui_tr(TXT_CLOCK_RTC_SET) : ui_tr(TXT_CLOCK_RTC_FAIL));
 	return 1;
 }
 
@@ -304,7 +324,7 @@ void clock_key(int k)
 		if (k >= K_0 && k <= K_9 && clock.digits_entered < 10) clock.digits[clock.digits_entered++] = (char)('0' + k - K_0);
 		else if (k == K_STAR && clock.digits_entered) clock.digits_entered--;
 		else if (k == K_UP || k == K_DOWN) { clock.editing = 0; clock_part(1); return; }
-		else if (k == K_OK) { if (clock_set_apply()) { clock.editing = 0; local_time(); clock.time_known = 1; status_bar(); clock_part(1); ui_toast("Time set"); return; } ui_toast(clock.digits_entered == 4 || clock.digits_entered == 10 ? "Not a time or a date" : "Type 4 or 10 digits"); }
+		else if (k == K_OK) { if (clock_set_apply()) { clock.editing = 0; local_time(); clock.time_known = 1; status_bar(); clock_part(1); ui_toast(ui_tr(TXT_CLOCK_TIME_SET)); return; } ui_toast(clock.digits_entered == 4 || clock.digits_entered == 10 ? ui_tr(TXT_CLOCK_INVALID) : ui_tr(TXT_CLOCK_DIGITS)); }
 		clock_part(0);
 		return;
 	}
@@ -329,7 +349,7 @@ void ui_tick_clock_app(uint32_t ms)
 {
 	if (ui_is_app(A_CLOCK) && clock.rtc_confirm && (clock.rtc_refresh_ms += ms) >= 1000) { clock.rtc_refresh_ms = 0; clock.rtc_ok = (uint8_t)board_rtc_read(clock.rtc_now); clock_part(0); }	// (PR #157)
 	if (clock.timer_running) {				// the countdown: at zero the alarm, whatever screen is up
-		if (clock.timer_ms <= ms) { clock.timer_ms = 0; clock.timer_running = 0; clock.alarm = 1; ui_toast("Timer done"); if (ui_is_app(A_CLOCK)) clock_part(0); }
+		if (clock.timer_ms <= ms) { clock.timer_ms = 0; clock.timer_running = 0; clock.alarm = 1; ui_toast(ui_tr(TXT_CLOCK_TIMER_DONE)); if (ui_is_app(A_CLOCK)) clock_part(0); }
 		else {
 			clock.timer_ms -= ms;
 			clock.timer_refresh_ms += ms;
@@ -338,7 +358,7 @@ void ui_tick_clock_app(uint32_t ms)
 	}
 	if (clock.alarm) {				// blink until a key on the clock (or 30 s)
 		clock.alarm_ms += ms;
-		if (clock.alarm_ms % 1000 < ms) { ui_toast("Timer done"); backlight((clock.alarm_ms / 1000) & 1); }
+		if (clock.alarm_ms % 1000 < ms) { ui_toast(ui_tr(TXT_CLOCK_TIMER_DONE)); backlight((clock.alarm_ms / 1000) & 1); }
 		if (clock.alarm_ms > 30000) { clock.alarm = 0; clock.alarm_ms = 0; backlight(1); }
 	}
 	if (clock.stopwatch_running) {

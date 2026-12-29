@@ -18,23 +18,24 @@
 #include "route.h"
 #include "settings.h"
 #include "ui.h"
+#include "language.h"
 
 // ---- key test ----
 
 static const char *const key_names[K_COUNT] = { "", "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "*", "#",
-	"OK", "Back", "Up", "Down", "P1", "P2", "SK1", "SK2", "PTT" };
+	"OK", "", "", "", "P1", "P2", "SK1", "SK2", "PTT" };
 static uint32_t keys_seen;
 static int key_now;
 void keytest_draw(void)
 {
-	app_title("Key test");
+	app_title(ui_tr(TXT_KEYTEST_TITLE));
 	for (int k = 1; k < K_COUNT; k++) {
 		int i = k - 1, x = 8 + (i % 4) * 52, y = 54 + (i / 4) * 36;
 		color_t c = k == key_now ? C_GREEN : (keys_seen >> k) & 1 ? C_BLUE : C_CARD;
 		gfx_round(x, y, 48, 31, 10, c, C_BG);
-		gfx_text_c(&f_small, x + 24, y + 7, key_names[k], C_TEXT, c);
+		gfx_text_c(&f_small, x + 24, y + 7, k == K_BACK ? ui_tr(TXT_UI_BACK_KEY) : k == K_UP ? ui_tr(TXT_KEYTEST_UP) : k == K_DOWN ? ui_tr(TXT_KEYTEST_DOWN) : key_names[k], C_TEXT, c);
 	}
-	gfx_text_c(&f_tiny, SAFE_W / 2, 284, "Blue: worked   Back 3 times: exit", C_DIM, C_BG);
+	gfx_text_c(&f_tiny, SAFE_W / 2, 284, ui_tr(TXT_KEYTEST_HINT), C_DIM, C_BG);
 }
 
 
@@ -55,20 +56,20 @@ void scan_draw_part(int full)
 {
 	char t[80], *p;
 	if (full) {
-		app_title("Scan");
+		app_title(ui_tr(TXT_VAL_SCAN));
 		gfx_round(83, 58, 54, 54, 14, C_RED, C_BG);
 		gfx_icon(95, 70, icons[IC_SCAN], ICON_SIZE, C_WHITE, C_RED);
-		gfx_text_c(&f_tiny, SAFE_W / 2, 270, "OK: start / stop   Up Dn: next", C_DIM, C_BG);
-		gfx_text_c(&f_tiny, SAFE_W / 2, 286, "Home: # scan, * skips a channel", C_DIM, C_BG);
+		gfx_text_c(&f_tiny, SAFE_W / 2, 270, ui_tr(TXT_SCAN_KEYS), C_DIM, C_BG);
+		gfx_text_c(&f_tiny, SAFE_W / 2, 286, ui_tr(TXT_SCAN_HOME_KEYS), C_DIM, C_BG);
 	}
 	gfx_round(CARD_X, 124, CARD_W, 130, 14, C_CARD, C_BG);
-	if (radio_is_vfo()) { p = put_s(t, "VFO band, "); p = put_s(p, v_step[ui_setting(SET_STEP)->v]); put_s(p, " steps"); }
-	else { p = put_s(t, "Zone "); strncpy(p, zone_name(radio_zone()), 14); p[14] = 0; }
+	if (radio_is_vfo()) { p = put_s(t, ui_tr(TXT_SCAN_VFO_PREFIX)); p = put_s(p, ui_setting_value(SET_STEP, ui_setting(SET_STEP)->v)); put_s(p, ui_tr(TXT_SCAN_STEP_SUFFIX)); }
+	else { p = put_s(t, ui_tr(TXT_UI_ZONE_PREFIX)); const char *name = ui_zone_name(radio_zone()); int n = utf8_prefix_len(name, 14); memcpy(p, name, (size_t)n); p[n] = 0; }
 	gfx_text(&f_small, 16, 132, t, C_DIM, C_CARD);
 	gfx_text(&f_med, 16, 156, rv.name, C_TEXT, C_CARD);
 	put_freq(t, rv.hz, 4);
 	gfx_text(&f_big, 16, 182, t, rv.rx ? C_GREEN : C_TEXT, C_CARD);
-	p = put_s(t, radio_scanning() ? (rv.rx ? "Stopped on a signal" : "Scanning...") : "Not scanning");
+	p = put_s(t, radio_scanning() ? (rv.rx ? ui_tr(TXT_SCAN_SIGNAL_STOP) : ui_tr(TXT_SCAN_RUNNING)) : ui_tr(TXT_SCAN_IDLE));
 	gfx_text(&f_small, 16, 222, t, radio_scanning() ? (rv.rx ? C_GREEN : C_ORANGE) : C_DIM, C_CARD);
 }
 
@@ -114,7 +115,7 @@ static void ab_swap(void)
 	settings_dirty();
 	side_show_other();
 	ui_open_home();
-	ui_toast(side_b_now() ? "Side B" : "Side A");
+	ui_toast(side_b_now() ? ui_tr(TXT_DUAL_SWAP_B) : ui_tr(TXT_DUAL_SWAP_A));
 }
 // * on the home screen: a press swaps A and B (on release), a hold (0.8 s) is the monitor, as before
 static int star_wait, star_fired;
@@ -167,23 +168,23 @@ static void dual_part(void)		// the card and the on / off line, each painted who
 	other_get(&vfo, &z, &i, &hz);
 	int b = side_b_now();		// this side is B (the other one is A)
 	p = put_s(t1, rv.name); p = put_s(p, "  "); put_freq(p, rv.hz, 3);
-	p = put_s(t2, b ? "SIDE A  " : "SIDE B  "); put_s(p, vfo ? "VFO" : zone_name(z));
+	p = put_s(t2, b ? ui_tr(TXT_DUAL_SIDE_A_PREFIX) : ui_tr(TXT_DUAL_SIDE_B_PREFIX)); put_s(p, vfo ? "VFO" : ui_zone_name(z));
 	if (vfo) { p = put_freq(t3, hz, 4); put_s(p, " MHz"); }
 	else { const chan_t *c = zone_chan(z, i); p = put_s(t3, c->name); p = put_s(p, "  "); put_freq(p, c->rx, 3); }
-	gfx_item_t it[4] = { { &f_small, 16, 122, C_DIM, b ? "SIDE B  (this side)" : "SIDE A  (this side)" },
+	gfx_item_t it[4] = { { &f_small, 16, 122, C_DIM, b ? ui_tr(TXT_DUAL_THIS_B) : ui_tr(TXT_DUAL_THIS_A) },
 			     fit_line(&f_med, 16, 140, t1, 184, C_TEXT), fit_line(&f_small, 16, 174, t2, 184, C_TEAL), fit_line(&f_med, 16, 192, t3, 184, C_TEXT) };
 	gfx_text_panel(CARD_X + 6, 120, CARD_W - 12, 116, C_CARD, it, 4);
-	const char *s = radio_dual_on() ? "Dual watch ON" : "Dual watch off";
+	const char *s = radio_dual_on() ? ui_tr(TXT_DUAL_ENABLED) : ui_tr(TXT_DUAL_DISABLED);
 	gfx_text_box(&f_med, 0, 244, SAFE_W, 28, (SAFE_W - gfx_text_w(&f_med, s)) / 2, 2, s, radio_dual_on() ? C_GREEN : C_DIM, C_BG);
 }
 void dual_draw(void)
 {
-	app_title("Dual watch");
+	app_title(ui_tr(TXT_VAL_DUAL_WATCH));
 	gfx_round(83, 54, 54, 54, 14, C_ORANGE, C_BG);
 	gfx_icon(95, 66, icons[IC_DUAL], ICON_SIZE, C_WHITE, C_ORANGE);
 	gfx_round(CARD_X, 116, CARD_W, 124, 14, C_CARD, C_BG);
-	gfx_text_c(&f_tiny, SAFE_W / 2, 274, "OK: on / off   Up Dn: its channel", C_DIM, C_BG);
-	gfx_text_c(&f_tiny, SAFE_W / 2, 290, "P1 P2: its zone   * at home: swap", C_DIM, C_BG);
+	gfx_text_c(&f_tiny, SAFE_W / 2, 274, ui_tr(TXT_DUAL_KEYS), C_DIM, C_BG);
+	gfx_text_c(&f_tiny, SAFE_W / 2, 290, ui_tr(TXT_DUAL_ZONE_KEYS), C_DIM, C_BG);
 	dual_part();
 }
 static void dual_adjust(int k)
@@ -243,20 +244,20 @@ void repeaters_open(void)
 }
 static void repeaters_draw_part(int full)
 {
-	if (full) list_draw(ui_screen_list(), "Repeaters", "");
+	if (full) list_draw(ui_screen_list(), ui_tr(TXT_ZONE_REPEATERS), "");
 	if (!ui_screen_list()->count) {
 		gfx_round(CARD_X, 60, CARD_W, 120, 14, C_CARD, C_BG);
-		gfx_text_c(&f_med, SAFE_W / 2, 78, "No repeaters yet", C_TEXT, C_CARD);
-		gfx_text_c(&f_tiny, SAFE_W / 2, 110, "Load the ones for your area", C_DIM, C_CARD);
-		gfx_text_c(&f_tiny, SAFE_W / 2, 126, "from wavexradio.com/dm32", C_CYAN, C_CARD);
-		gfx_text_c(&f_tiny, SAFE_W / 2, 142, "(My radio > Repeaters)", C_DIM, C_CARD);
+		gfx_text_c(&f_med, SAFE_W / 2, 78, ui_tr(TXT_RPT_EMPTY), C_TEXT, C_CARD);
+		gfx_text_c(&f_tiny, SAFE_W / 2, 110, ui_tr(TXT_RPT_LOAD_AREA), C_DIM, C_CARD);
+		gfx_text_c(&f_tiny, SAFE_W / 2, 126, ui_tr(TXT_RPT_LOAD_SITE), C_CYAN, C_CARD);
+		gfx_text_c(&f_tiny, SAFE_W / 2, 142, ui_tr(TXT_RPT_LOAD_MENU), C_DIM, C_CARD);
 	}
 	if (ui_screen_list()->count) {			// the selected one's town and tone under the list
 		const chan_t *c = zone_chan(ZONE_RPT, ui_screen_list()->selected);
 		char t[80], *p = put_s(t, c->name);
 		if (c->rx_tone & 0x8000) { p = put_s(p, "  D"); uint16_t o = c->rx_tone & 0x1FF; *p++ = (char)('0' + (o >> 6 & 7)); *p++ = (char)('0' + (o >> 3 & 7)); *p++ = (char)('0' + (o & 7)); *p++ = c->rx_tone & 0x4000 ? 'I' : 'N'; *p = 0; }
 		else if (c->rx_tone) { p = put_s(p, "  T"); put_fix(p, c->rx_tone, 1); }
-		const char *hint = gps.fix ? "Nearest first   OK: listen and talk" : have_pos() ? "From your last GPS position" : "No position yet: listed by area";
+		const char *hint = gps.fix ? ui_tr(TXT_RPT_NEAR_HINT) : have_pos() ? ui_tr(TXT_RPT_LAST_POSITION) : ui_tr(TXT_RPT_NO_POSITION);
 		gfx_item_t items[2] = { { &f_tiny, SAFE_W / 2 - gfx_text_w(&f_tiny, t) / 2, 276, C_CYAN, t },
 			{ &f_tiny, SAFE_W / 2 - gfx_text_w(&f_tiny, hint) / 2, 292, C_DIM, hint } };
 		gfx_text_panel(0, 276, SAFE_W, 34, C_BG, items, 2);
@@ -274,11 +275,11 @@ static void recent_row(int i, char *a, char *b)
 	strncpy(p, r->name, 12); p[12] = 0;	// 1.7: the whole name (8 letters were kept)
 	p = put_freq(b, r->hz, 3);
 	// 1.7: how long it was heard, when the name still fits beside it ("12:30 2M CA..  146.520 1s")
-	char d[12], *q = put_s(d, " "); q = put_u(q, r->secs, 1, ' '); put_s(q, "s");
+	char d[12], *q = put_s(d, " "); q = put_u(q, r->secs, 1, ' '); put_s(q, ui_tr(TXT_RECENT_SECONDS_SUFFIX));
 	if (gfx_text_w(&f_small, a) + gfx_text_w(&f_small, b) + gfx_text_w(&f_small, d) + 10 <= 188) put_s(p, d);
 }
-static const char *recent_hint(void) { return recent_n ? (recent[ui_screen_list()->selected].src ? "OK: go there   #: call this ID" : "OK: go to that frequency") : ""; }
-void recent_draw(void) { list_draw(ui_screen_list(), "Recent", recent_hint()); if (!recent_n) empty_card(IC_RECENT, C_ORANGE, "Nothing heard yet", "Signals the radio hears show here"); }
+static const char *recent_hint(void) { return recent_n ? (recent[ui_screen_list()->selected].src ? ui_tr(TXT_RECENT_TUNE_CALL_HINT) : ui_tr(TXT_RECENT_TUNE_FREQ_HINT)) : ""; }
+void recent_draw(void) { list_draw(ui_screen_list(), ui_tr(TXT_RECENT_TITLE), recent_hint()); if (!recent_n) empty_card(IC_RECENT, C_ORANGE, ui_tr(TXT_RECENT_EMPTY), ui_tr(TXT_RECENT_EMPTY_HINT)); }
 
 
 void recent_open(void) { list_set(ui_screen_list(), recent_n, 0, recent_row); ui_screen_list()->small = 1; }

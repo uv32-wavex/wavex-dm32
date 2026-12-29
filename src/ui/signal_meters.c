@@ -20,6 +20,7 @@
 #include "settings.h"
 #include "ui.h"
 #include "tonefind.h"
+#include "language.h"
 
 // ---- S-meter: an analog needle, S1 to S9+40, with a peak marker ----
 #define SM_CX (SAFE_W / 2)
@@ -45,7 +46,7 @@ void smeter_draw(int full)
 {
 	char t[80], *p;
 	int d = rf.dbm;
-	if (full) { app_title("S-meter"); smeter_scale(); sm_ang = -1; sm_peak = -999; gfx_text_c(&f_tiny, SAFE_W / 2, 278, "OK: peak    #: antenna check", C_DIM, C_BG); }
+	if (full) { app_title(ui_tr(TXT_SMETER_TITLE)); smeter_scale(); sm_ang = -1; sm_peak = -999; gfx_text_c(&f_tiny, SAFE_W / 2, 278, ui_tr(TXT_SMETER_KEYS), C_DIM, C_BG); }
 	int a = sm_angle(d);
 	if (d > sm_peak) { sm_peak = d; sm_peak_ms = 0; }
 	if (a != sm_ang) {
@@ -58,13 +59,13 @@ void smeter_draw(int full)
 		sm_ang = a;
 	}
 	// 1.5: the figures each painted once (cleared first ten times a second: issue #74)
-	p = put_s(t, d < 0 ? "-" : ""); p = put_u(p, (uint32_t)(d < 0 ? -d : d), 1, ' '); p = put_s(p, " dBm   peak ");
+	p = put_s(t, d < 0 ? "-" : ""); p = put_u(p, (uint32_t)(d < 0 ? -d : d), 1, ' '); p = put_s(p, ui_tr(TXT_SMETER_PEAK_PREFIX));
 	p = put_s(p, sm_peak < 0 ? "-" : ""); put_u(p, (uint32_t)(sm_peak < 0 ? -sm_peak : sm_peak), 1, ' ');
 	gfx_text_box(&f_small, CARD_X + 8, 222, CARD_W - 16, 20, SAFE_W / 2 - gfx_text_w(&f_small, t) / 2 - (CARD_X + 8), 0, t, C_TEXT, C_CARD);
 	t[0] = 0;
 	if (sm_ref > -999) {			// antenna check: this antenna against antenna A (the same signal, swap antennas)
 		int df = d - sm_ref;
-		p = put_s(t, "vs antenna A: "); *p++ = df < 0 ? '-' : '+'; p = put_u(p, (uint32_t)(df < 0 ? -df : df), 1, ' '); put_s(p, " dB");
+		p = put_s(t, ui_tr(TXT_SMETER_COMPARE_A)); *p++ = df < 0 ? '-' : '+'; p = put_u(p, (uint32_t)(df < 0 ? -df : df), 1, ' '); put_s(p, " dB");
 	}
 	gfx_text_box(&f_small, 0, 252, SAFE_W, 20, (SAFE_W - gfx_text_w(&f_small, t)) / 2, 0, t, sm_ref > -999 && d - sm_ref >= 0 ? C_GREEN : C_ORANGE, C_BG);
 }
@@ -82,10 +83,10 @@ static int gr_y(int dbm) { int y = GR_Y + GR_H - 1 - (dbm - gr_lo) * (GR_H - 1) 
 static void graph_labels(void)
 {
 	char t[80];
-	gfx_fill(0, GR_Y - 10, GR_X - 3, GR_H + 20, C_BG);
+	gfx_fill(0, GR_Y - 10, GR_X - 2, GR_H + 20, C_BG);
 	for (int d = -120; d <= -40; d += 20) if (d > gr_lo && d < gr_hi) {
 		int y = gr_y(d);
-		t[0] = '-'; put_u(t + 1, (uint32_t)-d, 1, ' '); gfx_text_r(&f_tiny, GR_X - 5, y - 8, t, C_DIM, C_BG);
+		t[0] = '-'; put_u(t + 1, (uint32_t)-d, 1, ' '); gfx_text_r(&f_tiny, GR_X - 2, y - 8, t, C_DIM, C_BG);
 	}
 }
 static void graph_grid_col(int x)		// one column of the card with its grid lines (the sweep clears as it goes)
@@ -109,11 +110,11 @@ void graph_draw(int full)
 	char t[80], *p;
 	int d = rf.dbm;
 	if (full) {
-		app_title("Signal graph");
+		app_title(ui_tr(TXT_GRAPH_TITLE));
 		p = put_freq(t, rv.hz, 4); put_s(p, " MHz");
 		gfx_text_c(&f_small, SAFE_W / 2, 52, t, C_DIM, C_BG);
-		gfx_text_c(&f_tiny, SAFE_W / 2, 270, gr_scale_auto ? "OK: fixed scale   (auto now)" : "OK: auto scale   (fixed now)", C_DIM, C_BG);
-		{ char w[80], *q = put_s(w, "Up Dn: "); q = put_u(q, gr_secs[gr_win], 1, ' '); put_s(q, " s across"); gfx_text_c(&f_tiny, SAFE_W / 2, 286, w, C_DIM, C_BG); }
+		gfx_text_c(&f_tiny, SAFE_W / 2, 270, gr_scale_auto ? ui_tr(TXT_GRAPH_FIXED_HINT) : ui_tr(TXT_GRAPH_AUTO_HINT), C_DIM, C_BG);
+		{ char w[80], *q = put_s(w, ui_tr(TXT_GRAPH_WINDOW_PREFIX)); q = put_u(q, gr_secs[gr_win], 1, ' '); put_s(q, ui_tr(TXT_GRAPH_WINDOW_SUFFIX)); gfx_text_c(&f_tiny, SAFE_W / 2, 286, w, C_DIM, C_BG); }
 		graph_frame();
 		for (int i = 0; i < GR_W; i++) gr_v[i] = -200;
 		gr_x = 0;
@@ -163,29 +164,29 @@ void tone_draw(int full)
 {
 	char t[80], *p;
 	if (full) {
-		app_title("Tone");
+		app_title(ui_tr(TXT_TONE_TITLE));
 		gfx_round(CARD_X, 52, CARD_W, 150, 14, C_CARD, C_BG);
-		gfx_text_c(&f_tiny, SAFE_W / 2, 222, "OK: keep (receive and transmit)", C_DIM, C_BG);
-		gfx_text_c(&f_tiny, SAFE_W / 2, 238, "Back: leave it   *: again", C_DIM, C_BG);
-		gfx_text_c(&f_tiny, SAFE_W / 2, 254, "#: DCS the other way up", C_DIM, C_BG);
-		gfx_text_c(&f_tiny, SAFE_W / 2, 286, "Nothing is heard while it listens", C_DIM, C_BG);
+		gfx_text_c(&f_tiny, SAFE_W / 2, 222, ui_tr(TXT_TONE_KEEP_HINT), C_DIM, C_BG);
+		gfx_text_c(&f_tiny, SAFE_W / 2, 238, ui_tr(TXT_TONE_RETRY_HINT), C_DIM, C_BG);
+		gfx_text_c(&f_tiny, SAFE_W / 2, 254, ui_tr(TXT_TONE_DCS_HINT), C_DIM, C_BG);
+		gfx_text_c(&f_tiny, SAFE_W / 2, 286, ui_tr(TXT_TONE_MUTED_HINT), C_DIM, C_BG);
 	}
 	gfx_fill(12, 56, 198, 142, C_CARD);
 	p = put_freq(t, rv.hz, 4); put_s(p, " MHz");
 	gfx_text_c(&f_small, SAFE_W / 2, 60, t, C_DIM, C_CARD);
 	if (tonefind.kind == 1) {
-		gfx_text_c(&f_small, SAFE_W / 2, 92, "CTCSS found", C_GREEN, C_CARD);
-		p = put_s(t, v_ctcss[tonefind.index]); put_s(p, " Hz");
+		gfx_text_c(&f_small, SAFE_W / 2, 92, ui_tr(TXT_TONE_CTCSS_FOUND), C_GREEN, C_CARD);
+		p = put_s(t, ui_setting_value(SET_TONE, tonefind.index)); put_s(p, " Hz");
 		gfx_text_c(&f_big, SAFE_W / 2, 116, t, C_TEXT, C_CARD);
 	} else if (tonefind.kind == 2) {
-		gfx_text_c(&f_small, SAFE_W / 2, 92, "DCS found", C_GREEN, C_CARD);
+		gfx_text_c(&f_small, SAFE_W / 2, 92, ui_tr(TXT_TONE_DCS_FOUND), C_GREEN, C_CARD);
 		p = put_s(t, "D"); *p++ = (char)('0' + (tonefind.value >> 6)); *p++ = (char)('0' + ((tonefind.value >> 3) & 7)); *p++ = (char)('0' + (tonefind.value & 7)); *p++ = tonefind.inverted ? 'I' : 'N'; *p = 0;
 		gfx_text_c(&f_big, SAFE_W / 2, 116, t, C_TEXT, C_CARD);
 	} else if (!radio_tone_signal()) {
-		gfx_text_c(&f_small, SAFE_W / 2, 110, "Waiting for a signal", C_DIM, C_CARD);
+		gfx_text_c(&f_small, SAFE_W / 2, 110, ui_tr(TXT_TONE_WAITING), C_DIM, C_CARD);
 	} else {
-		gfx_text_c(&f_small, SAFE_W / 2, 92, "Listening", C_ORANGE, C_CARD);
-		gfx_text_c(&f_small, SAFE_W / 2, 120, tonefind.windows >= 3 ? "No tone or code so far" : "Have them talk", C_DIM, C_CARD);
+		gfx_text_c(&f_small, SAFE_W / 2, 92, ui_tr(TXT_UI_LISTENING), C_ORANGE, C_CARD);
+		gfx_text_c(&f_small, SAFE_W / 2, 120, tonefind.windows >= 3 ? ui_tr(TXT_TONE_NO_CODE) : ui_tr(TXT_TONE_HAVE_TALK), C_DIM, C_CARD);
 	}
 	{	// the signal, as a bar from -125 to -65 dBm
 		int w = (ts_dbm + 125) * 3; if (w < 0) w = 0; if (w > 180) w = 180;
@@ -244,8 +245,8 @@ void tone_tick(uint32_t ms)
 	}
 	{	// what each of the two hears, small (a photo of this line tells why, if the result is wrong)
 		static const char hx[] = "0123456789ABCDEF"; char t[48], *p = t; uint16_t a = rf_reg(0x68), b = rf_reg(0x69);
-		p = put_s(p, "chip "); for (int s = 12; s >= 0; s -= 4) *p++ = hx[a >> s & 15]; *p++ = ' '; for (int s = 12; s >= 0; s -= 4) *p++ = hx[b >> s & 15];
-		p = put_s(p, "  audio "); p = put_s(p, tonefind.heard ? v_ctcss[tonefind.heard] : "-"); *p++ = ' '; p = put_fix(p, tonefind.hshare, 0); *p++ = '%'; *p = 0;
+		p = put_s(p, ui_tr(TXT_TONE_CHIP_PREFIX)); for (int s = 12; s >= 0; s -= 4) *p++ = hx[a >> s & 15]; *p++ = ' '; for (int s = 12; s >= 0; s -= 4) *p++ = hx[b >> s & 15];
+		p = put_s(p, ui_tr(TXT_TONE_AUDIO_PREFIX)); p = put_s(p, tonefind.heard ? ui_setting_value(SET_TONE, tonefind.heard) : "-"); *p++ = ' '; p = put_fix(p, tonefind.hshare, 0); *p++ = '%'; *p = 0;
 		gfx_fill(0, 268, SAFE_W, 14, C_BG); gfx_text_c(&f_tiny, SAFE_W / 2, 270, t, C_GROUP, C_BG);
 	}
 	int d = rf_level();
@@ -263,9 +264,9 @@ void tone_leave(int keep)
 }
 void tone_key(int k)
 {
-	if (k == K_OK) { int f = tonefind.kind; tone_leave(1); ui_toast(f ? "Kept: receive and transmit" : "Nothing found"); open_app(A_TOOLS); return; }
+	if (k == K_OK) { int f = tonefind.kind; tone_leave(1); ui_toast(f ? ui_tr(TXT_TONE_SAVED) : ui_tr(TXT_UI_NOT_FOUND)); open_app(A_TOOLS); return; }
 	if (k == K_STAR) { tonefind_reset(); ts_code = 0; ts_known = 0; }
-	else if (k == K_HASH) { saved.x[45] ^= 1; tonefind_dcs_swap ^= 1; settings_dirty(); tonefind_reset(); ts_known = 2; ts_code = 0; ui_toast(saved.x[45] & 1 ? "DCS read upside down" : "DCS read as it comes"); }
+	else if (k == K_HASH) { saved.x[45] ^= 1; tonefind_dcs_swap ^= 1; settings_dirty(); tonefind_reset(); ts_known = 2; ts_code = 0; ui_toast(saved.x[45] & 1 ? ui_tr(TXT_TONE_DCS_INVERTED) : ui_tr(TXT_TONE_DCS_NORMAL)); }
 	else return;
 	tone_draw(0);
 }
@@ -280,7 +281,7 @@ void graph_key(int k)
 void smeter_key(int k)
 {
 	if (k == K_OK) { sm_peak = -999; smeter_draw(0); }
-	if (k == K_HASH) { if (sm_ref > -999) { sm_ref = -999; ui_toast("Antenna check off"); } else { sm_ref = rf.dbm; ui_toast("Antenna A saved: swap"); } smeter_draw(0); }
+	if (k == K_HASH) { if (sm_ref > -999) { sm_ref = -999; ui_toast(ui_tr(TXT_SMETER_CHECK_OFF)); } else { sm_ref = rf.dbm; ui_toast(ui_tr(TXT_SMETER_A_SAVED)); } smeter_draw(0); }
 }
 
 void smeter_tick(uint32_t ms)

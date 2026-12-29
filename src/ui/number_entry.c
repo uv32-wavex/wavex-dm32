@@ -28,7 +28,7 @@ static void ne_set_minutes(int m) { ne_neg = m < 0; if (m < 0) m = -m; ne_val = 
 void nument_draw(void)
 {
 	char t[32], *p;
-	app_title(ne_kind == 1 ? "Custom offset" : ne_kind == 3 ? "UTC offset" : ne_kind == 4 ? "APRS frequency" : "Talk group");
+	app_title(ne_kind == 1 ? ui_tr(TXT_NUM_CUSTOM_OFFSET) : ne_kind == 3 ? ui_tr(TXT_VAL_UTC_OFFSET) : ne_kind == 4 ? ui_tr(TXT_NUM_APRS_FREQ) : ui_tr(TXT_PREF_TG));
 	gfx_round(CARD_X, 70, CARD_W, 110, 14, C_CARD, C_BG);
 	p = t;
 	if (ne_kind == 1) { *p++ = ne_neg ? '-' : '+'; p = put_u(p, ne_val / 1000, 1, ' '); *p++ = '.'; p = put_u(p, ne_val % 1000, 3, '0'); put_s(p, " MHz"); }
@@ -43,19 +43,19 @@ void nument_draw(void)
 	if (ne_kind == 3) {
 		if (gps.tod_ok) {		// the local time with this offset (no summer time: the offset is the whole of it)
 			int lm = ((gps.hour * 60 + gps.minute + ne_minutes()) % 1440 + 1440) % 1440, h = lm / 60;
-			p = put_s(t, "Local time "); if (!ui_setting(SET_HOURS)->v) h = h % 12 ? h % 12 : 12;
+			p = put_s(t, ui_tr(TXT_NUM_LOCAL_TIME_PREFIX)); if (!ui_setting(SET_HOURS)->v) h = h % 12 ? h % 12 : 12;
 			p = put_u(p, (uint32_t)h, 1, ' '); *p++ = ':'; p = put_u(p, (uint32_t)(lm % 60), 2, '0');
 			p = put_s(p, "   UTC "); p = put_u(p, gps.hour, 2, '0'); *p++ = ':'; put_u(p, gps.minute, 2, '0');
 			gfx_text_c(&f_small, SAFE_W / 2, 126, t, C_TEXT, C_CARD);
-		} else gfx_text_c(&f_small, SAFE_W / 2, 126, "No time yet (GPS)", C_DIM, C_CARD);
-		gfx_text_c(&f_tiny, SAFE_W / 2, 152, "Up Dn: change   or type 545 = 5:45", C_DIM, C_CARD);
+		} else gfx_text_c(&f_small, SAFE_W / 2, 126, ui_tr(TXT_NUM_NO_GPS_TIME), C_DIM, C_CARD);
+		gfx_text_c(&f_tiny, SAFE_W / 2, 152, ui_tr(TXT_NUM_TIMEZONE_HINT), C_DIM, C_CARD);
 	}
 	else if (ne_kind == 4) {
-		gfx_text_c(&f_tiny, SAFE_W / 2, 136, "Type 144630 for 144.630 MHz", C_DIM, C_CARD);
-		gfx_text_c(&f_tiny, SAFE_W / 2, 154, "144.000 to 148.000 MHz", C_DIM, C_CARD);
+		gfx_text_c(&f_tiny, SAFE_W / 2, 136, ui_tr(TXT_NUM_APRS_HINT), C_DIM, C_CARD);
+		gfx_text_c(&f_tiny, SAFE_W / 2, 154, ui_tr(TXT_NUM_APRS_RANGE), C_DIM, C_CARD);
 	}
-	else gfx_text_c(&f_tiny, SAFE_W / 2, 150, ne_kind == 1 ? "Type kHz: 7600 = 7.6 MHz" : ne_kind == 5 ? "On this channel until you change it" : "Any DMR talk group number", C_DIM, C_CARD);
-	gfx_text_c(&f_tiny, SAFE_W / 2, 262, ne_kind == 1 || ne_kind == 3 ? "#: + / -   OK: save   Back: delete" : "OK: save   Back: delete", C_DIM, C_BG);
+	else gfx_text_c(&f_tiny, SAFE_W / 2, 150, ne_kind == 1 ? ui_tr(TXT_NUM_OFFSET_HINT) : ne_kind == 5 ? ui_tr(TXT_NUM_CHANNEL_TG_HINT) : ui_tr(TXT_NUM_DMR_TG_HINT), C_DIM, C_CARD);
+	gfx_text_c(&f_tiny, SAFE_W / 2, 262, ne_kind == 1 || ne_kind == 3 ? ui_tr(TXT_NUM_SIGN_SAVE_HINT) : ui_tr(TXT_NUM_SAVE_HINT), C_DIM, C_BG);
 }
 static void nument_open(int kind)
 {
@@ -74,8 +74,8 @@ void nument_key(int k)
 		if (k == K_BACK && ne_nd) { ne_val /= 10; ne_nd--; ne_fresh = 0; nument_draw(); return; }
 		if (k == K_OK) {		// 4 or 5 digits are the rest zero: 14463 is 144.630
 			uint32_t v = ne_val; for (int d = ne_nd; d < 6; d++) v *= 10;
-			if (ne_nd < 4 || v < 144000 || v > 148000) { ui_toast("144.000 to 148.000 MHz"); return; }
-			aprs_custom_set(v); settings_dirty(); settings_apply(SET_APRSF); nument_want = 0; ui_toast("APRS frequency saved");
+			if (ne_nd < 4 || v < 144000 || v > 148000) { ui_toast(ui_tr(TXT_NUM_APRS_RANGE)); return; }
+			aprs_custom_set(v); settings_dirty(); settings_apply(SET_APRSF); nument_want = 0; ui_toast(ui_tr(TXT_NUM_APRS_SAVED));
 		} else if (k != K_BACK) return;
 		if (ui_setting(SET_APRSF)->v == APRS_CUSTOM && !aprs_custom_khz()) { ui_setting(SET_APRSF)->v = ui_aprs_last_preset(); settings_apply(SET_APRSF); }	// left with none: the list's again
 		ui_open_settings();
@@ -92,19 +92,19 @@ void nument_key(int k)
 	if (k == K_BACK && ne_val) { ne_val /= 10; nument_draw(); return; }
 	if (k == K_OK || k == K_BACK) {
 		if (k == K_OK) {
-			if (ne_kind == 1) { int32_t o = (int32_t)ne_val * 1000 * (ne_neg ? -1 : 1); memcpy(&saved.x[126], &o, 4); settings_dirty(); settings_apply(SET_OFFS); nument_want = 0; ui_toast("Offset saved"); }
+			if (ne_kind == 1) { int32_t o = (int32_t)ne_val * 1000 * (ne_neg ? -1 : 1); memcpy(&saved.x[126], &o, 4); settings_dirty(); settings_apply(SET_OFFS); nument_want = 0; ui_toast(ui_tr(TXT_NUM_OFFSET_SAVED)); }
 			else if (ne_kind == 3) {		// 1.3: the UTC offset, hours and minutes
-				if (ne_val % 100 > 59 || ne_val > 1400) { ui_toast("Minutes 00-59, up to 14:00"); return; }
-				int16_t m = (int16_t)((int)(ne_val / 100 * 60 + ne_val % 100) * (ne_neg ? -1 : 1)); memcpy(&saved.x[137], &m, 2); settings_dirty(); nument_want = 0; ui_toast("Time zone saved");
+				if (ne_val % 100 > 59 || ne_val > 1400) { ui_toast(ui_tr(TXT_NUM_TIMEZONE_RANGE)); return; }
+				int16_t m = (int16_t)((int)(ne_val / 100 * 60 + ne_val % 100) * (ne_neg ? -1 : 1)); memcpy(&saved.x[137], &m, 2); settings_dirty(); nument_want = 0; ui_toast(ui_tr(TXT_NUM_TIMEZONE_SAVED));
 				if (gps.tod_ok) local_time();
 				region_update(); status_bar();	// 1.5: the new time at once
 			}
 			else if (ne_kind == 5) {	// Quick settings (PR #153): on this channel until you change channel, as Contacts
 				int d = radio_digital(); uint32_t top = d == 1 || d == 5 ? 16777215u : 65535u;
 				if (!ne_val || ne_val > top) { ui_toast(top > 65535 ? "1-16777215" : "1-65535"); return; }
-				radio_dst_set(ne_val, 1); nument_want = 0; ui_toast("Talk group on this channel\n(until you change channel)");
+				radio_dst_set(ne_val, 1); nument_want = 0; ui_toast(ui_tr(TXT_NUM_CHANNEL_TG_SAVED));
 			}
-			else if (ne_val) { memcpy(&saved.x[130], &ne_val, 4); settings_dirty(); settings_apply(SET_TG); nument_want = 0; ui_toast("Talk group saved"); }
+			else if (ne_val) { memcpy(&saved.x[130], &ne_val, 4); settings_dirty(); settings_apply(SET_TG); nument_want = 0; ui_toast(ui_tr(TXT_NUM_TG_SAVED)); }
 		}
 		ui_open_settings();
 	}

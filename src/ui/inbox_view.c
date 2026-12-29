@@ -15,6 +15,7 @@
 #include "mini.h"
 #include "route.h"
 #include "ui.h"
+#include "language.h"
 
 // Copyright (C) 2026 Manuel - EA7JRS
 // WaveX DM-32, APRS+: MESSAGES > Inbox: everything received as text, newest first (inbox.c). New ones bright, read
@@ -26,21 +27,21 @@ static int inb_view = -1;		// the message shown whole, or -1 the list
 static uint32_t inbox_drawn_seq;	// inbox_seq when MESSAGES or the Inbox was drawn (the tick draws them again only for a new one)
 static uint8_t msg_from;		// an app opened from MESSAGES: Back goes back there
 #define NMSGAPPS 5
-static const struct { const char *name, *what; uint8_t app; } msg_apps[NMSGAPPS] = {
-	{ "Chats", "DMR, by person or talk group", A_CHATS },
-	{ "Inbox", "Everything received, newest first", A_INBOX }, { "APRS messages", "To you, and bulletins", A_APRS },
-	{ "Pager", "POCSAG and FLEX pages", A_PAGER }, { "Text", "DMR and WaveX texts", A_TEXT } };
+static const struct { ui_text_id_t name, what; uint8_t app; } msg_apps[NMSGAPPS] = {
+	{ TXT_MSG_CHATS, TXT_MSG_CHATS_DESC, A_CHATS },
+	{ TXT_MSG_INBOX, TXT_MSG_INBOX_DESC, A_INBOX }, { TXT_MSG_APRS_TITLE, TXT_MSG_APRS_DESC, A_APRS },
+	{ TXT_MSG_PAGER, TXT_MSG_PAGER_DESC, A_PAGER }, { TXT_MSG_TEXT_TITLE, TXT_MSG_TEXT_DESC, A_TEXT } };
 static void msg_row(int i, char *a, char *b)
 {
-	char *p = put_s(a, msg_apps[i].name); put_s(b, ">");
+	char *p = put_s(a, ui_tr(msg_apps[i].name)); put_s(b, ">");
 	int u = msg_apps[i].app == A_INBOX ? inbox_unread() : msg_apps[i].app == A_CHATS ? chats_unread() : 0;
-	if (u) { p = put_s(p, "  ("); p = put_u(p, (uint32_t)u, 1, ' '); put_s(p, " new)"); }
+	if (u) { p = put_s(p, "  ("); p = put_u(p, (uint32_t)u, 1, ' '); put_s(p, ui_tr(TXT_MSG_NEW_PAREN_SUFFIX)); }
 }
 void msgs_draw(void)
 {
 	inbox_drawn_seq = inbox_seq;
 	if (ui_screen_list()->row != msg_row || ui_screen_list()->count != NMSGAPPS) list_set(ui_screen_list(), NMSGAPPS, 0, msg_row);
-	list_draw(ui_screen_list(), "Messages", msg_apps[ui_screen_list()->selected < NMSGAPPS ? ui_screen_list()->selected : 0].what);
+	list_draw(ui_screen_list(), ui_tr(TXT_MSG_MESSAGES_TITLE), ui_tr(msg_apps[ui_screen_list()->selected < NMSGAPPS ? ui_screen_list()->selected : 0].what));
 }
 static int inb_wrap(const char *s, char out[4][56])	// word wrap for the small font, 188 pixels, up to 4 lines
 {
@@ -49,10 +50,12 @@ static int inb_wrap(const char *s, char out[4][56])	// word wrap for the small f
 		while (s[i] == ' ') i++;
 		int end = i, brk = -1; char ln[56];
 		while (end < len && end - i < 54) {
-			memcpy(ln, s + i, (size_t)(end - i + 1)); ln[end - i + 1] = 0;
+			int next = end + ui_utf8_char_bytes(s + end);
+			if (next - i > 54) break;
+			memcpy(ln, s + i, (size_t)(next - i)); ln[next - i] = 0;
 			if (gfx_text_w(&f_small, ln) > 188) break;
 			if (s[end] == ' ') brk = end;
-			end++;
+			end = next;
 		}
 		if (end < len && brk > i && n < 3) end = brk;
 		memcpy(out[n], s + i, (size_t)(end - i)); out[n][end - i] = 0;
@@ -98,23 +101,23 @@ void inbox_draw(int full)
 		gfx_text_r(&f_small, 204, 66, t, C_DIM, C_CARD);
 		char ln[4][56]; int n = inb_wrap(m->text, ln);
 		for (int k = 0; k < n; k++) gfx_text(&f_small, 16, 100 + 26 * k, ln[k], C_TEXT, C_CARD);
-		p = put_u(t, (uint32_t)(inb_view + 1), 1, ' '); p = put_s(p, " of "); put_u(p, (uint32_t)ninbox, 1, ' ');
+		p = put_u(t, (uint32_t)(inb_view + 1), 1, ' '); p = put_s(p, ui_tr(TXT_MSG_OF_SEPARATOR)); put_u(p, (uint32_t)ninbox, 1, ' ');
 		gfx_text_c(&f_tiny, SAFE_W / 2, 222, t, C_DIM, C_CARD);
-		gfx_text_c(&f_tiny, SAFE_W / 2, 270, m->type == IN_DSTAR || m->type == IN_M17 ? "#: home   Back: list" : "#: open in its app   Back: list", C_DIM, C_BG);
+		gfx_text_c(&f_tiny, SAFE_W / 2, 270, m->type == IN_DSTAR || m->type == IN_M17 ? ui_tr(TXT_MSG_HOME_LIST_HINT) : ui_tr(TXT_MSG_OPEN_APP_HINT), C_DIM, C_BG);
 		return;
 	}
 	inb_view = -1;
 	if (!ninbox) {
-		app_title("Inbox");
+		app_title(ui_tr(TXT_MSG_INBOX));
 		gfx_fill(0, 50, SAFE_W, 230, C_BG);
-		empty_card(IC_MAIL, C_BLUE, "No messages yet", "APRS, pager, DMR, WaveX, D-STAR, M17");
+		empty_card_at(LIST_Y, IC_MAIL, C_BLUE, ui_tr(TXT_MSG_NO_MESSAGES), ui_tr(TXT_MSG_INBOX_TYPES), ui_tr(TXT_MSG_INBOX_TYPES_2));
 		return;
 	}
 	inb_list();
 	int u = inbox_unread();
-	p = put_s(t, "Inbox"); if (u) { p = put_s(p, "  "); p = put_u(p, (uint32_t)u, 1, ' '); put_s(p, " new"); }
+	p = put_s(t, ui_tr(TXT_MSG_INBOX)); if (u) { p = put_s(p, "  "); p = put_u(p, (uint32_t)u, 1, ' '); put_s(p, ui_tr(TXT_MSG_NEW_SUFFIX)); }
 	if (full && !ui_app_repainting()) gfx_fill(0, 0, SAFE_W, SAFE_H, C_BG);
-	list_draw(ui_screen_list(), t, "OK: the whole message");	// 1.6: each row shows its kind and time
+	list_draw(ui_screen_list(), t, ui_tr(TXT_MSG_WHOLE_HINT));	// 1.6: each row shows its kind and time
 	(void)full;
 }
 void inbox_key(int k)
@@ -151,7 +154,7 @@ int inbox_back(void) { if (inb_view < 0) return 0; inb_view = -1; ui_screen_list
 
 void msgs_key(int k)
 {
-	if (k == K_UP || k == K_DOWN) { if (list_key(ui_screen_list(), k)) list_hint(ui_screen_list(), msg_apps[ui_screen_list()->selected < NMSGAPPS ? ui_screen_list()->selected : 0].what); return; }	// (only the rows and the line under them)
+	if (k == K_UP || k == K_DOWN) { if (list_key(ui_screen_list(), k)) list_hint(ui_screen_list(), ui_tr(msg_apps[ui_screen_list()->selected < NMSGAPPS ? ui_screen_list()->selected : 0].what)); return; }	// (only the rows and the line under them)
 	if (k == K_OK || (k >= K_1 && k <= K_5)) { int i = k == K_OK ? ui_screen_list()->selected : k - K_1; if (i < NMSGAPPS) msgs_open(i); }
 	return;
 }

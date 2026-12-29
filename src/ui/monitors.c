@@ -5,6 +5,7 @@
 #include "chrome.h"
 #include "clock.h"
 #include "draw.h"
+#include "language.h"
 #include "fonts.h"
 #include "format.h"
 #include "mini.h"
@@ -51,8 +52,8 @@ void p25_draw(int full)
 	int on = rv.mode == 2;
 	if (full) {
 		app_title("P25");
-		gfx_text_c(&f_tiny, SAFE_W / 2, 278, on ? "*: TG   #: NAC   0: trunking   1: filter" : "OK: listen to P25 here", C_DIM, C_BG);	// 1.7: the keys written out
-		if (on) gfx_text_c(&f_tiny, SAFE_W / 2, 293, "2 3: systems   4: skip TG   5: hold TG", C_DIM, C_BG);
+		gfx_text_c(&f_tiny, SAFE_W / 2, 278, on ? ui_tr(TXT_P25_HINT_ON) : ui_tr(TXT_P25_HINT_OFF), C_DIM, C_BG);	// 1.7: the keys written out
+		if (on) gfx_text_c(&f_tiny, SAFE_W / 2, 293, ui_tr(TXT_P25_HINT_TRUNK), C_DIM, C_BG);
 	}
 	// issue #74: each part is drawn in one go (gfx_text_panel), the cards only on a full drawing: this runs each second
 	gfx_item_t it[6]; char bf[6][96]; int ni;
@@ -60,13 +61,13 @@ void p25_draw(int full)
 #define P_ADDC(f_, y_, s_, c_) P_ADD(f_, SAFE_W / 2 - gfx_text_w(f_, s_) / 2, y_, s_, c_)
 	// what PTT sends
 	ni = 0;
-	p = put_s(t, radio_p25_tx() ? "SENDING  NAC " : "TX  NAC ");
+	p = put_s(t, radio_p25_tx() ? ui_tr(TXT_P25_SENDING) : "TX  NAC ");
 	for (int i = 8; i >= 0; i -= 4) *p++ = hx[(radio_p25_nac_now() >> i) & 15];	// 1.7: the channel's own where it has them
 	p = put_s(p, "  TG ");
 	if (p25_editing) { p = put_u(p, p25_tg_edit, 1, ' '); *p++ = '_'; *p = 0; }
 	else p = put_u(p, radio_p25_tg_now(), 1, ' ');
 	p = put_s(p, "  ID ");
-	if (radio_p25_id_now()) put_u(p, radio_p25_id_now(), 1, ' '); else put_s(p, "not set");
+	if (radio_p25_id_now()) put_u(p, radio_p25_id_now(), 1, ' '); else put_s(p, ui_tr(TXT_P25_NOT_SET));
 	P_ADDC(&f_tiny, 262, t, radio_p25_tx() ? C_RED : p25_editing ? C_ORANGE : C_TEXT);
 	gfx_text_panel(0, 260, SAFE_W, 16, C_BG, it, ni);
 	if (full) gfx_round(CARD_X, 46, CARD_W, 92, 14, C_CARD, C_BG);
@@ -75,28 +76,28 @@ void p25_draw(int full)
 	P_ADD(&f_med, 14, 52, t, C_TEXT);
 	uint32_t thz; uint16_t ttg;
 	int tvoice = radio_trunk_voice(&thz, &ttg);
-	if (!on) { p = put_s(t, "Off: the radio is on "); put_s(p, mode_name(rv.mode)); }
+	if (!on) { p = put_s(t, ui_tr(TXT_P25_MODE_OFF)); put_s(p, mode_name(rv.mode)); }
 	else if (radio_trunking()) {
-		if (tvoice) { p = put_s(t, rv.rx ? "TRUNK CALL  " : "TRUNK  "); p = put_freq(p, thz, 4); }
-		else if (radio_trunk_cc_lost()) put_s(t, "Control ch. lost: trying");
-		else if (p25t.seen) { p = put_s(t, "Control ch.  sys "); for (int i = 8; i >= 0; i -= 4) *p++ = hx[(p25t.sysid >> i) & 15];
-			p = put_s(p, " site "); put_u(p, p25t.site, 1, ' '); }
-		else put_s(t, "Trunk: finding control ch.");
+		if (tvoice) { p = put_s(t, rv.rx ? ui_tr(TXT_P25_TRUNK_CALL) : ui_tr(TXT_P25_TRUNK)); p = put_freq(p, thz, 4); }
+		else if (radio_trunk_cc_lost()) put_s(t, ui_tr(TXT_P25_CONTROL_LOST));
+		else if (p25t.seen) { p = put_s(t, ui_tr(TXT_P25_CONTROL_SYS)); for (int i = 8; i >= 0; i -= 4) *p++ = hx[(p25t.sysid >> i) & 15];
+			p = put_s(p, ui_tr(TXT_P25_SITE)); put_u(p, p25t.site, 1, ' '); }
+		else put_s(t, ui_tr(TXT_P25_CONTROL_FIND));
 	}
-	else if (rv.rx) put_s(t, "IN CALL");
-	else put_s(t, "Listening");
+	else if (rv.rx) put_s(t, ui_tr(TXT_P25_IN_CALL));
+	else put_s(t, ui_tr(TXT_P25_LISTENING));
 	P_ADD(&f_small, 14, 76, t, !on ? C_DIM : rv.rx ? C_GREEN : radio_trunking() ? C_PURPLE : C_TEXT);
 	if (on) {
 		// 1.7: the talk group and its name on their own line, the NAC heard after the caller below ("NAC 293   TG 100
 		// Dispa.." was cut); with no link control yet, the NAC alone as before
 		char nac[12]; p = put_s(nac, "NAC "); for (int i = 8; i >= 0; i -= 4) *p++ = hx[(p25.nac >> i) & 15]; *p = 0;
-		if (p25.lc_ok) { if (p25.group) { p = put_s(t, "TG "); put_tg(p, TGN_P25, p25.tg); } else { p = put_s(t, "To "); put_u(p, p25.dst, 1, ' '); } }
+		if (p25.lc_ok) { if (p25.group) { p = put_s(t, "TG "); put_tg(p, TGN_P25, p25.tg); } else { p = put_s(t, ui_tr(TXT_UI_TO_PREFIX)); put_u(p, p25.dst, 1, ' '); } }
 		else put_s(t, nac);
 		fit_item(&it[ni], bf[ni], &f_small, 14, 96, t, C_CYAN, 200); ni++;
-		if (p25.es_ok && p25.alg != 0x80) { p = put_s(t, "Encrypted (alg "); *p++ = hx[p25.alg >> 4]; *p++ = hx[p25.alg & 15]; p = put_s(p, ")"); }
-		else if (p25.prot) p = put_s(t, "Encrypted");	// (1.7, GitHub #178)
-		else if (p25.lc_ok && p25.src) { p = put_s(t, "From "); p = put_u(p, p25.src, 1, ' '); }
-		else p = put_s(t, p25.ldus ? "Clear voice" : "No P25 heard yet");
+		if (p25.es_ok && p25.alg != 0x80) { p = put_s(t, ui_tr(TXT_P25_ENCRYPT_ALG)); *p++ = hx[p25.alg >> 4]; *p++ = hx[p25.alg & 15]; p = put_s(p, ")"); }
+		else if (p25.prot) p = put_s(t, ui_tr(TXT_UI_ENCRYPTED));	// (1.7, GitHub #178)
+		else if (p25.lc_ok && p25.src) { p = put_s(t, ui_tr(TXT_UI_FROM_PREFIX)); p = put_u(p, p25.src, 1, ' '); }
+		else p = put_s(t, p25.ldus ? ui_tr(TXT_P25_CLEAR_VOICE) : ui_tr(TXT_P25_NO_RX));
 		if (p25.lc_ok && 14 + gfx_text_w(&f_small, t) + gfx_text_w(&f_small, "   ") + gfx_text_w(&f_small, nac) <= 200) { p = put_s(p, "   "); put_s(p, nac); }
 		P_ADD(&f_small, 14, 116, t, p25_encrypted() ? C_ORANGE : C_TEXT);
 	}
@@ -104,16 +105,16 @@ void p25_draw(int full)
 	// the log
 	if (full) gfx_round(CARD_X, 144, CARD_W, 86, 14, C_CARD, C_BG);
 	ni = 0;
-	P_ADD(&f_tiny, 14, 148, "RECENT CALLS", C_DIM);
-	if (!p25_nlog) P_ADD(&f_small, 14, 168, "None yet", C_DIM);
+	P_ADD(&f_tiny, 14, 148, ui_tr(TXT_P25_RECENT), C_DIM);
+	if (!p25_nlog) P_ADD(&f_small, 14, 168, ui_tr(TXT_P25_NO_CALLS), C_DIM);
 	for (int i = 0; i < p25_nlog && ni < 6; i++) {
 		p = t;
 		if (p25_log[i].h < 24) { p = put_hm(p, p25_log[i].h, p25_log[i].m); *p++ = ' '; }	// 1.7: as the clock
 		const char *lnm = p25_log[i].group ? chans_tg_name(TGN_P25, p25_log[i].tg) : 0;
 		if (lnm) p = put_s(p, lnm);			// 1.3: its name in place of the number and the caller
-		else if (p25_log[i].group) { p = put_s(p, "TG "); p = put_u(p, p25_log[i].tg, 1, ' '); } else p = put_s(p, "Private");
+		else if (p25_log[i].group) { p = put_s(p, "TG "); p = put_u(p, p25_log[i].tg, 1, ' '); } else p = put_s(p, ui_tr(TXT_CH_PRIVATE));
 		if (!lnm && p25_log[i].src) { p = put_s(p, "  "); p = put_u(p, p25_log[i].src, 1, ' '); }
-		if (p25_log[i].enc) p = put_s(p, "  enc");
+		if (p25_log[i].enc) p = put_s(p, ui_tr(TXT_P25_ENC_SHORT));
 		*p = 0;
 		P_ADD(&f_small, 14, 166 + i * 20, t, i ? C_DIM : C_TEXT);
 	}
@@ -122,17 +123,17 @@ void p25_draw(int full)
 	ni = 0;
 	if (on) {
 		if (radio_trunking()) {
-			if (p25t.oob && (p25t.grants <= p25t.oob + p25t.phase2 + p25t.enc)) { p = put_s(t, "Calls on "); p = put_freq(p, p25t.oob_hz, 3); put_s(p, ": out of range"); }
-			else if (p25t.phase2 && (p25t.grants <= p25t.oob + p25t.phase2 + p25t.enc)) { p = put_s(t, "Phase 2: can't follow TG "); put_u(p, p25t.phase2_tg, 1, ' '); }
+			if (p25t.oob && (p25t.grants <= p25t.oob + p25t.phase2 + p25t.enc)) { p = put_s(t, ui_tr(TXT_P25_CALLS_ON)); p = put_freq(p, p25t.oob_hz, 3); put_s(p, ui_tr(TXT_P25_OUT_RANGE)); }
+			else if (p25t.phase2 && (p25t.grants <= p25t.oob + p25t.phase2 + p25t.enc)) { p = put_s(t, ui_tr(TXT_P25_PHASE2)); put_u(p, p25t.phase2_tg, 1, ' '); }
 			else {
-				p = put_s(t, "Blocks "); p = put_u(p, p25t.tsbks, 1, ' '); p = put_s(p, "  calls "); p = put_u(p, p25t.grants, 1, ' ');
-				if (p25t.enc) { p = put_s(p, "  enc "); p = put_u(p, p25t.enc, 1, ' '); }
-				if (radio_trunk_lockouts()) { p = put_s(p, "  skip "); p = put_u(p, (uint32_t)radio_trunk_lockouts(), 1, ' '); }
-				if (radio_trunk_system()) { p = put_s(p, "  sys "); p = put_u(p, (uint32_t)radio_trunk_system(), 1, ' '); }
-				p = put_s(p, radio_trunk_filter_tg() ? "  TG only" : "");
+				p = put_s(t, ui_tr(TXT_P25_BLOCKS)); p = put_u(p, p25t.tsbks, 1, ' '); p = put_s(p, ui_tr(TXT_P25_CALLS)); p = put_u(p, p25t.grants, 1, ' ');
+				if (p25t.enc) { p = put_s(p, ui_tr(TXT_P25_ENC)); p = put_u(p, p25t.enc, 1, ' '); }
+				if (radio_trunk_lockouts()) { p = put_s(p, ui_tr(TXT_P25_SKIP)); p = put_u(p, (uint32_t)radio_trunk_lockouts(), 1, ' '); }
+				if (radio_trunk_system()) { p = put_s(p, ui_tr(TXT_P25_SYS)); p = put_u(p, (uint32_t)radio_trunk_system(), 1, ' '); }
+				p = put_s(p, radio_trunk_filter_tg() ? ui_tr(TXT_P25_TG_ONLY) : "");
 			}
 		} else {
-		p = put_s(t, "Frames "); p = put_u(p, p25.ldus, 1, ' '); p = put_s(p, "  errors "); p = put_u(p, p25.bad, 1, ' ');
+		p = put_s(t, ui_tr(TXT_P25_FRAMES)); p = put_u(p, p25.ldus, 1, ' '); p = put_s(p, ui_tr(TXT_P25_ERRORS)); p = put_u(p, p25.bad, 1, ' ');
 		p = put_s(p, "  LC "); p = put_u(p, p25.lc_ok, 1, ' '); p = put_s(p, "  DSP "); p = put_u(p, dsp_load, 1, ' '); put_s(p, "%");
 		}
 		P_ADDC(&f_tiny, 240, t, radio_trunking() && p25t.phase2 ? C_ORANGE : C_DIM);
@@ -146,8 +147,8 @@ void signals_draw(int full)
 {
 	char t[80], *p;
 	if (full) {
-		app_title("Signals");
-		gfx_text_c(&f_tiny, SAFE_W / 2, 280, ui_setting(SET_DECODE)->v ? "*: clear   decoding on FM" : "Turn on Settings > FM > Decoders", C_DIM, C_BG);
+		app_title(ui_tr(TXT_SIGNALS_TITLE));
+		gfx_text_c(&f_tiny, SAFE_W / 2, 280, ui_setting(SET_DECODE)->v ? ui_tr(TXT_SIGNALS_CLEAR) : ui_tr(TXT_SIGNALS_ENABLE), C_DIM, C_BG);
 	}
 	gfx_round(CARD_X, 52, CARD_W, 64, 14, C_CARD, C_BG);
 	gfx_text(&f_tiny, 14, 56, "DTMF", C_DIM, C_CARD);
@@ -158,12 +159,12 @@ void signals_draw(int full)
 		static const char hx[] = "0123456789ABCDEF";
 		p = put_s(t, "ID ");
 		for (int i = 12; i >= 0; i -= 4) *p++ = hx[(an_heard.mdc_unit >> i) & 15];
-		p = put_s(p, an_heard.mdc_op == 0x01 ? (an_heard.mdc_arg & 0x80 ? "  PTT start" : "  PTT end") : "  other");
+		p = put_s(p, an_heard.mdc_op == 0x01 ? (an_heard.mdc_arg & 0x80 ? ui_tr(TXT_SIGNALS_PTT_START) : ui_tr(TXT_SIGNALS_PTT_END)) : ui_tr(TXT_SIGNALS_OTHER));
 		*p = 0;
 	} else put_s(t, "-");
 	gfx_text(&f_med, 14, 142, t, C_CYAN, C_CARD);
 	gfx_round(CARD_X, 192, CARD_W, 80, 14, C_CARD, C_BG);
-	p = put_s(t, "MORSE");
+	p = put_s(t, ui_tr(TXT_SIGNALS_MORSE));
 	if (an_heard.cw_wpm) { p = put_s(p, "  "); p = put_u(p, an_heard.cw_wpm, 1, ' '); put_s(p, " WPM"); }
 	gfx_text(&f_tiny, 14, 196, t, C_DIM, C_CARD);
 	const char *cw = an_heard.cw;
@@ -209,19 +210,19 @@ void p25_key(int k)
 	}
 	if (k == K_STAR) { p25_editing = 1; p25_tg_edit = 0; p25_draw(0); return; }
 	if (k == K_HASH) {			// NAC: the one heard on this frequency, the default 293, the next ones
-		if (radio_p25_nac_own()) { ui_toast("This channel sets its NAC\n(Edit channel)"); return; }	// 1.7
+		if (radio_p25_nac_own()) { ui_toast(ui_tr(TXT_P25_CHANNEL_NAC)); return; }	// 1.7
 		uint16_t n = radio_p25_nac();
 		uint16_t heard = p25.nac && p25.nac != 0xF7E ? p25.nac : 0x293;
 		n = n != heard ? heard : n == 0x293 ? 0x001 : 0x293;
 		radio_set_p25(n, radio_p25_tg()); p25_save_tx();
-		ui_toast(n == heard && heard != 0x293 ? "NAC from the air" : "NAC set");
+		ui_toast(n == heard && heard != 0x293 ? ui_tr(TXT_P25_NAC_RX) : ui_tr(TXT_P25_NAC_SET));
 		p25_draw(1);
 		return;
 	}
 	if (k == K_0 && rv.mode == 2) {	// trunking: this frequency is the control channel
 		int now = !radio_trunking();
 		radio_trunk(now);
-		ui_toast(now ? "Trunking on" : "Trunking off");
+		ui_toast(now ? ui_tr(TXT_P25_TRUNK_ON) : ui_tr(TXT_P25_TRUNK_OFF));
 		p25_draw(1);
 		return;
 	}
@@ -230,20 +231,20 @@ void p25_key(int k)
 		f = (f + 1) % 3;
 		radio_trunk_filter(f == 1 ? radio_p25_tg() : 0);
 		radio_trunk_priority(f == 2 ? radio_p25_tg() : 0);
-		ui_toast(f == 1 ? "Your talk group only" : f == 2 ? "All, yours first" : "Every talk group");
+		ui_toast(f == 1 ? ui_tr(TXT_P25_FILTER_OWN) : f == 2 ? ui_tr(TXT_P25_FILTER_PRIORITY) : ui_tr(TXT_P25_FILTER_ALL));
 		p25_draw(0);
 		return;
 	}
 	if (k == K_4 && rv.mode == 2) {	// skip the talk group playing now
-		ui_toast(radio_trunk_lockout() ? "Talk group skipped" : "Nothing playing to skip");
+		ui_toast(radio_trunk_lockout() ? ui_tr(TXT_P25_TG_SKIPPED) : ui_tr(TXT_P25_NOTHING_SKIP));
 		p25_draw(0);
 		return;
 	}
 	if (k == K_5 && rv.mode == 2) {	// hold: only the talk group playing now / back to all
 		uint32_t thz; uint16_t ttg;
-		if (radio_trunk_filter_tg()) { radio_trunk_filter(0); ui_toast("Every talk group"); }
-		else if (radio_trunk_voice(&thz, &ttg) && ttg) { radio_trunk_filter(ttg); ui_toast("Holding this talk group"); }
-		else ui_toast("Nothing playing to hold");
+		if (radio_trunk_filter_tg()) { radio_trunk_filter(0); ui_toast(ui_tr(TXT_P25_FILTER_ALL)); }
+		else if (radio_trunk_voice(&thz, &ttg) && ttg) { radio_trunk_filter(ttg); ui_toast(ui_tr(TXT_P25_HOLD_TG)); }
+		else ui_toast(ui_tr(TXT_P25_NOTHING_HOLD));
 		p25_draw(0);
 		return;
 	}
@@ -255,8 +256,8 @@ void p25_key(int k)
 		for (int i = 0; i < 4; i++) for (int b = 0; b < 4; b++) saved.x[4 + 4 * i + b] = (uint8_t)(i < n ? sys[i] >> (24 - 8 * b) : 0);
 		settings_dirty();
 		radio_trunk_systems(sys, n);
-		char t[80], *p = put_s(t, "Systems: "); put_u(p, (uint32_t)n, 1, ' ');
-		ui_toast(n ? t : "System list cleared");
+		char t[80], *p = put_s(t, ui_tr(TXT_P25_SYSTEMS)); put_u(p, (uint32_t)n, 1, ' ');
+		ui_toast(n ? t : ui_tr(TXT_P25_SYSTEM_CLEARED));
 		p25_draw(0);
 		return;
 	}

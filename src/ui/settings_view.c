@@ -21,12 +21,14 @@
 #include "route.h"
 #include "settings.h"
 #include "version.h"
+#include "language.h"
 
 #define VERSION WAVEX_VERSION
 
 #define QGRP 11		// Quick settings (remko janse, PR #153; a key action, SK2 held on a new radio): the channel's own rows first
 #define QGRP2 12	// its "More settings": GPS, cable, power ... (the same for every mode)
 enum { QV_TG = 200, QV_TS, QV_CC, QV_RPT, QV_MORE };	// rows that are not Settings rows (the channel's talk group, for now ...)
+enum { SV_LANGUAGE = 120 };
 static struct {
 	int group, group_top, selected, top;
 	int previous_group, previous_row, previous_top;
@@ -41,8 +43,7 @@ static struct {
 #define GRP_Y 52
 
 // Settings come in groups: the first page lists them (Channel, FM, DMR ...), OK opens one
-static const char *const grp_name[] = { "Channel", "FM", "DMR & digital", "Display & sound", "Lock & power", "Scan & more", "Keys", "Zones & region", "About",
-	"CTCSS", "DCS", "Quick settings", "More settings" };	// 1.2.1: the last two are pages opened from the FM group, not groups of the first page
+static const ui_text_id_t grp_name[] = { TXT_SETTINGS_CHANNEL, TXT_SETTINGS_FM, TXT_SETTINGS_DIGITAL, TXT_SETTINGS_DISPLAY, TXT_SETTINGS_POWER, TXT_SETTINGS_SCAN, TXT_SETTINGS_KEYS, TXT_SETTINGS_REGION, TXT_SETTINGS_ABOUT, TXT_SETTINGS_CTCSS, TXT_SETTINGS_DCS, TXT_SETTINGS_QUICK, TXT_SETTINGS_MORE };// 1.2.1: the last two are pages opened from the FM group, not groups of the first page
 static const uint8_t grp_icon[] = { IC_RADIO, IC_FM, IC_P25, IC_WEATHER, IC_TOOLS, IC_GPS, IC_RADIO, IC_ZONES, IC_RADIO };
 static const color_t grp_color[] = { C_BLUE, C_PINK, C_PURPLE, C_ORANGE, C_RED, C_GREEN, C_TEAL, C_TEAL, C_GRAY };
 static const int8_t grp_rows[][18] = {
@@ -53,7 +54,7 @@ static const int8_t grp_rows[][18] = {
 	{ SET_CTCSSM, SET_DCSM, SET_ROGER, SET_ROGLVL, SET_MIC, SET_FMRXG, SET_MDC, SET_DTMFLEAD, SET_DECODE, -1 },	// 1.7: Decoders here (DTMF, MDC-1200, Morse: FM)
 #endif
 	{ SET_CC, SET_TS, SET_TG, SET_TRUNK, SET_ROAM, SET_ROAMLVL, SET_ROAMT, SET_PERMIT, SET_MICD, SET_DLEVEL, SET_DRXG, SET_CALLCH, SET_SHAREPOS, SET_TALIAS, SET_DREPLY, SET_TXTFMT, -1 },
-	{ SET_THEME, SET_BRIGHT, SET_LIGHT, SET_DIM, SET_LED, SET_HOURS, SET_TZ, SET_BOOTSND, SET_ENDBEEP, SET_BEEPLVL, SET_PAGERMODE, SET_PAGEALERT, SET_ZCARD, -1 },
+	{ SET_THEME, SET_BRIGHT, SET_LIGHT, SET_DIM, SET_LED, SET_HOURS, SET_TZ, SET_BOOTSND, SET_ENDBEEP, SET_BEEPLVL, SET_PAGERMODE, SET_PAGEALERT, SET_ZCARD, SV_LANGUAGE, -1 },
 	{ SET_AUTOLOCK, SET_PIN, SET_APO, SET_SLEEP, SET_SAVER, SET_WDOG, SET_LATCH, SET_BTRIM, -1 },
 	{ SET_SCANRES, SET_SCANALL, SET_PRIOW, SET_SCANBOOT, SET_WXALERT, SET_TRACK, SET_SATALARM, SET_WIDERX, SET_TRIM, SET_GPS, SET_TEXTBG, SET_PORT, SET_KISSF, -1 },
 	{ SET_SK1K, SET_SK2, SET_SK1L, SET_SK2L, SET_P1L, SET_P2L, -1 },
@@ -74,16 +75,16 @@ static int set_id(int i) { return settings_view.group == QGRP ? settings_view.qu
 static const char *qv_text(int id, const char **val, int *icon, color_t *col)
 {
 	static char b[12];
-	static const char *const rpt[] = { "Normal", "Reverse", "Talkaround" };
+	static const ui_text_id_t rpt[] = { TXT_VAL_NORMAL, TXT_VAL_REVERSE, TXT_VAL_TALKAROUND };
 	int d = radio_digital();
 	*icon = IC_RADIO; *col = C_BLUE; *val = b; b[0] = 0;
 	switch (id) {
-	case QV_TG: *icon = IC_CONTACTS; *col = C_PURPLE; put_u(b, radio_quick_tg(), 1, ' '); return d == 2 || d == 4 ? "Group" : d == 5 ? "Talk to" : "Talk group";
-	case QV_TS: put_s(b, rv.ts == 2 ? "TS 2" : "TS 1"); return "Timeslot";
-	case QV_CC: *col = C_TEAL; put_u(b, rv.cc, 1, ' '); return "Color code";
-	case QV_RPT: *col = C_ORANGE; *val = rpt[radio_repeater_mode_get() % 3]; return "Repeater";
+	case QV_TG: *icon = IC_CONTACTS; *col = C_PURPLE; put_u(b, radio_quick_tg(), 1, ' '); return d == 2 || d == 4 ? ui_tr(TXT_QV_GROUP) : d == 5 ? ui_tr(TXT_QV_TALK_TO) : ui_tr(TXT_PREF_TG);
+	case QV_TS: put_s(b, rv.ts == 2 ? "TS 2" : "TS 1"); return ui_tr(TXT_PREF_TS);
+	case QV_CC: *col = C_TEAL; put_u(b, rv.cc, 1, ' '); return ui_tr(TXT_PREF_CC);
+	case QV_RPT: *col = C_ORANGE; *val = ui_tr(rpt[radio_repeater_mode_get() % 3]); return ui_tr(TXT_QV_REPEATER);
 	}
-	*icon = IC_TOOLS; *col = C_GRAY; return "More settings";
+	*icon = IC_TOOLS; *col = C_GRAY; return ui_tr(TXT_SETTINGS_MORE);
 }
 static uint32_t qv_dmr_step(uint32_t tg, int dir)	// DMR: the next talk group of your contacts (Contacts' DMR page), 0 none
 {
@@ -102,7 +103,7 @@ static void qv_key(int id, int k)	// P1 / P2 / OK change it, # puts back what th
 	case QV_TG: {
 		if (k == K_HASH) { radio_quick_clear(); break; }
 		uint32_t tg = radio_quick_tg(), n = d == 1 ? qv_dmr_step(tg, dir) : chans_tg_step(d == 3 ? TGN_P25 : d == 5 ? TGN_DPMR : TGN_NXDN, tg, dir);
-		if (!n) { ui_toast(d == 1 ? "No talk groups in Contacts:\n0-9 types one" : "No names for this mode in Contacts:\n0-9 types one"); return; }
+		if (!n) { ui_toast(d == 1 ? ui_tr(TXT_QV_NO_TG) : ui_tr(TXT_QV_NO_NAMES)); return; }
 		radio_dst_set(n, 1); break; }
 	case QV_TS: if (k == K_HASH) radio_quick_clear(); else radio_quick_tscc(rv.ts == 2 ? 1 : 2, rv.cc); break;
 	case QV_CC: if (k == K_HASH) radio_quick_clear(); else radio_quick_tscc(rv.ts, (rv.cc + dir + 16) % 16); break;
@@ -118,13 +119,24 @@ static const char *set_text(int i, const char **val, int *icon, color_t *col)
 {
 	static char tzs[12], rs[10], trs[12], cs[14];
 	*val = "";
-	if (settings_view.group < 0) { *icon = grp_icon[i]; *col = grp_color[i]; return grp_name[i]; }
+	if (settings_view.group < 0) { *icon = grp_icon[i]; *col = grp_color[i]; return ui_tr(grp_name[i]); }
 	if (set_id(i) >= QV_TG) return qv_text(set_id(i), val, icon, col);
+	if (set_id(i) == SV_LANGUAGE) {
+    	static const char *const names[UI_LANG_COUNT] = {
+        	[UI_LANG_EN] = "English",
+        	[UI_LANG_HU] = "Magyar"
+    	};
+    	*icon = IC_SETTINGS;
+    	*col = C_BLUE;
+    	*val = names[ui_language_get()];
+    	return ui_tr(TXT_SETTINGS_LANGUAGE);
+	}
+
 	const setting_t *st = ui_setting(set_id(i));
 	*icon = st->icon; *col = st->color;
 	if (set_id(i) == SET_TZ && st->v == TZ_CUSTOM) { put_utc_off(tzs, tz_custom()); *val = tz_custom() ? tzs + 3 : tzs; }	// 1.3: the offset itself ("+5:45")
 	else if (set_id(i) == SET_APRSF && st->v == APRS_CUSTOM && aprs_custom_khz()) { uint32_t k = aprs_custom_khz(); char *q = put_u(rs, k / 1000, 1, ' '); *q++ = '.'; put_u(q, k % 1000, 3, '0'); *val = rs; }	// 1.5.1 (#111): "144.630"
-	else if (set_id(i) == SET_REGION && !st->v) { char *q = put_s(rs, "Auto: R"); *q++ = (char)('0' + ui_region()); *q = 0; *val = rs; }
+	else if (set_id(i) == SET_REGION && !st->v) { char *q = put_s(rs, ui_tr(TXT_VAL_AUTO_REGION_PREFIX)); *q++ = (char)('0' + ui_region()); *q = 0; *val = rs; }
 	// 1.7: a talk group or an offset typed in shows itself, as the UTC offset and the APRS frequency do (they said "Custom")
 	else if (set_id(i) == SET_TG && st->v == TG_CUSTOM && custom_tg()) { put_u(cs, custom_tg(), 1, ' '); *val = cs; }
 	else if (set_id(i) == SET_OFFS && st->v == OFFS_CUSTOM && custom_offs()) {	// "+7.625M", "-600k", as the list's values
@@ -139,10 +151,10 @@ static const char *set_text(int i, const char **val, int *icon, color_t *col)
 		if (!t) *q++ = '0'; else { *q++ = t < 0 ? '-' : '+'; q = put_u(q, (uint32_t)(a / 10), 1, ' '); *q++ = '.'; *q++ = (char)('0' + a % 10); }
 		*q = 0; *val = trs;
 	}
-	else if (st->n) *val = st->values[st->v];
-	else if (set_id(i) == SET_CTCSSM) *val = ui_setting(SET_RTONE)->v || ui_setting(SET_TONE)->v ? "On" : "Off";
-	else if (set_id(i) == SET_DCSM) *val = ui_setting(SET_RDCS)->v || ui_setting(SET_DCS)->v ? "On" : "Off";
-	return st->name;
+	else if (st->n) *val = ui_setting_value(set_id(i), st->v);
+	else if (set_id(i) == SET_CTCSSM) *val = ui_setting(SET_RTONE)->v || ui_setting(SET_TONE)->v ? ui_tr(TXT_VAL_ON) : ui_tr(TXT_VAL_OFF);
+	else if (set_id(i) == SET_DCSM) *val = ui_setting(SET_RDCS)->v || ui_setting(SET_DCS)->v ? ui_tr(TXT_VAL_ON) : ui_tr(TXT_VAL_OFF);
+	return ui_tr(st->name_id);
 }
 // 1.5 (Discord: "the same font size for all lists"): the rows on screen all in one size, the big one when every name
 // fits beside its value, else the small one for all of them (it was chosen row by row, so a long name such as "Display
@@ -207,8 +219,8 @@ static void vox_meter_draw(int full)
 {
 	static const char *shown;	// the line's text, or 0 for the bar
 	int y = GRP_Y + ROWS * ROW_H + 4, lv = ui_setting(SET_VOX)->v % 6, m = lv ? vox_meter() : -1;
-	const char *h = !lv ? "VOX off. P2: level 1 (most sensitive)" : rv.tx ? (rv.vox ? "VOX is transmitting" : "Transmitting") :
-		m < 0 ? (radio_digital() ? "VOX works on FM channels" : "Mic level not read yet") : 0;
+	const char *h = !lv ? ui_tr(TXT_SET_VOX_OFF) : rv.tx ? (rv.vox ? ui_tr(TXT_SET_VOX_TX) : ui_tr(TXT_UI_TRANSMITTING)) :
+		m < 0 ? (radio_digital() ? ui_tr(TXT_SET_VOX_FM) : ui_tr(TXT_SET_VOX_NO_MIC)) : 0;
 	if (h) {
 		if (full || h != shown) gfx_text_box(&f_tiny, 0, y, SAFE_W, 18, (SAFE_W - gfx_text_w(&f_tiny, h)) / 2, 2, h, !lv ? C_DIM : rv.tx ? C_RED : C_ORANGE, C_BG);
 		shown = h;
@@ -216,7 +228,7 @@ static void vox_meter_draw(int full)
 	}
 	// "Mic 123" then a bar over 60 .. 260 (the five levels' marks at 114 .. 171)
 	const int bx = 74, bw = 140, lo = 60, hi = 260;
-	char t[16]; char *p = put_s(t, "Mic "); put_u(p, (uint32_t)m, 1, ' ');
+	char t[16]; char *p = put_s(t, ui_tr(TXT_SET_VOX_MIC_PREFIX)); put_u(p, (uint32_t)m, 1, ' ');
 	gfx_item_t it[1] = { { &f_tiny, 8, (int16_t)(y + 2), C_DIM, t } };
 	gfx_text_panel(0, y, bx - 4, 18, C_BG, it, 1);	// (the number in one go: it changes 5 times a second)
 	if (full || shown) gfx_fill(bx - 4, y, SAFE_W - bx + 4, 18, C_BG);
@@ -237,16 +249,17 @@ static void set_hint(void)	// the keys, under the rows (1.5: the Time zone row's
 	int id = settings_view.group >= 0 && settings_view.selected < set_n() ? set_id(settings_view.selected) : -1;
 	char t[80];
 	const char *h = settings_view.group < 0 ? "DM-32  WaveX " VERSION :
-		settings_view.group == QGRP && id == QV_TG ? "P1 P2: list   0-9: type one   #: reset" :	// (PR #153: Quick settings)
-		settings_view.group == QGRP && id == QV_MORE ? "OK: GPS, cable, power, light ..." :
-		settings_view.group == QGRP ? "OK P2: next   P1: back one   #: reset" :
-		id == SET_TZ ? "OK P2: next   P1: back   #: UTC offset" :
-		id == SET_APRSF ? "OK P2: next   P1: back   #: type one" :
-		id == SET_TRIM ? "P2: +0.1 ppm   P1: -0.1 ppm   #: 0" :
-		id == SET_CTCSSM || id == SET_DCSM ? "OK: open   #: both off" : t;	// 1.7: these two open a page
+		settings_view.group == QGRP && id == QV_TG ? ui_tr(TXT_SET_HINT_QV_TG) :	// (PR #153: Quick settings)
+		settings_view.group == QGRP && id == QV_MORE ? ui_tr(TXT_SET_HINT_QV_MORE) :
+		settings_view.group == QGRP ? ui_tr(TXT_SET_HINT_QV_CHANGE) :
+		id == SV_LANGUAGE ? ui_tr(TXT_SETTINGS_LANGUAGE_HINT) :
+		id == SET_TZ ? ui_tr(TXT_SET_HINT_TZ) :
+		id == SET_APRSF ? ui_tr(TXT_SET_HINT_APRSF) :
+		id == SET_TRIM ? ui_tr(TXT_SET_HINT_TRIM) :
+		id == SET_CTCSSM || id == SET_DCSM ? ui_tr(TXT_SET_HINT_TONE) : t;	// 1.7: these two open a page
 	if (h == t) {	// 1.7: what # sets on this row, its first value ("#: off" was wrong for Mode, Squelch, Theme...)
-		char *p = put_s(t, "OK P2: next   P1: back one");
-		if (id >= 0 && id < NSET && ui_setting(id)->n && ui_setting(id)->values) { char *q = put_s(p, "   #: "); put_s(q, ui_setting(id)->values[0]); if (gfx_text_w(&f_tiny, t) > SAFE_W - 8) *p = 0; }
+		char *p = put_s(t, ui_tr(TXT_SET_HINT_CHANGE));
+		if (id >= 0 && id < NSET && ui_setting(id)->n) { char *q = put_s(p, "   #: "); put_s(q, ui_setting_value(id, 0)); if (gfx_text_w(&f_tiny, t) > SAFE_W - 8) *p = 0; }
 	}
 	gfx_text_box(&f_tiny, 0, GRP_Y + ROWS * ROW_H + 4, SAFE_W, 18, (SAFE_W - gfx_text_w(&f_tiny, h)) / 2, 2, h, C_DIM, C_BG);
 }
@@ -260,11 +273,20 @@ static void settings_rows(void)
 }
 void settings_draw(void)
 {
-	app_title(settings_view.group < 0 ? "Settings" : grp_name[settings_view.group == QGRP2 && !settings_view.quick_count ? QGRP : settings_view.group]);	// (no channel rows: More settings is Quick settings)
+	ui_text_id_t title_id =
+    	settings_view.group < 0
+    	? TXT_SETTINGS_TITLE
+    	: grp_name[
+    	    settings_view.group == QGRP2 &&
+    	    !settings_view.quick_count
+    	    ? QGRP
+    	    : settings_view.group
+   		];
+	app_title(ui_tr(title_id));	// (no channel rows: More settings is Quick settings)
 	settings_rows();
 	if ((settings_view.group == NGRP || settings_view.group == NGRP + 1) && !radio_is_vfo()) {	// 1.2.1: these two pages set the VFO; on a channel, say so
-		gfx_text_c(&f_tiny, SAFE_W / 2, GRP_Y + 2 * ROW_H + 14, "This sets the VFO.", C_DIM, C_BG);
-		gfx_text_c(&f_tiny, SAFE_W / 2, GRP_Y + 2 * ROW_H + 30, "A channel keeps its own tone or code.", C_DIM, C_BG);
+		gfx_text_c(&f_tiny, SAFE_W / 2, GRP_Y + 2 * ROW_H + 14, ui_tr(TXT_SET_VFO_NOTE1), C_DIM, C_BG);
+		gfx_text_c(&f_tiny, SAFE_W / 2, GRP_Y + 2 * ROW_H + 30, ui_tr(TXT_SET_VFO_NOTE2), C_DIM, C_BG);
 	}
 	set_hint();
 }
@@ -288,6 +310,15 @@ void settings_key(int k)
 		settings_view.group_top = settings_view.top; settings_view.group = settings_view.selected; settings_view.selected = settings_view.top = 0; settings_draw(); return;
 	} else if (k == K_P2 || k == K_P1 || k == K_OK || k == K_HASH) {
 		int id = set_id(settings_view.selected);
+		if (id == SV_LANGUAGE) {
+    		unsigned next = k == K_HASH ? UI_LANG_EN :
+        		(ui_language_get() +
+        		(k == K_P1 ? UI_LANG_COUNT - 1 : 1))
+        		% UI_LANG_COUNT;
+    		ui_language_set((ui_language_t)next);
+    		settings_draw();
+    		return;
+		}
 		if (id >= QV_TG) { qv_key(id, k); return; }	// (PR #153)
 		setting_t *s = ui_setting(id);
 		if (id == SET_CTCSSM || id == SET_DCSM) {	// 1.2.1: its own page (Receive, Transmit); # here turns both off
@@ -337,11 +368,13 @@ void about_draw(void)
 	gfx_round(70, 34, 80, 80, 22, C_BLUE, C_BG);	// 1.7: all 6 px higher, so the last line has room (it ran into the hex and off the bottom)
 	gfx_icon(95, 59, icons[IC_RADIO], ICON_SIZE, C_WHITE, C_BLUE);
 	gfx_text_c(&f_big, SAFE_W / 2, 126, "WaveX", C_TEXT, C_BG);
-	gfx_text_c(&f_small, SAFE_W / 2, 156, "for the Baofeng DM-32", C_DIM, C_BG);
-	gfx_text_c(&f_med, SAFE_W / 2, 186, "Version " VERSION, C_TEXT, C_BG);
+	gfx_text_c(&f_small, SAFE_W / 2, 156, ui_tr(TXT_ABOUT_FOR), C_DIM, C_BG);
+	char version[32];
+	put_s(put_s(version, ui_tr(TXT_ABOUT_VERSION_PREFIX)), VERSION);
+	gfx_text_c(&f_med, SAFE_W / 2, 186, version, C_TEXT, C_BG);
 	gfx_text_c(&f_small, SAFE_W / 2, 212, "wavexradio.com", C_CYAN, C_BG);
 	{	// 1.2: the radio ID (from its factory calibration), to match backup files to radios (GitHub #27)
-		char t[80], *p = put_s(t, "Radio ID ");
+		char t[80], *p = put_s(t, ui_tr(TXT_ABOUT_RADIO_ID_PREFIX));
 		uint32_t id = cal_radio_id();
 		if (id) { for (int i = 7; i >= 0; i--) *p++ = "0123456789ABCDEF"[(id >> (4 * i)) & 15]; *p = 0; } else put_s(p, "-");
 		gfx_text_c(&f_small, SAFE_W / 2, 230, t, C_DIM, C_BG);
@@ -359,7 +392,7 @@ void about_draw(void)
 			gfx_text_c(&f_tiny, SAFE_W / 2, 261 + 13 * l, t, C_DIM, C_BG);
 		}
 	}
-	gfx_text_c(&f_tiny, SAFE_W / 2, 292, "Back: Settings", C_DIM, C_BG);	// (the hints' size)
+	gfx_text_c(&f_tiny, SAFE_W / 2, 292, ui_tr(TXT_ABOUT_BACK), C_DIM, C_BG);	// (the hints' size)
 }
 
 

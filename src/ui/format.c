@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include "language.h"
 #include "format.h"
 #include "chans.h"
 #include "contacts.h"
@@ -54,9 +55,16 @@ char *put_fix(char *p, int32_t v, int decimals)
 
 char *put_tone(char *p, uint16_t t)
 {
-	if (!t) return put_s(p, "Off");
+	if (!t) return put_s(p, ui_tr(TXT_VAL_OFF));
 	if (t & 0x8000) { *p++ = 'D'; *p++ = (char)('0' + ((t >> 6) & 7)); *p++ = (char)('0' + ((t >> 3) & 7)); *p++ = (char)('0' + (t & 7)); *p++ = t & 0x4000 ? 'I' : 'N'; *p = 0; return p; }
 	p = put_u(p, t / 10, 1, ' '); *p++ = '.'; return put_u(p, t % 10, 1, ' ');
+}
+
+const char *ui_zone_name(int zone)
+{
+    if (zone == ZONE_MEM) return ui_tr(TXT_ZONE_MEMORIES);
+    if (zone == ZONE_RPT) return ui_tr(TXT_ZONE_REPEATERS);
+    return zone_name(zone);
 }
 
 const char *mode_name(int m) { static const char *n[] = { "FM", "DMR", "P25", "NXDN", "NXDN96", "dPMR", "YSF", "M17", "D-STAR", "SSB", "AM" }; return n[m >= 0 && m < 11 ? m : 0]; }
@@ -100,9 +108,9 @@ char *put_caller(char *p, uint32_t id, int with_where)
 		p = put_s(p, "mi ");
 		int64_t dy = ps->lat_e5 - gps.lat_e5, dx = (int64_t)(ps->lon_e5 - gps.lon_e5) * 67 / 100;
 		int64_t ax = dx < 0 ? -dx : dx, ay = dy < 0 ? -dy : dy;
-		const char *d = ax * 1000 < ay * 414 ? (dy >= 0 ? "N" : "S") : ay * 1000 < ax * 414 ? (dx >= 0 ? "E" : "W") :
-				dy >= 0 ? (dx >= 0 ? "NE" : "NW") : (dx >= 0 ? "SE" : "SW");
-		p = put_s(p, d);
+		ui_text_id_t d = ax * 1000 < ay * 414 ? (dy >= 0 ? TXT_DIR_N : TXT_DIR_S) : ay * 1000 < ax * 414 ? (dx >= 0 ? TXT_DIR_E : TXT_DIR_W) :
+				dy >= 0 ? (dx >= 0 ? TXT_DIR_NE : TXT_DIR_NW) : (dx >= 0 ? TXT_DIR_SE : TXT_DIR_SW);
+		p = put_s(p, ui_tr(d));
 	}
 	*p = 0;
 	return p;
@@ -111,17 +119,17 @@ const char *dmr_country(uint32_t id)
 {
 	if (id < 1000000 || id > 9999999) return 0;
 	int p = (int)(id / 10000);
-	static const struct { uint16_t lo, hi; const char *n; } c[] = {
-		{310,319,"USA"},{302,302,"Canada"},{334,334,"Mexico"},{234,235,"UK"},{262,265,"Germany"},{208,208,"France"},
-		{214,214,"Spain"},{222,222,"Italy"},{204,204,"Netherlands"},{206,206,"Belgium"},{228,228,"Switzerland"},
-		{232,232,"Austria"},{240,240,"Sweden"},{242,242,"Norway"},{238,238,"Denmark"},{244,244,"Finland"},
-		{260,260,"Poland"},{268,268,"Portugal"},{272,272,"Ireland"},{505,505,"Australia"},{530,530,"New Zealand"},
-		{440,441,"Japan"},{450,450,"Korea"},{460,460,"China"},{466,466,"Taiwan"},{454,454,"Hong Kong"},
-		{724,724,"Brazil"},{722,722,"Argentina"},{730,730,"Chile"},{732,732,"Colombia"},{655,655,"S. Africa"},
-		{250,250,"Russia"},{255,255,"Ukraine"},{226,226,"Romania"},{216,216,"Hungary"},{230,230,"Czechia"},
-		{202,202,"Greece"},{286,286,"Turkey"},{425,425,"Israel"},{404,406,"India"},{525,525,"Singapore"},
-		{502,502,"Malaysia"},{515,515,"Philippines"},{520,520,"Thailand"},{510,510,"Indonesia"} };
-	for (unsigned i = 0; i < sizeof c / sizeof c[0]; i++) if (p >= c[i].lo && p <= c[i].hi) return c[i].n;
+	static const struct { uint16_t lo, hi; ui_text_id_t n; } c[] = {
+		{310,319,TXT_COUNTRY_USA},{302,302,TXT_COUNTRY_CANADA},{334,334,TXT_COUNTRY_MEXICO},{234,235,TXT_COUNTRY_UK},{262,265,TXT_COUNTRY_GERMANY},{208,208,TXT_COUNTRY_FRANCE},
+		{214,214,TXT_COUNTRY_SPAIN},{222,222,TXT_COUNTRY_ITALY},{204,204,TXT_COUNTRY_NETHERLANDS},{206,206,TXT_COUNTRY_BELGIUM},{228,228,TXT_COUNTRY_SWITZERLAND},
+		{232,232,TXT_COUNTRY_AUSTRIA},{240,240,TXT_COUNTRY_SWEDEN},{242,242,TXT_COUNTRY_NORWAY},{238,238,TXT_COUNTRY_DENMARK},{244,244,TXT_COUNTRY_FINLAND},
+		{260,260,TXT_COUNTRY_POLAND},{268,268,TXT_COUNTRY_PORTUGAL},{272,272,TXT_COUNTRY_IRELAND},{505,505,TXT_COUNTRY_AUSTRALIA},{530,530,TXT_COUNTRY_NEW_ZEALAND},
+		{440,441,TXT_COUNTRY_JAPAN},{450,450,TXT_COUNTRY_KOREA},{460,460,TXT_COUNTRY_CHINA},{466,466,TXT_COUNTRY_TAIWAN},{454,454,TXT_COUNTRY_HONG_KONG},
+		{724,724,TXT_COUNTRY_BRAZIL},{722,722,TXT_COUNTRY_ARGENTINA},{730,730,TXT_COUNTRY_CHILE},{732,732,TXT_COUNTRY_COLOMBIA},{655,655,TXT_COUNTRY_S_AFRICA},
+		{250,250,TXT_COUNTRY_RUSSIA},{255,255,TXT_COUNTRY_UKRAINE},{226,226,TXT_COUNTRY_ROMANIA},{216,216,TXT_COUNTRY_HUNGARY},{230,230,TXT_COUNTRY_CZECHIA},
+		{202,202,TXT_COUNTRY_GREECE},{286,286,TXT_COUNTRY_TURKEY},{425,425,TXT_COUNTRY_ISRAEL},{404,406,TXT_COUNTRY_INDIA},{525,525,TXT_COUNTRY_SINGAPORE},
+		{502,502,TXT_COUNTRY_MALAYSIA},{515,515,TXT_COUNTRY_PHILIPPINES},{520,520,TXT_COUNTRY_THAILAND},{510,510,TXT_COUNTRY_INDONESIA} };
+	for (unsigned i = 0; i < sizeof c / sizeof c[0]; i++) if (p >= c[i].lo && p <= c[i].hi) return ui_tr(c[i].n);
 	return 0;
 }
 const char *tg_name(uint32_t id)		// 1.3: your own name for it first (chans.h), then the built-in ones

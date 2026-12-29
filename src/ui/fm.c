@@ -18,6 +18,7 @@
 #include "settings.h"
 #include "tick.h"
 #include "ui.h"
+#include "language.h"
 
 static struct {
 	int playing, rssi, stereo, chip;
@@ -34,13 +35,21 @@ static struct {
 // Americas), as a receiver's 8-letter display shows it
 static const char *pty_name(int t)
 {
-	static const char *const eu[32] = { "", "News", "Affairs", "Info", "Sport", "Educate", "Drama", "Culture", "Science", "Varied",
-		"Pop M", "Rock M", "Easy M", "Light M", "Classics", "Other M", "Weather", "Finance", "Children", "Social", "Religion",
-		"Phone In", "Travel", "Leisure", "Jazz", "Country", "Nation M", "Oldies", "Folk M", "Document", "TEST", "Alarm !" };
-	static const char *const us[32] = { "", "News", "Inform", "Sports", "Talk", "Rock", "Cls Rock", "Adlt Hit", "Soft Rck", "Top 40",
-		"Country", "Oldies", "Soft", "Nostalga", "Jazz", "Classicl", "R & B", "Soft R&B", "Language", "Rel Musc", "Rel Talk",
-		"Persnlty", "Public", "College", "", "", "", "", "", "Weather", "Test", "ALERT!" };
-	return t < 0 || t > 31 ? "" : ui_region() == 2 ? us[t] : eu[t];
+	static const ui_text_id_t eu[32] = {
+		TXT_UI_EMPTY, TXT_FM_PTY_EU_1, TXT_FM_PTY_EU_2, TXT_FM_PTY_EU_3, TXT_FM_PTY_EU_4, TXT_FM_PTY_EU_5,
+		TXT_FM_PTY_EU_6, TXT_FM_PTY_EU_7, TXT_FM_PTY_EU_8, TXT_FM_PTY_EU_9, TXT_FM_PTY_EU_10, TXT_FM_PTY_EU_11,
+		TXT_FM_PTY_EU_12, TXT_FM_PTY_EU_13, TXT_FM_PTY_EU_14, TXT_FM_PTY_EU_15, TXT_FM_PTY_EU_16, TXT_FM_PTY_EU_17,
+		TXT_FM_PTY_EU_18, TXT_FM_PTY_EU_19, TXT_FM_PTY_EU_20, TXT_FM_PTY_EU_21, TXT_FM_PTY_EU_22, TXT_FM_PTY_EU_23,
+		TXT_FM_PTY_EU_24, TXT_FM_PTY_EU_25, TXT_FM_PTY_EU_26, TXT_FM_PTY_EU_27, TXT_FM_PTY_EU_28, TXT_FM_PTY_EU_29,
+		TXT_FM_PTY_EU_30, TXT_FM_PTY_EU_31 };
+	static const ui_text_id_t us[32] = {
+		TXT_UI_EMPTY, TXT_FM_PTY_US_1, TXT_FM_PTY_US_2, TXT_FM_PTY_US_3, TXT_FM_PTY_US_4, TXT_FM_PTY_US_5,
+		TXT_FM_PTY_US_6, TXT_FM_PTY_US_7, TXT_FM_PTY_US_8, TXT_FM_PTY_US_9, TXT_FM_PTY_US_10, TXT_FM_PTY_US_11,
+		TXT_FM_PTY_US_12, TXT_FM_PTY_US_13, TXT_FM_PTY_US_14, TXT_FM_PTY_US_15, TXT_FM_PTY_US_16, TXT_FM_PTY_US_17,
+		TXT_FM_PTY_US_18, TXT_FM_PTY_US_19, TXT_FM_PTY_US_20, TXT_FM_PTY_US_21, TXT_FM_PTY_US_22, TXT_FM_PTY_US_23,
+		TXT_UI_EMPTY, TXT_UI_EMPTY, TXT_UI_EMPTY, TXT_UI_EMPTY, TXT_UI_EMPTY, TXT_FM_PTY_US_29,
+		TXT_FM_PTY_US_30, TXT_FM_PTY_US_31 };
+	return t < 0 || t > 31 ? "" : ui_tr(ui_region() == 2 ? us[t] : eu[t]);
 }
 // RDS: the call letters (from the PI code, the first thing a station sends) big, then its name and text; only this
 // part is drawn again as the pieces come in
@@ -67,8 +76,8 @@ static void fm_draw_rds(void)
 	if (a[0]) { if (gfx_text_w(&f_med, a) > FM_BOX_W) { f1 = &f_small; y1 = 4; fit_dots(f1, a, FM_BOX_W); } }
 	else if (fm.playing) {	// 1.5: how much RDS the chip hears here, so a station with none can be told from a weak one
 		uint16_t g = 0, c = 0; bcast_rds_counts(&g, &c);
-		if (!g) put_s(a, "Waiting for RDS: none heard yet");
-		else { p = put_s(a, "Waiting for RDS: "); p = put_u(p, g, 1, ' '); p = put_s(p, " heard, "); p = put_u(p, c, 1, ' '); put_s(p, " usable"); }
+		if (!g) put_s(a, ui_tr(TXT_FM_RDS_EMPTY));
+		else { p = put_s(a, ui_tr(TXT_FM_RDS_WAIT)); p = put_u(p, g, 1, ' '); p = put_s(p, ui_tr(TXT_FM_RDS_HEARD)); p = put_u(p, c, 1, ' '); put_s(p, ui_tr(TXT_FM_RDS_USABLE)); }
 		f1 = &f_tiny; y1 = 6; c1 = C_SEP; fit_dots(f1, a, FM_BOX_W);
 	}
 	fit_dots(&f_tiny, b, FM_BOX_W);
@@ -80,21 +89,21 @@ void fm_draw_part(int full)
 	char t[80], *p;
 	if (full) {
 		if (!ui_app_repainting()) {	// (over itself: the title and the tile are there already)
-			app_title("FM radio");
+			app_title(ui_tr(TXT_VAL_FM_RADIO));
 			gfx_round(83, 58, 54, 54, 14, C_PINK, C_BG);
 			gfx_icon(95, 70, icons[IC_FM], ICON_SIZE, C_WHITE, C_PINK);
 		}
 		// the keys, each line a box painted whole (a redraw over itself, after a toast or the presets, doesn't blink)
-		static const char *const keys[2][3] = { { "Up Dn: seek   P1 P2: 0.1 MHz", "0-9: type 1011 or 999   OK: on / off", "#: save   *: presets   SK2: stop" },
-							{ "Up Dn: pick   OK or 1-9: tune", "*: delete   Back: close", "" } };	// (1.7: the keys named one way)
-		for (int i = 0; i < 3; i++) { const char *s = keys[fm.presets != 0][i]; gfx_text_box(&f_tiny, 0, 252 + 16 * i, SAFE_W, 16, (SAFE_W - gfx_text_w(&f_tiny, s)) / 2, 2, s, C_DIM, C_BG); }
+		static const ui_text_id_t keys[2][3] = { { TXT_FM_KEYS_SEEK, TXT_FM_KEYS_ENTRY, TXT_FM_KEYS_PRESET },
+							{ TXT_FM_PRESET_SELECT, TXT_FM_PRESET_CLOSE, TXT_UI_EMPTY } };	// (1.7: the keys named one way)
+		for (int i = 0; i < 3; i++) { const char *s = ui_tr(keys[fm.presets != 0][i]); gfx_text_box(&f_tiny, 0, 252 + 16 * i, SAFE_W, 16, (SAFE_W - gfx_text_w(&f_tiny, s)) / 2, 2, s, C_DIM, C_BG); }
 		gfx_fill(0, 300, SAFE_W, SAFE_H - 300, C_BG);	// (the toast's place, below them)
 	}
 	int n = fm.presets ? fmp_count(saved.x + FMP_AT) : 0;
 	// the card itself only on a fresh screen; inside it, every layout paints the whole of 126-240 in boxes, so going
 	// from one to the other (the station, the presets) doesn't blink either
 	if (full && !ui_app_repainting()) gfx_round(CARD_X, 120, CARD_W, 124, 14, C_CARD, C_BG);
-	if (fm.presets && !n) { gfx_text_box(&f_small, FM_BOX_X, 126, FM_BOX_W, 114, (FM_BOX_W - gfx_text_w(&f_small, "No presets: # saves one")) / 2, 44, "No presets: # saves one", C_DIM, C_CARD); return; }
+	if (fm.presets && !n) { gfx_text_box(&f_small, FM_BOX_X, 126, FM_BOX_W, 114, (FM_BOX_W - gfx_text_w(&f_small, ui_tr(TXT_FM_PRESET_EMPTY))) / 2, 44, ui_tr(TXT_FM_PRESET_EMPTY), C_DIM, C_CARD); return; }
 	if (fm.presets) {	// the presets, two columns of four: a row of the two in one box (a slot past the last one: blank)
 		char c2[2][16];
 		for (int r = 0; r < 4; r++) {
@@ -112,8 +121,8 @@ void fm_draw_part(int full)
 		return;
 	}
 	if (fm.chip == 0) {
-		gfx_item_t it[2] = { { &f_small, (int16_t)(SAFE_W / 2 - gfx_text_w(&f_small, "The FM chip didn't answer") / 2), 150, C_ORANGE, "The FM chip didn't answer" },
-				     { &f_tiny, (int16_t)(SAFE_W / 2 - gfx_text_w(&f_tiny, "Tools > Radio check shows the details") / 2), 176, C_DIM, "Tools > Radio check shows the details" } };
+		gfx_item_t it[2] = { { &f_small, (int16_t)(SAFE_W / 2 - gfx_text_w(&f_small, ui_tr(TXT_FM_CHIP_ERROR)) / 2), 150, C_ORANGE, ui_tr(TXT_FM_CHIP_ERROR) },
+				     { &f_tiny, (int16_t)(SAFE_W / 2 - gfx_text_w(&f_tiny, ui_tr(TXT_FM_CHIP_HELP)) / 2), 176, C_DIM, ui_tr(TXT_FM_CHIP_HELP) } };
 		gfx_text_panel(FM_BOX_X, 126, FM_BOX_W, 114, C_CARD, it, 2);
 		return;
 	}
@@ -129,18 +138,18 @@ void fm_draw_part(int full)
 		gfx_text_panel(FM_BOX_X, 126, FM_BOX_W, 48, C_CARD, it, 2);
 	}
 	if (fm.playing) {
-		p = put_s(t, fm.stereo ? "Stereo   signal " : "Mono   signal ");
+		p = put_s(t, fm.stereo ? ui_tr(TXT_FM_STEREO_SIGNAL) : ui_tr(TXT_FM_MONO_SIGNAL));
 		p = put_u(p, (uint32_t)fm.rssi, 1, ' ');
 		if (bcast_pi()) {		// 1.3: the station's PI code (GitHub #34)
 			static const char hx[] = "0123456789ABCDEF"; uint16_t pi = bcast_pi();
-			p = put_s(t, fm.stereo ? "Stereo " : "Mono "); p = put_u(p, (uint32_t)fm.rssi, 1, ' '); p = put_s(p, "  ");
+			p = put_s(t, fm.stereo ? ui_tr(TXT_FM_STEREO) : ui_tr(TXT_FM_MONO)); p = put_u(p, (uint32_t)fm.rssi, 1, ' '); p = put_s(p, "  ");
 			for (int k = 12; k >= 0; k -= 4) *p++ = hx[(pi >> k) & 15];
 			*p = 0;
 			const char *pn = pty_name(rds_pty());	// EA7JRS: the programme type, and TP / TA
 			if (pn[0]) { p = put_s(p, "  "); p = put_s(p, pn); }
 			if (rds_ta()) put_s(p, "  TA"); else if (rds_tp()) put_s(p, "  TP");
 		}
-	} else put_s(t, "Off");
+	} else put_s(t, ui_tr(TXT_VAL_OFF));
 	{	// (EA7JRS, PR #122: with the programme type and TP / TA the line can be long: the small size then; orange in traffic news)
 		const font_t *fs = gfx_text_w(&f_small, t) <= FM_BOX_W ? &f_small : &f_tiny; color_t fc = fm.playing ? (rds_ta() ? C_ORANGE : C_GREEN) : C_DIM;
 		fit_dots(fs, t, FM_BOX_W);
@@ -160,8 +169,8 @@ void fm_toggle(void)
 		if (!fm.playing) radio_hold(0);
 	}
 	if (ui_is_app(A_FM)) fm_draw_part(0);
-	else if (ui_screen_current() == S_HOME) { ui_home_update_name(); if (!fm.playing && fm.chip == 0) ui_toast("FM chip didn't answer"); }
-	else ui_toast(fm.playing ? "FM radio on" : "FM radio off");
+	else if (ui_screen_current() == S_HOME) { ui_home_update_name(); if (!fm.playing && fm.chip == 0) ui_toast(ui_tr(TXT_FM_CHIP_TOAST)); }
+	else ui_toast(fm.playing ? ui_tr(TXT_FM_ON) : ui_tr(TXT_FM_OFF));
 }
 
 // EA7JRS (Copyright (C) 2026 Manuel - EA7JRS): what RDS brings besides the name and text, while the FM radio plays:
@@ -176,12 +185,12 @@ static void fm_rds_tick(uint32_t ms)
 	{ int y, mo, d, h, mi, off; if (rds_ct(&y, &mo, &d, &h, &mi, &off) && gps_set_time(GPS_TIME_RDS, y, mo, d, h, mi, 0)) { (void)off; ui_time_sync(); } }
 	static int ta_was;
 	int ta = rds_ta();
-	if (ta && !ta_was) toast_c("Traffic news", C_ORANGE);
+	if (ta && !ta_was) toast_c(ui_tr(TXT_FM_TRAFFIC_NEWS), C_ORANGE);
 	ta_was = ta;
 	// Programme type 31, Alarm (EN 50067 annex F): an emergency announcement is on the air: said once (EA7JRS)
-	{ static uint8_t al_was; uint8_t al = (uint8_t)(rds_pty() == 31); if (al && !al_was) toast_c("RDS ALARM\nEmergency announcement", C_RED); al_was = al; }
+	{ static uint8_t al_was; uint8_t al = (uint8_t)(rds_pty() == 31); if (al && !al_was) toast_c(ui_tr(TXT_FM_ALARM), C_RED); al_was = al; }
 	{ int i = rds_on_traffic(); const rds_on_t *o = rds_on(i);
-	  if (o) { char t[40], *p = put_s(t, "Traffic: "); for (int k = 0; k < 8 && o->ps[k] != ' '; k++) *p++ = o->ps[k];
+	  if (o) { char t[40], *p = put_s(t, ui_tr(TXT_FM_TRAFFIC_PREFIX)); for (int k = 0; k < 8 && o->ps[k] != ' '; k++) *p++ = o->ps[k];
 	    uint8_t f = o->mapped ? o->mapped : o->af;
 	    if (f) { uint32_t kz = 87500u + f * 100u; p = put_s(p, " "); p = put_u(p, kz / 1000, 1, ' '); *p++ = '.'; p = put_u(p, kz % 1000 / 100, 1, '0'); }
 	    *p = 0; toast_c(t, C_ORANGE); } }
@@ -258,7 +267,7 @@ void fm_key(int k)
 			fm.khz = v;
 			if (!fm.playing) fm_toggle(); else bcast_tune(fm.khz);
 			saved.fm_khz = fm.khz; settings_dirty();
-		} else ui_toast("65.0 to 108.0 MHz");
+		} else ui_toast(ui_tr(TXT_FM_RANGE));
 		fm_draw_part(0);
 		return;
 	}
@@ -279,7 +288,7 @@ void fm_key(int k)
 	if (k == K_HASH) {
 		int r = fmp_add(saved.x + FMP_AT, fm.khz);
 		if (r > 0) settings_dirty();
-		ui_toast(r > 0 ? "Saved as a preset" : r < 0 ? "Already a preset" : "Presets full (8)");
+		ui_toast(r > 0 ? ui_tr(TXT_FM_PRESET_SAVED) : r < 0 ? ui_tr(TXT_FM_ALREADY_PRESET) : ui_tr(TXT_FM_PRESET_FULL));
 		return;
 	}
 	if (k == K_OK) { fm_toggle(); return; }

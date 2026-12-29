@@ -228,18 +228,70 @@ void gfx_tile(int x, int y, int w, int h, int r, int t, color_t c, color_t fill,
 	}
 }
 
-static const glyph_t *find(const font_t *f, char ch)
+static uint32_t utf8_next(const char **s)
 {
-	for (int i = 0; i < f->n; i++)
-		if (f->g[i].ch == (uint8_t)ch) return &f->g[i];
-	return f->n ? &f->g[0] : 0;
+    const uint8_t *p = (const uint8_t *)*s;
+    uint32_t cp = *p++;
+    uint32_t min;
+    unsigned extra;
+
+    *s = (const char *)p;
+
+    if (cp < 0x80)
+        return cp;
+
+    if ((cp & 0xE0) == 0xC0) {
+        cp &= 0x1F;
+        extra = 1;
+        min = 0x80;
+    } else if ((cp & 0xF0) == 0xE0) {
+        cp &= 0x0F;
+        extra = 2;
+        min = 0x800;
+    } else if ((cp & 0xF8) == 0xF0) {
+        cp &= 0x07;
+        extra = 3;
+        min = 0x10000;
+    } else {
+        return '?';
+    }
+
+    for (unsigned i = 0; i < extra; i++) {
+        if ((p[i] & 0xC0) != 0x80)
+            return '?';
+
+        cp = (cp << 6) | (p[i] & 0x3F);
+    }
+
+    if (cp < min || cp > 0x10FFFF ||
+        (cp >= 0xD800 && cp <= 0xDFFF))
+        return '?';
+
+    *s = (const char *)(p + extra);
+    return cp;
+}
+
+static const glyph_t *find(const font_t *f, uint32_t ch)
+{
+    for (int i = 0; i < f->n; i++)
+        if (f->g[i].ch == ch)
+            return &f->g[i];
+
+    return f->n ? &f->g[0] : 0;
 }
 
 int gfx_text_w(const font_t *f, const char *s)
 {
-	int w = 0;
-	for (; *s; s++) { const glyph_t *g = find(f, *s); if (g) w += g->adv; }
-	return w;
+    int w = 0;
+
+    while (*s) {
+        const glyph_t *g = find(f, utf8_next(&s));
+
+        if (g)
+            w += g->adv;
+    }
+
+    return w;
 }
 
 #ifdef SIM_FITCHECK	// 1.6 (simulator only): report text that the screen or its panel cuts off, once per text
@@ -261,8 +313,8 @@ int gfx_text(const font_t *f, int x, int y, const char *s, color_t fg, color_t b
 	color_t px[64];
 	color_t lut[16];
 	for (int a = 0; a < 16; a++) lut[a] = gfx_blend(fg, bg, (unsigned)a);
-	for (; *s; s++) {
-		const glyph_t *g = find(f, *s);
+	while (*s) {
+    	const glyph_t *g = find(f, utf8_next(&s));
 		if (!g) continue;
 		int gx = x + g->x0, stride = (g->w + 1) / 2;
 		const uint8_t *b = f->bits + g->off;
@@ -317,8 +369,10 @@ void gfx_text_row(color_t *row, int x, int y, int w, const gfx_item_t *it, int n
 		if (fr == 0 && *it[m].s) { int tw = gfx_text_w(f, it[m].s); if (it[m].x < x || it[m].x + tw > x + w) fit_report(it[m].s, it[m].x - x, tw, w); }
 #endif
 		int gx0 = it[m].x;
-		for (const char *s = it[m].s; *s && gx0 < x + w; s++) {
-			const glyph_t *g = find(f, *s);
+		const char *s = it[m].s;
+
+		while (*s && gx0 < x + w) {
+    		const glyph_t *g = find(f, utf8_next(&s));
 			if (!g) continue;
 			int gx = gx0 + g->x0, stride = (g->w + 1) / 2;
 			const uint8_t *b = f->bits + g->off + fr * stride;

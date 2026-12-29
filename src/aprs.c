@@ -301,6 +301,7 @@ void aprs_heard_m17(const char *call, int32_t lat_e5, int32_t lon_e5, int type, 
 	s->lat_e5 = lat_e5; s->lon_e5 = lon_e5; s->course = (int16_t)course; s->speed = (int16_t)speed_kmh; s->alt = (int16_t)alt_m;
 	s->sym_t = '/'; s->sym_c = type == 0 ? '-' : type == 1 ? '>' : '[';
 	const char *w = text && text[0] ? text : type == 1 ? "M17 mobile" : type == 0 ? "M17 fixed" : "M17 GNSS";
+	if (text && text[0]) s->flags &= (uint8_t)~ST_LOCAL_TEXT; else s->flags |= ST_LOCAL_TEXT;
 	strncpy(s->text, w, sizeof s->text - 1); s->text[sizeof s->text - 1] = 0;
 	changed = 1;
 	team_heard(k);
@@ -330,6 +331,8 @@ static void st_update(const aprs_pkt_t *p, int kind)
 	if (p->type == AP_MICE && p->mice == MICE_EMERG) t = "EMERGENCY";
 	if (t[0] && p->type != AP_MSG && p->type != AP_ACK && p->type != AP_REJ && p->type != AP_QUERY && p->type != AP_TELEM && p->type != AP_BULLETIN) {
 		strncpy(s->text, t, sizeof s->text - 1); s->text[sizeof s->text - 1] = 0;
+		if (p->type == AP_MICE && (!p->text[0] || p->mice == MICE_EMERG)) s->flags |= ST_LOCAL_TEXT;
+		else s->flags &= (uint8_t)~ST_LOCAL_TEXT;
 	}
 	changed = 1;
 }
@@ -506,7 +509,7 @@ void aprs_heard_c4fm(const char *call, int32_t lat_e5, int32_t lon_e5, const cha
 	if (!n) return;
 	station_t *s = st_get(k);
 	s->count++; hhmm(&s->hour, &s->minute); s->up_min = aprs_now_min(); s->kind = RXK_C4FM;
-	s->via[0] = 0; s->flags &= (uint8_t)~(ST_DIGI | ST_EMERG);
+	s->via[0] = 0; s->flags &= (uint8_t)~(ST_DIGI | ST_EMERG | ST_LOCAL_TEXT);
 	s->lat_e5 = lat_e5; s->lon_e5 = lon_e5; s->course = s->speed = -1; s->alt = -32768;
 	s->sym_t = '/';
 	s->sym_c = !radio ? '[' : radio[1] == 'T' && radio[2] == 'M' ? '>' : radio[0] == 'D' ? 'r' : !strcmp(radio, "FT-991A") ? '-' : '[';

@@ -19,6 +19,7 @@
 #include "route.h"
 #include "settings.h"
 #include "ui.h"
+#include "language.h"
 #include "sweep_tools.h"
 #include "ysf.h"
 #include "name_entry.h"
@@ -40,18 +41,18 @@ static void wxl_row(int i, char *a, char *b)
 static void wiresx_list_draw(void)
 {
 	ysf_wx_list_t *L = WXL;
-	char t[48], *p = put_s(t, wx_finding ? "Found " : wx_kind == 5 ? "FCS " : "Rooms ");	// the count actually held (a node may send several lists,
+	char t[48], *p = put_s(t, wx_finding ? ui_tr(TXT_WX_FOUND) : wx_kind == 5 ? "FCS " : ui_tr(TXT_WX_ROOMS));	// the count actually held (a node may send several lists,
 	if (L->n) put_u(p, L->n, 1, ' ');				// e.g. the rooms then the XLX modules; the node's own total is unreliable)
-	else put_s(p, wx_finding ? "no match" : wx_kind == 5 ? "rooms" : "of node");
+	else put_s(p, wx_finding ? ui_tr(TXT_WX_NO_MATCH) : wx_kind == 5 ? ui_tr(TXT_WX_FCS_ROOMS) : ui_tr(TXT_WX_OF_NODE));
 	list_set(ui_screen_list(), L->n, ui_screen_list()->selected < L->n ? ui_screen_list()->selected : 0, wxl_row); ui_screen_list()->small = 1;
 	if (!L->n) {
-		const char *l1 = L->done == 1 ? "No rooms" : L->done == 2 ? "Reply cut short" : wx_wait_ms >= 20000 ? "No answer" : "Asking the node...";
+		const char *l1 = L->done == 1 ? ui_tr(TXT_WX_NO_ROOMS) : L->done == 2 ? ui_tr(TXT_WX_CUT_SHORT) : wx_wait_ms >= 20000 ? ui_tr(TXT_CALL_NO_ANSWER) : ui_tr(TXT_WX_ASKING);
 		app_title(t);
-		empty_card(IC_RADIO, C_BLUE, l1, L->done == 2 || wx_wait_ms >= 20000 ? "P1 / P2: ask again" : "A YSFGateway node answers");
-		gfx_text_c(&f_tiny, SAFE_W / 2, LIST_Y + list_visible(ui_screen_list()) * list_row_height(ui_screen_list()) + 8, "Back: the node", C_DIM, C_BG);
+		empty_card(IC_RADIO, C_BLUE, l1, L->done == 2 || wx_wait_ms >= 20000 ? ui_tr(TXT_WX_RETRY) : ui_tr(TXT_WX_NODE_ANSWERS));
+		gfx_text_c(&f_tiny, SAFE_W / 2, LIST_Y + list_visible(ui_screen_list()) * list_row_height(ui_screen_list()) + 8, ui_tr(TXT_WX_BACK_NODE), C_DIM, C_BG);
 	} else {
-		char h[48]; p = put_s(h, L->done == 2 ? "Cut short  OK: connect  P1: again" : "OK: connect");
-		if (L->done != 2 && L->n < (int)(sizeof WXL->r / sizeof WXL->r[0])) put_s(p, "   P2: more");	// room for another page
+		char h[80]; p = put_s(h, L->done == 2 ? ui_tr(TXT_WX_CUT_HINT) : ui_tr(TXT_WX_CONNECT));
+		if (L->done != 2 && L->n < (int)(sizeof WXL->r / sizeof WXL->r[0])) put_s(p, ui_tr(TXT_WX_MORE));	// room for another page
 		list_draw(ui_screen_list(), t, h);
 	}
 	wxl_seen = L->seq;
@@ -60,38 +61,38 @@ static void wiresx_find_draw(void)	// (W4PFI, PR #243) a room's name typed, to s
 {
 	char t[40], *p;
 	gfx_clear(C_BG);
-	app_title("Find a room");
+	app_title(ui_tr(TXT_WX_FIND));
 	gfx_round(CARD_X, 120, CARD_W, 72, 14, C_CARD, C_BG);
-	gfx_text(&f_tiny, 14, 126, "ROOM NAME", C_DIM, C_CARD);
+	gfx_text(&f_tiny, 14, 126, ui_tr(TXT_WX_ROOM_NAME), C_DIM, C_CARD);
 	p = put_s(t, wx_find); put_s(p, "_");
 	text_fit(&f_med, 14, 148, t, wx_find[0] ? C_TEXT : C_SEP, C_CARD, SAFE_W - 10);
-	gfx_text_c(&f_tiny, SAFE_W / 2, 214, "0-9: letters (tap)   Back: delete", C_DIM, C_BG);
-	gfx_text_c(&f_tiny, SAFE_W / 2, 230, "OK: search this node", C_DIM, C_BG);
+	gfx_text_c(&f_tiny, SAFE_W / 2, 214, ui_tr(TXT_WX_FIND_KEYS), C_DIM, C_BG);
+	gfx_text_c(&f_tiny, SAFE_W / 2, 230, ui_tr(TXT_WX_FIND_OK), C_DIM, C_BG);
 }
 void wiresx_draw(int full)
 {
 	char t[80], *p;
 	if (wx_view == 2) { wiresx_find_draw(); return; }
 	if (wx_view) { wiresx_list_draw(); wx_seen = ysf.wx_seq; return; }
-	if (full) { app_title("WIRES-X"); gfx_text_c(&f_tiny, SAFE_W / 2, 262, "OK: node   0-9 #: connect   *: off", C_DIM, C_BG); gfx_text_c(&f_tiny, SAFE_W / 2, 278, "P1: all   P2: FCS   Up: find by name", C_DIM, C_BG); }
+	if (full) { app_title("WIRES-X"); gfx_text_c(&f_tiny, SAFE_W / 2, 262, ui_tr(TXT_WX_HINT), C_DIM, C_BG); gfx_text_c(&f_tiny, SAFE_W / 2, 278, ui_tr(TXT_WX_BROWSE_HINT), C_DIM, C_BG); }
 	gfx_round(CARD_X, 52, CARD_W, 110, 14, C_CARD, C_BG);
-	gfx_text(&f_tiny, 14, 58, "NODE", C_DIM, C_CARD);
-	if (!ysf.wx_seq) gfx_text(&f_small, 14, 76, rv.mode == 6 ? "Not asked yet: OK asks it" : "Switch to YSF first", C_DIM, C_CARD);
+	gfx_text(&f_tiny, 14, 58, ui_tr(TXT_WX_NODE), C_DIM, C_CARD);
+	if (!ysf.wx_seq) gfx_text(&f_small, 14, 76, rv.mode == 6 ? ui_tr(TXT_WX_NOT_ASKED) : ui_tr(TXT_WX_NEED_YSF), C_DIM, C_CARD);
 	else {
 		p = put_u(t, ysf.wx_node_id, 5, '0'); p = put_s(p, "  "); put_s(p, ysf.wx_node);
 		text_fit(&f_med, 14, 74, t, C_TEXT, C_CARD, SAFE_W - 10);
-		static const char *const st[4] = { "Offline", "Busy", "Not linked", "Linked" };
-		gfx_text(&f_small, 14, 102, st[ysf.wx_status & 3], ysf.wx_status == 3 ? C_GREEN : ysf.wx_status == 2 ? C_DIM : C_ORANGE, C_CARD);
-		if (ysf.wx_status == 3) { p = put_s(t, "Room "); p = put_u(p, ysf.wx_room, 5, '0'); p = put_s(p, "  "); put_s(p, ysf.wx_name); text_fit(&f_small, 14, 126, t, C_CYAN, C_CARD, SAFE_W - 10); }
+		static const ui_text_id_t st[4] = { TXT_WX_OFFLINE, TXT_WX_BUSY, TXT_WX_NOT_LINKED, TXT_WX_LINKED };
+		gfx_text(&f_small, 14, 102, ui_tr(st[ysf.wx_status & 3]), ysf.wx_status == 3 ? C_GREEN : ysf.wx_status == 2 ? C_DIM : C_ORANGE, C_CARD);
+		if (ysf.wx_status == 3) { p = put_s(t, ui_tr(TXT_WX_ROOM)); p = put_u(p, ysf.wx_room, 5, '0'); p = put_s(p, "  "); put_s(p, ysf.wx_name); text_fit(&f_small, 14, 126, t, C_CYAN, C_CARD, SAFE_W - 10); }
 	}
 	gfx_round(CARD_X, 172, CARD_W, 82, 14, C_CARD, C_BG);
-	gfx_text(&f_tiny, 14, 178, "CONNECT TO ROOM", C_DIM, C_CARD);
+	gfx_text(&f_tiny, 14, 178, ui_tr(TXT_WX_CONNECT_ROOM), C_DIM, C_CARD);
 	if (wx_n) { p = put_u(t, wx_room_in, (int)wx_n, '0'); for (int i = wx_n; i < 5; i++) *p++ = '-'; *p = 0; }
 	else put_s(t, "-----");
 	gfx_text_c(&f_big, SAFE_W / 2, 196, t, wx_n ? C_TEXT : C_SEP, C_CARD);
-	if (wx_n == 3) { p = put_s(t, "#: FCS00"); p = put_u(p, wx_room_in, 3, '0'); put_s(p, " by DTMF"); }
-	else if (wx_n == 5) put_s(t, "#: this room ID");
-	else put_s(t, "5 digits: a room   3: an FCS room");
+	if (wx_n == 3) { p = put_s(t, "#: FCS00"); p = put_u(p, wx_room_in, 3, '0'); put_s(p, ui_tr(TXT_WX_BY_DTMF)); }
+	else if (wx_n == 5) put_s(t, ui_tr(TXT_WX_ROOM_ID));
+	else put_s(t, ui_tr(TXT_WX_DIGITS));
 	gfx_text_c(&f_tiny, SAFE_W / 2, 234, t, wx_n == 3 || wx_n == 5 ? C_CYAN : C_DIM, C_CARD);
 	wx_seen = ysf.wx_seq;
 }
@@ -99,7 +100,7 @@ void wiresx_open(void) { memset(WXL, 0, sizeof *WXL); ysf_wx_list = WXL; wx_view
 static void wiresx_ask(int kind, int start)
 {
 	if (start < 1) start = 1;
-	if (!radio_ysf_wx(kind, (uint32_t)start, kind == 5 ? wx_finding ? wx_find : "FCS" : 0)) { ui_toast(radio_tx_why()); return; }
+	if (!radio_ysf_wx(kind, (uint32_t)start, kind == 5 ? wx_finding ? wx_find : "FCS" : 0)) { ui_toast(ui_tr_radio_notice(radio_tx_why())); return; }
 	if (start <= 1) { WXL->n = 0; WXL->total = 0; }	// a fresh browse clears the list; a "more" page appends to it (deduped)
 	WXL->done = 0; WXL->seq++;
 	wx_kind = kind; wx_start = start; wx_wait_ms = 0; wx_view = 1; ui_screen_list()->selected = 0;
@@ -107,8 +108,8 @@ static void wiresx_ask(int kind, int start)
 }
 static void wiresx_connect(const char *id)	// connect to a browsed room, echoing its exact ID (numeric or a node code like "***P0")
 {
-	if (!radio_ysf_wx_id(id)) { ui_toast(radio_tx_why()); return; }
-	char t[32]; put_s(put_s(t, "Connecting to "), id); ui_toast(t);
+	if (!radio_ysf_wx_id(id)) { ui_toast(ui_tr_radio_notice(radio_tx_why())); return; }
+	char t[48]; put_s(put_s(t, ui_tr(TXT_WX_CONNECTING_TO)), id); ui_toast(t);
 	wx_view = 0; ui_screen_list()->selected = 0; wiresx_draw(1);		// back to the node page to watch the status go Not linked -> Linked
 }
 void wiresx_key(int k)
@@ -117,7 +118,7 @@ void wiresx_key(int k)
 		if (k >= K_0 && k <= K_9) { ui_name_multitap(wx_find, 16, k); wiresx_draw(0); return; }
 		if (k == K_OK) {
 			int n = 0; while (wx_find[n] == ' ') n++;
-			if (!wx_find[n]) { ui_toast("Type a name to find"); return; }
+			if (!wx_find[n]) { ui_toast(ui_tr(TXT_WX_TYPE_NAME)); return; }
 			wx_finding = 1; wiresx_ask(5, 1);
 		}
 		return;
@@ -126,26 +127,26 @@ void wiresx_key(int k)
 	if (k == K_P1 || k == K_P2) {		// the rooms: P1 all, P2 FCS; in the list P1 back 20, P2 the next 20
 		if (!wx_view) { wx_finding = 0; wiresx_ask(k == K_P1 ? 4 : 5, 1); return; }
 		if (k == K_P1) { wiresx_ask(wx_kind, 1); return; }			// P1 in the list: start the browse over from the top
-		if (WXL->n >= (int)(sizeof WXL->r / sizeof WXL->r[0])) { ui_toast("The list is full"); return; }
+		if (WXL->n >= (int)(sizeof WXL->r / sizeof WXL->r[0])) { ui_toast(ui_tr(TXT_WX_LIST_FULL)); return; }
 		wiresx_ask(wx_kind, wx_start + 20); return;				// P2 in the list: ask the next page and append it (deduped)
 	}
 	if (wx_view) {
 		if (list_key(ui_screen_list(), k)) { wiresx_list_draw(); return; }
 		if ((k == K_OK || k == K_HASH) && WXL->n) wiresx_connect(WXL->r[ui_screen_list()->selected < WXL->n ? ui_screen_list()->selected : 0].id);
-		else if (k == K_STAR && radio_ysf_wx(3, 0, 0)) ui_toast("Disconnecting...");
+		else if (k == K_STAR && radio_ysf_wx(3, 0, 0)) ui_toast(ui_tr(TXT_WX_DISCONNECTING));
 		return;
 	}
 	if (k >= K_0 && k <= K_9) { if (wx_n < 5) { wx_room_in = wx_room_in * 10 + (uint32_t)(k - K_0); wx_n++; } wiresx_draw(0); return; }
 	if (k == K_HASH && wx_n == 3) {		// an FCS room by DTMF: "A" and its three digits
 		char d[5] = { 'A', (char)('0' + wx_room_in / 100), (char)('0' + wx_room_in / 10 % 10), (char)('0' + wx_room_in % 10), 0 };
-		if (!radio_ysf_dtmf(d)) { ui_toast(radio_tx_why()); return; }
-		ui_toast("Linking the FCS room..."); wx_n = 0; wx_room_in = 0; wiresx_draw(0); return;
+		if (!radio_ysf_dtmf(d)) { ui_toast(ui_tr_radio_notice(radio_tx_why())); return; }
+		ui_toast(ui_tr(TXT_WX_LINK_FCS)); wx_n = 0; wx_room_in = 0; wiresx_draw(0); return;
 	}
 	int cmd = k == K_OK ? 1 : k == K_HASH ? 2 : k == K_STAR ? 3 : 0;
 	if (!cmd) return;
-	if (cmd == 2 && wx_n != 5) { ui_toast("5 digits: a room ID   3: FCS"); return; }
-	if (!radio_ysf_wx(cmd, wx_room_in, 0)) { ui_toast(radio_tx_why()); return; }
-	ui_toast(cmd == 1 ? "Searching the node..." : cmd == 2 ? "Connecting..." : "Disconnecting...");
+	if (cmd == 2 && wx_n != 5) { ui_toast(ui_tr(TXT_WX_DIGIT_ERROR)); return; }
+	if (!radio_ysf_wx(cmd, wx_room_in, 0)) { ui_toast(ui_tr_radio_notice(radio_tx_why())); return; }
+	ui_toast(cmd == 1 ? ui_tr(TXT_WX_SEARCHING) : cmd == 2 ? ui_tr(TXT_WX_CONNECTING) : ui_tr(TXT_WX_DISCONNECTING));
 	if (cmd == 2) { wx_n = 0; wx_room_in = 0; wiresx_draw(0); }
 }
 int wiresx_back(void)

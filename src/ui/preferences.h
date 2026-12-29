@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 #include "gfx.h"
+#include "language.h"
 
-typedef struct { const char *name; uint8_t icon; color_t color; uint8_t n; const char *const *values; uint8_t v; } setting_t;
+typedef struct { const char *literal; ui_text_id_t text_id;} ui_value_t;
+typedef struct { ui_text_id_t name_id; uint8_t icon; color_t color; uint8_t n; const ui_value_t *values; uint8_t v; } setting_t;
 
 enum { SET_MODE, SET_SQ, SET_STEP, SET_BW, SET_OFFS, SET_TONE, SET_DCS, SET_CC, SET_TS, SET_TG, SET_POWER, SET_TOT, SET_ROGER, SET_BUSY, SET_MIC,
        SET_LIGHT, SET_GPS, SET_TZ, SET_HOURS, SET_VOX, SET_DECODE, SET_MDC, SET_PERMIT, SET_PORT, SET_TRUNK, SET_ROAM, SET_TEXTBG, SET_BOOTSND, SET_THEME, SET_AUTOLOCK, SET_PIN, SET_DLEVEL, SET_APO, SET_LATCH, SET_CALLCH, SET_SCANRES, SET_SCANBOOT, SET_BTRIM, SET_AUTOOFS, SET_WIDERX, SET_SHAREPOS, SET_SK2, SET_TRIM, SET_BRIGHT, SET_DIM, SET_ENDBEEP,
@@ -18,21 +20,15 @@ extern uint8_t zone_card;	// 1.8 (#212, PR #246): the zone over the channel's na
 #define TG_OF(v) ((v) == TG_CUSTOM ? custom_tg() : tg_ids[(v)])
 #define CB_MOD ((int)xbits(45, 3, 2))
 enum { NTZ = 28 };
-extern const char *const v_step[5];
 extern const uint32_t step_hz[5];
 extern const uint16_t ctcss[51];
-extern const char *const v_ctcss[51];
-extern const char *const v_pow[3];
-extern const char *const v_callch[4];
 extern const uint32_t callch_hz[4];
 extern const int16_t tz_min[NTZ];
 extern const uint8_t tz_dst[NTZ];
 extern const uint16_t dcs_codes[104];
-extern const char *const v_offs[14];
 extern const int32_t offs_hz[14];
 extern const uint16_t tot_s[6];
 extern const uint16_t dtmflead_ms[6];
-extern const char *const v_mode[11];
 extern const uint32_t tg_ids[13];
 int sun_up(void);
 int tz_custom(void);
@@ -59,6 +55,7 @@ typedef enum {
 } ui_preference_effect_t;
 
 setting_t *ui_setting(int row);
+const char *ui_setting_value(int row, unsigned value);
 uint8_t ui_aprs_last_preset(void);
 ui_preference_effect_t ui_preferences_apply(int row, int restoring);
 void settings_apply(int row);

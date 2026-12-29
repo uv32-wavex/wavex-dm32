@@ -17,6 +17,7 @@
 #include "route.h"
 #include "settings.h"
 #include "ui.h"
+#include "language.h"
 
 // ---- pager: POCSAG and FLEX pages on a pager frequency ----
 // 1.2: DAPNET's 439.9875 (amateur paging, Europe and beyond) and the frequency you were on (tune the VFO to your local
@@ -54,7 +55,7 @@ static void pager_row(int i, char *a, char *b)	// 1.6: the capcode, then the pag
 {
 	const page_t *pg = &pages[i];
 	char *p = put_s(a, pg->baud == 16 ? "FLEX " : "RIC "); p = put_u(p, pg->ric, 1, ' '); *p++ = '\n';
-	strncpy(p, pg->text, 160); p[160] = 0;	// 1.8: the list row shows two lines; a page is up to 240 now (the row's buffer is 224)
+	int n = utf8_prefix_len(pg->text, 160); memcpy(p, pg->text, (size_t)n); p[n] = 0;	// 1.8: the list row shows two lines; a page is up to 240 now (the row's buffer is 224)
 	int h = pg->hour; if (!ui_setting(SET_HOURS)->v) h = h % 12 ? h % 12 : 12;
 	p = put_u(b, (uint32_t)h, 1, ' '); *p++ = ':'; put_u(p, pg->minute, 2, '0');
 }
@@ -64,45 +65,48 @@ void pager_draw(void)
 	char t[80], *p;
 	if (page_view >= 0 && page_view < npages) {
 		const page_t *pg = &pages[page_view];
-		app_title("Page");
+		app_title(ui_tr(TXT_PAGER_PAGE_TITLE));
 		gfx_round(CARD_X, 52, CARD_W, 224, 14, C_CARD, C_BG);
-		p = put_s(t, "RIC "); p = put_u(p, pg->ric, 1, ' '); p = put_s(p, pg->numeric ? "  numeric  " : "  text  "); p = put_u(p, (uint32_t)pg->baud * 100 + (pg->baud == 5 ? 12 : 0), 1, ' '); put_s(p, " bd");
-		gfx_text(&f_small, 14, 60, t, C_DIM, C_CARD);
+		p = put_s(t, "RIC "); p = put_u(p, pg->ric, 1, ' '); p = put_s(p, pg->numeric ? ui_tr(TXT_PAGER_NUMERIC) : ui_tr(TXT_PAGER_TEXT)); p = put_u(p, (uint32_t)pg->baud * 100 + (pg->baud == 5 ? 12 : 0), 1, ' '); put_s(p, " bd");
+		gfx_text(gfx_text_w(&f_small, t) <= CARD_W - 20 ? &f_small : &f_tiny, 14, 60, t, C_DIM, C_CARD);
 		int n = (int)strlen(pg->text), pitch = n <= 40 ? 30 : n <= 100 ? 21 : 17;	// the text, wrapped at words; long ones smaller
 		const font_t *f = n <= 40 ? &f_med : n <= 100 ? &f_small : &f_tiny;
 		const char *s = pg->text;
 		for (int y = 90; *s && y + pitch <= 274; y += pitch) {
 			int k = 0, sp = 0;
-			for (; s[k] && k < 46; k++) {
-				t[k] = s[k]; t[k + 1] = 0;
+			while (s[k] && k < 46) {
+				int end = k + ui_utf8_char_bytes(s + k);
+				if (end > 46) break;
+				memcpy(t + k, s + k, (size_t)(end - k)); t[end] = 0;
 				if (gfx_text_w(f, t) > CARD_W - 20) break;
 				if (s[k] == ' ') sp = k;
+				k = end;
 			}
 			if (s[k] && s[k] != ' ' && sp) k = sp;		// not in the middle of a word
-			if (!k) k = 1;
+			if (!k) k = ui_utf8_char_bytes(s);
 			t[k] = 0; gfx_text(f, 14, y, t, C_TEXT, C_CARD);
 			s += k; while (*s == ' ') s++;
 		}
-		gfx_text_c(&f_tiny, SAFE_W / 2, 288, "Back: the list", C_DIM, C_BG);
+		gfx_text_c(&f_tiny, SAFE_W / 2, 288, ui_tr(TXT_PAGER_BACK_LIST), C_DIM, C_BG);
 		return;
 	}
-	list_draw(ui_screen_list(), "Pager  (receive only)", "");	// (GitHub point 43: what it is, and how pages get to it)
-	if (!npages) empty_card(IC_PAGER, C_PURPLE, "Receives POCSAG and FLEX", "Sent by a paging network (DAPNET)");	// 1.7: (it was a pixel too wide)
+	list_draw(ui_screen_list(), ui_tr(TXT_PAGER_TITLE), "");	// (GitHub point 43: what it is, and how pages get to it)
+	if (!npages) empty_card(IC_PAGER, C_PURPLE, ui_tr(TXT_PAGER_EMPTY_TITLE), ui_tr(TXT_PAGER_EMPTY_DESC));	// 1.7: (it was a pixel too wide)
 	pager_lines();
 }
 static void pager_lines(void)		// the channel and the capcode filter under the list: each line painted whole
 {
 	char t[80], *p;
-	p = put_freq(t, rv.hz, 4); p = put_s(p, pager_hz[pager_i] == 439987500 ? " DAPNET  syncs " : pager_hz[pager_i] == 169650000 ? " FLEX   syncs " : !pager_hz[pager_i] ? " yours  syncs " : " MHz   syncs "); put_u(p, pager_hz[pager_i] == 169650000 ? flex_syncs : pocsag_syncs, 1, ' ');
+	p = put_freq(t, rv.hz, 4); p = put_s(p, pager_hz[pager_i] == 439987500 ? ui_tr(TXT_PAGER_DAPNET_SYNCS) : pager_hz[pager_i] == 169650000 ? ui_tr(TXT_PAGER_FLEX_SYNCS) : !pager_hz[pager_i] ? ui_tr(TXT_PAGER_OWN_SYNCS) : ui_tr(TXT_PAGER_MHZ_SYNCS)); put_u(p, pager_hz[pager_i] == 169650000 ? flex_syncs : pocsag_syncs, 1, ' ');
 	line_c(&f_tiny, 272, 16, 274, t, C_CYAN);
 	if (pager_pfxn) {	// the capcode filter: the digits typed, the rest as x
-		p = put_s(t, "Capcode ");
+		p = put_s(t, ui_tr(TXT_PAGER_FILTER));
 		uint32_t d = 1; for (int i = 1; i < pager_pfxn; i++) d *= 10;
 		for (int i = 0; i < 7; i++) { if (i < pager_pfxn) { *p++ = (char)('0' + pager_pfx / d % 10); d = d > 1 ? d / 10 : 1; } else *p++ = 'x'; }
 		*p = 0;
-		put_s(p, "   *: del  #: all");
+		put_s(p, ui_tr(TXT_PAGER_FILTER_KEYS));
 		line_c(&f_tiny, 288, 22, 290, t, C_ORANGE);
-	} else line_c(&f_tiny, 288, 22, 290, "P1 P2: channel   OK: read   0-9: filter", C_DIM);	// 1.7: with colons
+	} else line_c(&f_tiny, 288, 22, 290, ui_tr(TXT_PAGER_KEYS), C_DIM);	// 1.7: with colons
 }
 void pager_open(void)
 {

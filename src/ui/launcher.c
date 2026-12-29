@@ -7,23 +7,29 @@
 #include "inbox.h"
 #include "route.h"
 #include "ui.h"
+#include "language.h"
 
 // ---- apps: pages of 3 x 3 tiles and a dock of four ----
-typedef struct { const char *name; uint8_t icon; color_t color; uint8_t id; } app_t;
+typedef struct {
+    ui_text_id_t name_id;
+    uint8_t icon;
+    color_t color;
+    uint8_t id;
+} app_t;
 static const app_t apps[] = {
-	{ "DIGITAL", IC_P25, C_PURPLE, A_DV }, { "SCOPE", IC_SCOPE, C_GREEN, A_SCOPE }, { "SCAN", IC_SCAN, C_RED, A_SCAN },
-	{ "CONTACTS", IC_CONTACTS, C_BLUE, A_CONTACTS }, { "ZONES", IC_ZONES, C_TEAL, A_ZONES },
-	{ "CHANNELS", IC_CHANNELS, C_GREEN, A_CHANNELS }, { "RECENT", IC_RECENT, C_ORANGE, A_RECENT },
-	{ "APRS", IC_APRS, C_GREEN, A_APRS }, { "SAT", IC_SAT, C_ORANGE, A_SAT },
-	{ "WEATHER", IC_WEATHER, C_CYAN, A_WEATHER }, { "REPEATERS", IC_REPEAT, C_TEAL, A_REPEAT }, { "FM", IC_FM, C_PINK, A_FM },	// 1.7: the word whole ("REPEAT")
-	{ "PAGER", IC_PAGER, C_PURPLE, A_PAGER }, { "DUAL", IC_DUAL, C_ORANGE, A_DUAL }, { "CLOCK", IC_RECENT, C_BLUE, A_CLOCK },
-	{ "SIGNALS", IC_PAGER, C_ORANGE, A_SIGNALS }, { "HUNT", IC_SCAN, C_RED, A_HUNT }, { "GAMES", IC_GAME, C_GREEN, A_GAME }, { "TOOLS", IC_TOOLS, C_GRAY, A_TOOLS }, { "GPS", IC_GPS, C_BLUE, A_GPS }, { "CB", IC_RADIO, C_ORANGE, A_CB },
-	{ "IMAGES", IC_IMAGE, C_TEAL, A_IMAGES },	// last, so the website's hide mask keeps its bits (EA7JRS, PR #123: SSTV and SSDV)
-	{ "MESSAGES", IC_MAIL, C_GREEN, A_MSGS },	// EA7JRS: the inbox, APRS messages, the Pager, Text (after SSTV: the bits before keep theirs)
+	{ TXT_APP_DIGITAL, IC_P25, C_PURPLE, A_DV }, { TXT_APP_SCOPE, IC_SCOPE, C_GREEN, A_SCOPE }, { TXT_APP_SCAN, IC_SCAN, C_RED, A_SCAN },
+	{ TXT_APP_CONTACTS, IC_CONTACTS, C_BLUE, A_CONTACTS }, { TXT_APP_ZONES, IC_ZONES, C_TEAL, A_ZONES },
+	{ TXT_APP_CHANNELS, IC_CHANNELS, C_GREEN, A_CHANNELS }, { TXT_APP_RECENT, IC_RECENT, C_ORANGE, A_RECENT },
+	{ TXT_APP_APRS, IC_APRS, C_GREEN, A_APRS }, { TXT_APP_SAT, IC_SAT, C_ORANGE, A_SAT },
+	{ TXT_APP_WEATHER, IC_WEATHER, C_CYAN, A_WEATHER }, { TXT_APP_REPEATERS, IC_REPEAT, C_TEAL, A_REPEAT }, { TXT_APP_FM, IC_FM, C_PINK, A_FM },	// 1.7: the word whole ("REPEAT")
+	{ TXT_APP_PAGER, IC_PAGER, C_PURPLE, A_PAGER }, { TXT_APP_DUAL, IC_DUAL, C_ORANGE, A_DUAL }, { TXT_APP_CLOCK, IC_RECENT, C_BLUE, A_CLOCK },
+	{ TXT_APP_SIGNALS, IC_PAGER, C_ORANGE, A_SIGNALS }, { TXT_APP_HUNT, IC_SCAN, C_RED, A_HUNT }, { TXT_APP_GAMES, IC_GAME, C_GREEN, A_GAME }, { TXT_APP_TOOLS, IC_TOOLS, C_GRAY, A_TOOLS }, { TXT_APP_GPS, IC_GPS, C_BLUE, A_GPS }, { TXT_APP_CB, IC_RADIO, C_ORANGE, A_CB },
+	{ TXT_APP_IMAGES, IC_IMAGE, C_TEAL, A_IMAGES },	// last, so the website's hide mask keeps its bits (EA7JRS, PR #123: SSTV and SSDV)
+	{ TXT_APP_MESSAGES, IC_MAIL, C_GREEN, A_MSGS },	// EA7JRS: the inbox, APRS messages, the Pager, Text (after SSTV: the bits before keep theirs)
 };
 static const app_t dock[] = {
-	{ "CALL", IC_PHONE, C_GREEN, A_CALL }, { "TEXT", IC_CHAT, C_PURPLE, A_TEXT }, { "RADIO", IC_RADIO, C_BLUE, A_NONE },
-	{ "SETUP", IC_SETTINGS, C_GRAY, A_NONE },
+	{ TXT_APP_CALL, IC_PHONE, C_GREEN, A_CALL }, { TXT_APP_TEXT, IC_CHAT, C_PURPLE, A_TEXT }, { TXT_APP_RADIO, IC_RADIO, C_BLUE, A_NONE },
+	{ TXT_APP_SETUP, IC_SETTINGS, C_GRAY, A_NONE },
 };
 #define NAPPS ((int)(sizeof apps / sizeof apps[0]))
 // The website's builder can leave apps off the app screen: it finds "WXAPPS" in the image and sets the mask after it
@@ -79,8 +85,13 @@ static void tile(int i)
 		gfx_row(cx - 27, y - 1 + j, row, 60);
 	}
 	// the name in a box as wide as the slot, painted whole: turning the page writes it over the other page's name
-	gfx_text_box(&f_tiny, cx - 36, y + 54, 73, f_tiny.h, 36 - gfx_text_w(&f_tiny, APP(i).name) / 2, 0, APP(i).name, sel ? C_TEXT : C_DIM, under);
+	const char *name = ui_tr(APP(i).name_id);
 
+	gfx_text_box(
+    	&f_tiny, cx - 36, y + 54, 73, f_tiny.h,
+    	36 - gfx_text_w(&f_tiny, name) / 2,
+    	0, name, sel ? C_TEXT : C_DIM, under
+	);
 }
 
 static void dock_draw(void)

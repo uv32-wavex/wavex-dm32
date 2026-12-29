@@ -17,6 +17,7 @@
 #include "route.h"
 #include "ssdv.h"
 #include "ui.h"
+#include "language.h"
 
 static const uint32_t sv_hz[] = { 434000000, 0 };	// 0: the frequency the radio was on
 #define NSV ((int)(sizeof sv_hz / sizeof sv_hz[0]))
@@ -63,14 +64,14 @@ static void sv_info_draw(void)
 		p = put_s(t, sv_img.call); p = put_s(p, "   #"); p = put_u(p, sv_img.image_id, 1, ' '); p = put_s(p, "   ");
 		p = put_u(p, sv_img.width, 1, ' '); *p++ = 'x'; put_u(p, sv_img.height, 1, ' ');
 		gfx_text_c(&f_small, SAFE_W / 2, SV_Y + SV_H + 6, t, C_TEXT, C_BG);
-		p = put_u(t, sv_npk, 1, ' '); put_s(p, ssdv_dec_done() ? " packets, complete" : " packets");
+		p = put_u(t, sv_npk, 1, ' '); put_s(p, ssdv_dec_done() ? ui_tr(TXT_SSDV_COMPLETE) : ui_tr(TXT_SSDV_PACKETS));
 		gfx_text_c(&f_tiny, SAFE_W / 2, SV_Y + SV_H + 28, t, ssdv_dec_done() ? C_GREEN : C_DIM, C_BG);
-	} else gfx_text_c(&f_small, SAFE_W / 2, SV_Y + SV_H + 6, "Listening for SSDV pictures", C_DIM, C_BG);
-	p = put_freq(t, rv.hz, 4); p = put_s(p, sv_hz[sv_fi] ? " MHz  " : " yours  "); p = put_u(p, (uint32_t)sv_baud, 1, ' ');
-	p = put_s(p, " Bd  "); p = put_u(p, ssdvrx_good + ssdvrx_fixed, 1, ' '); p = put_s(p, " ok "); put_u(p, ssdvrx_bad, 1, ' ');
+	} else gfx_text_c(&f_small, SAFE_W / 2, SV_Y + SV_H + 6, ui_tr(TXT_SSDV_LISTEN), C_DIM, C_BG);
+	p = put_freq(t, rv.hz, 4); p = put_s(p, sv_hz[sv_fi] ? " MHz  " : ui_tr(TXT_SSDV_YOURS)); p = put_u(p, (uint32_t)sv_baud, 1, ' ');
+	p = put_s(p, " Bd  "); p = put_u(p, ssdvrx_good + ssdvrx_fixed, 1, ' '); p = put_s(p, ui_tr(TXT_SSDV_OK)); put_u(p, ssdvrx_bad, 1, ' ');
 	gfx_text_c(&f_tiny, SAFE_W / 2, 262, t, C_CYAN, C_BG);
-	gfx_text_c(&f_tiny, SAFE_W / 2, 280, "P1 P2: frequency   *: 4800 / 2400 Bd", C_DIM, C_BG);
-	gfx_text_c(&f_tiny, SAFE_W / 2, 296, "0: clear the picture", C_DIM, C_BG);
+	gfx_text_c(&f_tiny, SAFE_W / 2, 280, ui_tr(TXT_SSDV_HINT), C_DIM, C_BG);
+	gfx_text_c(&f_tiny, SAFE_W / 2, 296, ui_tr(TXT_SSDV_CLEAR), C_DIM, C_BG);
 }
 static void sv_new_image(const ssdv_info_t *i)
 {
@@ -94,7 +95,7 @@ static void sv_draw(void)		// the whole screen: the picture again from flash
 		sv_got[k >> 3] |= (uint8_t)(1 << (k & 7)); sv_npk++;
 		ssdv_dec_packet(p, sv_px);
 	}
-	if (!sv_on) gfx_text_c(&f_small, SV_X + SV_W / 2, SV_Y + SV_H / 2 - 8, "No picture yet", C_DIM, C_CARD);
+	if (!sv_on) gfx_text_c(&f_small, SV_X + SV_W / 2, SV_Y + SV_H / 2 - 8, ui_tr(TXT_SSDV_EMPTY), C_DIM, C_CARD);
 	sv_info_draw();
 }
 static void sv_take(const uint8_t *pk)	// a packet off the air: keep it, draw it

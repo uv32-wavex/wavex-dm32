@@ -19,6 +19,7 @@
 #include "route.h"
 #include "settings.h"
 #include "ui.h"
+#include "language.h"
 #include "aprs_app.h"
 #include "c7000.h"
 #include "geo.h"
@@ -34,15 +35,15 @@ void morse_draw(int full)
 	char t[80], *p;
 	if (mo_page) { cwb_draw(full); return; }
 	if (full) {
-		app_title("Morse");
-		gfx_text_c(&f_tiny, SAFE_W / 2, 286, "*: practice   Down: beacon and fox", C_DIM, C_BG);	// 1.7: "delete" whole ("del")
-		gfx_text_c(&f_tiny, SAFE_W / 2, 254, "OK: play here   #: send on air", C_DIM, C_BG);
-		gfx_text_c(&f_tiny, SAFE_W / 2, 270, "P1 P2: speed   Back: delete", C_DIM, C_BG);
+		app_title(ui_tr(TXT_TOOLS_MORSE));
+		gfx_text_c(&f_tiny, SAFE_W / 2, 286, ui_tr(TXT_MORSE_PRACTICE), C_DIM, C_BG);	// 1.7: "delete" whole ("del")
+		gfx_text_c(&f_tiny, SAFE_W / 2, 254, ui_tr(TXT_MORSE_PLAY_HINT), C_DIM, C_BG);
+		gfx_text_c(&f_tiny, SAFE_W / 2, 270, ui_tr(TXT_MORSE_SPEED_HINT), C_DIM, C_BG);
 	}
 	gfx_round(CARD_X, 52, CARD_W, 190, 14, C_CARD, C_BG);
-	p = put_u(t, (uint32_t)mo_wpm, 1, ' '); put_s(p, " words a minute");
+	p = put_u(t, (uint32_t)mo_wpm, 1, ' '); put_s(p, ui_tr(TXT_MORSE_WPM));
 	gfx_text_c(&f_small, SAFE_W / 2, 60, t, C_DIM, C_CARD);
-	text_fit(&f_med, 16, 92, mo_n ? mo_txt : "Type a message", mo_n ? C_TEXT : C_DIM, C_CARD, 206);
+	text_fit(&f_med, 16, 92, mo_n ? mo_txt : ui_tr(TXT_MORSE_ENTER), mo_n ? C_TEXT : C_DIM, C_CARD, 206);
 	if (mo_n) {				// the code of the last letter, as dots and dashes
 		const char *code = morse_alnum(mo_txt[mo_n - 1]);
 		if (code) gfx_text_c(&f_big, SAFE_W / 2, 130, code, C_YELLOW, C_CARD);
@@ -52,8 +53,8 @@ void morse_draw(int full)
 static int morse_send(const char *s, int air)	// plays (air: keys the radio, a tone instead of the mic); 0 refused
 {
 	uint32_t dot = 1200 / (uint32_t)mo_wpm;
-	if (air && radio_digital()) { ui_toast("Morse needs an FM channel"); return 0; }	// 1.8 test10 (wavex-uv32 #203)
-	if (air) { if (!radio_ptt(1)) { ui_toast(radio_tx_why()); return 0; } delay_ms(300); }
+	if (air && radio_digital()) { ui_toast(ui_tr(TXT_MORSE_NEED_FM)); return 0; }	// 1.8 test10 (wavex-uv32 #203)
+	if (air) { if (!radio_ptt(1)) { ui_toast(ui_tr_radio_notice(radio_tx_why())); return 0; } delay_ms(300); }
 	for (; *s; s++) {
 		wd_feed();		// 1.5: a long text at 5 wpm takes longer than the watchdog's 4 s (Settings > Watchdog)
 		if (*s == ' ') { delay_ms(dot * 7); continue; }
@@ -120,6 +121,15 @@ static const char *const cwb_fox[6] = { "MO", "MOE", "MOI", "MOS", "MOH", "MO5" 
 static uint8_t cwb_row, cwb_last_min = 255;
 static uint32_t cwb_since = 0xFFFFFFFFu, cwb_quiet, cwb_el;
 static const char *cwb_note = "";
+// Store language-independent status messages so changing language also updates the last status.
+static const char *cw_status_display(const char *s)
+{
+    static const ui_text_id_t ids[] = { TXT_CW_DCS_BOTH, TXT_CW_HAM_ONLY, TXT_CW_NEED_FM, TXT_CW_REGION_1, TXT_CW_REGION_2, TXT_CW_REGION_3, TXT_CW_STOPPED, TXT_MSG_SENT, TXT_RADIO_SET_CALLSIGN_FIRST };
+    for (unsigned i = 0; i < sizeof ids / sizeof ids[0]; i++)
+        if (!strcmp(s, ui_tr_english(ids[i]))) return ui_tr(ids[i]);
+    return ui_tr_radio_notice(s);
+}
+
 
 const char *cwb_code(char c)
 {
@@ -177,10 +187,10 @@ static void cwb_send(void)			// one beacon (or the fox's minute), now
 {
 	char t[72];
 	int fox = CWB_MODE == 2, ok;
-	if (!saved.call[0]) { cwb_note = "Set your callsign first"; return; }
-	if (radio_digital()) { cwb_note = "Needs an FM channel"; return; }	// 1.8 test10 (wavex-uv32 #203): it keyed up the DMR talk group
+	if (!saved.call[0]) { cwb_note = ui_tr_english(TXT_RADIO_SET_CALLSIGN_FIRST); return; }
+	if (radio_digital()) { cwb_note = ui_tr_english(TXT_CW_NEED_FM); return; }	// 1.8 test10 (wavex-uv32 #203): it keyed up the DMR talk group
 	while (keys_scan() != K_NONE) delay_ms(10);	// (the key that asked for it)
-	if (!radio_ham_tx()) { static const char *const n[4] = { "Ham bands only", "Not a ham band in Region 1", "Not a ham band in Region 2", "Not a ham band in Region 3" }; cwb_note = n[radio_region() & 3]; return; }	// (radio_ptt lets GMRS voice through; a CW beacon is not for there)
+	if (!radio_ham_tx()) { static const ui_text_id_t n[4] = { TXT_CW_HAM_ONLY, TXT_CW_REGION_1, TXT_CW_REGION_2, TXT_CW_REGION_3 }; cwb_note = ui_tr_english(n[radio_region() & 3]); return; }	// (radio_ptt lets GMRS voice through; a CW beacon is not for there)
 	if (!radio_ptt(1)) { cwb_note = radio_tx_why(); return; }
 	cwb_el = 0;
 	ok = cwb_wait(300);
@@ -201,7 +211,7 @@ static void cwb_send(void)			// one beacon (or the fox's minute), now
 	if (ok) cwb_wait(200);
 	c7_tone(0);
 	radio_ptt(0);
-	cwb_note = ok ? "Sent" : "Stopped by a key";
+	cwb_note = ok ? ui_tr_english(TXT_MSG_SENT) : ui_tr_english(TXT_CW_STOPPED);
 	while (keys_scan() != K_NONE) delay_ms(10);
 }
 static void cwb_draw(int full);
@@ -216,9 +226,9 @@ static uint8_t arts_in, arts_any; static uint32_t arts_poll_ms, arts_heard_ms, a
 static int arts_dcs(void) { return (radio_tx_tone() & 0x8000) && radio_tone() == radio_tx_tone(); }
 static void arts_poll(void)
 {
-	if (radio_digital()) { cwb_note = "Needs an FM channel"; return; }	// 1.8 test10 (wavex-uv32 #203)
+	if (radio_digital()) { cwb_note = ui_tr_english(TXT_CW_NEED_FM); return; }	// 1.8 test10 (wavex-uv32 #203)
 	while (keys_scan() != K_NONE) delay_ms(10);
-	if (!radio_ham_tx()) { cwb_note = "Ham bands only"; return; }	// (as the beacon: #44's check)
+	if (!radio_ham_tx()) { cwb_note = ui_tr_english(TXT_CW_HAM_ONLY); return; }	// (as the beacon: #44's check)
 	if (!radio_ptt(1)) { cwb_note = radio_tx_why(); return; }
 	if (arts_id_ms >= 600000 && saved.call[0]) {	// who it is, every 10 minutes
 		char t[24]; arts_id_ms = 0;
@@ -234,11 +244,11 @@ static void arts_tick(uint32_t ms, int here)
 	uint32_t every = (uint32_t)arts_s[ARTS_EVERY % 3] * 1000u;
 	if (arts_id_ms < 600000) arts_id_ms += ms;
 	if (arts_heard_ms < 0xFFFFFF) arts_heard_ms += ms;
-	if (!arts_dcs()) { cwb_note = "Set a DCS code first (both ways)"; return; }
+	if (!arts_dcs()) { cwb_note = ui_tr_english(TXT_CW_DCS_BOTH); return; }
 	if (rv.rx) {				// the squelch opens only with the code: the other station
 		arts_heard_ms = 0;
-		if (!arts_in) { arts_in = 1; arts_any = 1; aprs_note_banner("ARTS", "IN RANGE", RGB(0x1E, 0x8E, 0x3E), 1); }
-	} else if (arts_in && arts_heard_ms > 4 * every + 5000) { arts_in = 0; aprs_note_banner("ARTS", "OUT OF RANGE", C_ORANGE, 3); }
+		if (!arts_in) { arts_in = 1; arts_any = 1; aprs_note_banner("ARTS", ui_tr(TXT_CW_IN_RANGE), RGB(0x1E, 0x8E, 0x3E), 1); }
+	} else if (arts_in && arts_heard_ms > 4 * every + 5000) { arts_in = 0; aprs_note_banner("ARTS", ui_tr(TXT_CW_OUT_RANGE), C_ORANGE, 3); }
 	if ((arts_poll_ms += ms) < every || !here || rv.rx || rv.tx) return;
 	arts_poll_ms = 0;
 	arts_poll();
@@ -246,7 +256,7 @@ static void arts_tick(uint32_t ms, int here)
 static void cwb_tick(uint32_t ms)
 {
 	if (rv.rx || rv.tx) cwb_quiet = 0; else if (cwb_quiet < 60000) cwb_quiet += ms;
-	{ static uint8_t told; if (!told && ui_screen_current() == S_HOME) { told = 1; if (CWB_MODE) ui_toast(CWB_MODE == 3 ? "ARTS is on (Morse app)" : CWB_MODE == 2 ? "Fox is on (Morse app)" : "CW beacon is on (Morse app)"); } }	// 1.5: it sends by itself
+	{ static uint8_t told; if (!told && ui_screen_current() == S_HOME) { told = 1; if (CWB_MODE) ui_toast(CWB_MODE == 3 ? ui_tr(TXT_CW_ARTS_ON) : CWB_MODE == 2 ? ui_tr(TXT_CW_FOX_ON) : ui_tr(TXT_CW_BEACON_ON)); } }	// 1.5: it sends by itself
 	if (CWB_MODE == 3) { arts_tick(ms, ui_screen_current() == S_HOME || (ui_is_app(A_MORSE))); return; }
 	if (!CWB_MODE) { cwb_since = 0xFFFFFFFFu; return; }
 	uint32_t every = (uint32_t)cwb_min[CWB_EVERY & 7] * 60000u;
@@ -267,43 +277,43 @@ static void cwb_tick(uint32_t ms)
 static void cwb_draw(int full)
 {
 	char t[72], *p;
-	static const char *const lab[5] = { "Mode", "Every", "Text", "Speed", "Dashes" };
+	static const ui_text_id_t lab[5] = { TXT_CW_MODE, TXT_CW_EVERY, TXT_CW_TEXT, TXT_CW_SPEED, TXT_CW_DASHES };
 	if (full) {
-		app_title("CW beacon");
+		app_title(ui_tr(TXT_CW_TITLE));
 		gfx_round(CARD_X, 52, CARD_W, 104, 14, C_CARD, C_BG);
 		gfx_round(CARD_X, 162, CARD_W, 84, 14, C_CARD, C_BG);
-		gfx_text_c(&f_tiny, SAFE_W / 2, 254, "Up Dn: row   OK P1 P2: change", C_DIM, C_BG);
-		gfx_text_c(&f_tiny, SAFE_W / 2, 270, "#: send now   any key stops it", C_DIM, C_BG);
+		gfx_text_c(&f_tiny, SAFE_W / 2, 254, ui_tr(TXT_CW_ROW_HINT), C_DIM, C_BG);
+		gfx_text_c(&f_tiny, SAFE_W / 2, 270, ui_tr(TXT_CW_SEND_HINT), C_DIM, C_BG);
 	}
 	int fox = CWB_MODE == 2, arts = CWB_MODE == 3;
 	for (int i = 0; i < 5; i++) {
 		int y = 56 + i * 19;
 		int sel = i == cwb_row; color_t bg = sel ? (SEL_ON ? C_SELBG : C_GROUP) : C_CARD;
 		gfx_fill(12, y, 198, 19, bg);
-		gfx_text(&f_small, 16, y, i == 1 && fox ? "Fox" : lab[i], SEL_TX(C_DIM, sel), bg);
+		gfx_text(&f_small, 16, y, i == 1 && fox ? ui_tr(TXT_CW_FOX) : ui_tr(lab[i]), SEL_TX(C_DIM, sel), bg);
 		p = t;
-		if (i == 0) put_s(p, CWB_MODE == 1 ? "Beacon" : fox ? "Fox (ARDF)" : arts ? "ARTS (Yaesu)" : "Off");
+		if (i == 0) put_s(p, CWB_MODE == 1 ? ui_tr(TXT_CW_BEACON) : fox ? ui_tr(TXT_CW_FOX_ARDF) : arts ? "ARTS (Yaesu)" : ui_tr(TXT_VAL_OFF));
 		else if (arts) { if (i == 1) { p = put_u(p, arts_s[ARTS_EVERY % 3], 1, ' '); put_s(p, " s"); } else put_s(p, "--"); }
-		else if (i == 1 && fox) { p = put_s(p, cwb_fox[CWB_FOX]); if (CWB_FOX) { p = put_s(p, "  min "); p = put_u(p, (uint32_t)CWB_FOX, 1, ' '); put_s(p, " of 5"); } else { p = put_s(p, "  "); p = put_u(p, cwb_min[CWB_EVERY & 7], 1, ' '); put_s(p, " min"); } }
+		else if (i == 1 && fox) { p = put_s(p, cwb_fox[CWB_FOX]); if (CWB_FOX) { p = put_s(p, "  min "); p = put_u(p, (uint32_t)CWB_FOX, 1, ' '); put_s(p, ui_tr(TXT_CW_OF_5)); } else { p = put_s(p, "  "); p = put_u(p, cwb_min[CWB_EVERY & 7], 1, ' '); put_s(p, " min"); } }
 		else if (i == 1) { p = put_u(p, cwb_min[CWB_EVERY & 7], 1, ' '); put_s(p, " min"); }
-		else if (i == 2) { if (fox) put_s(p, "--"); else if (CWB_TEXT < 5) { p = put_s(p, "Text "); *put_u(p, (uint32_t)CWB_TEXT + 1, 1, ' ') = 0; } else put_s(p, "Typed in Morse"); }
+		else if (i == 2) { if (fox) put_s(p, "--"); else if (CWB_TEXT < 5) { p = put_s(p, ui_tr(TXT_CW_TEXT_PREFIX)); *put_u(p, (uint32_t)CWB_TEXT + 1, 1, ' ') = 0; } else put_s(p, ui_tr(TXT_CW_TYPED)); }
 		else if (i == 3) { p = put_u(p, (uint32_t)mo_wpm, 1, ' '); put_s(p, " wpm"); }
-		else put_s(p, fox ? "--" : CWB_DASH == 2 ? "High Low" : CWB_DASH == 3 ? "High Mid Low" : "Off");
+		else put_s(p, fox ? "--" : CWB_DASH == 2 ? ui_tr(TXT_CW_HIGH_LOW) : CWB_DASH == 3 ? ui_tr(TXT_CW_HML) : ui_tr(TXT_VAL_OFF));
 		gfx_text_r(&f_small, 204, y, t, SEL_TX(i == 0 && CWB_MODE ? C_GREEN : C_TEXT, sel), bg);
 	}
 	// what goes out, and when
 	gfx_fill(12, 166, 198, 76, C_CARD);
 	if (arts) {
 		uint16_t d = radio_tx_tone();
-		gfx_text(&f_med, 16, 170, arts_in ? "IN RANGE" : "OUT OF RANGE", arts_in ? C_GREEN : C_ORANGE, C_CARD);
+		gfx_text(&f_med, 16, 170, arts_in ? ui_tr(TXT_CW_IN_RANGE) : ui_tr(TXT_CW_OUT_RANGE), arts_in ? C_GREEN : C_ORANGE, C_CARD);
 		if (arts_dcs()) {
 			p = put_s(t, "DCS "); *p++ = (char)('0' + ((d >> 6) & 7)); *p++ = (char)('0' + ((d >> 3) & 7)); *p++ = (char)('0' + (d & 7)); *p++ = d & 0x4000 ? 'I' : 'N';
-			if (arts_any) { p = put_s(p, "  heard "); p = put_u(p, arts_heard_ms / 1000u, 1, ' '); p = put_s(p, " s ago"); }
+			if (arts_any) { p = put_s(p, ui_tr(TXT_CW_HEARD)); p = put_u(p, arts_heard_ms / 1000u, 1, ' '); p = put_s(p, ui_tr(TXT_TIME_AGO_S)); }
 			*p = 0;
 			gfx_text(&f_small, 16, 204, t, C_TEXT, C_CARD);
 		}
-		else gfx_text(&f_small, 16, 204, "Set a DCS code first", C_ORANGE, C_CARD);
-		if (cwb_note[0] && arts_dcs()) gfx_text(&f_tiny, 16, 226, cwb_note, C_ORANGE, C_CARD);
+		else gfx_text(&f_small, 16, 204, ui_tr(TXT_CW_DCS), C_ORANGE, C_CARD);
+		if (cwb_note[0] && arts_dcs()) gfx_text(&f_tiny, 16, 226, cw_status_display(cwb_note), C_ORANGE, C_CARD);
 		return;
 	}
 	if (fox && CWB_FOX) { p = put_s(t, cwb_fox[CWB_FOX]); p = put_s(p, " "); p = put_s(p, cwb_fox[CWB_FOX]); p = put_s(p, " ... "); cwb_expand(p, 24, "DE {CALL}"); }
@@ -317,16 +327,16 @@ static void cwb_draw(int full)
 		if (cut < n) text_fit(&f_small, 16, 186, t + cut + (c == ' '), C_YELLOW, C_CARD, 206);
 	}
 	p = t;
-	if (!saved.call[0]) put_s(p, "Set your callsign first");
-	else if (!CWB_MODE) put_s(p, cwb_note[0] ? cwb_note : "Off");
-	else if (fox && CWB_FOX) { p = put_s(p, "Minutes "); p = put_u(p, (uint32_t)CWB_FOX - 1, 1, ' '); p = put_s(p, ", "); p = put_u(p, (uint32_t)CWB_FOX + 4, 1, ' '); p = put_s(p, ", "); p = put_u(p, (uint32_t)CWB_FOX + 9, 1, ' '); put_s(p, " ..."); }
+	if (!saved.call[0]) put_s(p, ui_tr(TXT_RADIO_SET_CALLSIGN_FIRST));
+	else if (!CWB_MODE) put_s(p, cwb_note[0] ? cw_status_display(cwb_note) : ui_tr(TXT_VAL_OFF));
+	else if (fox && CWB_FOX) { p = put_s(p, ui_tr(TXT_CW_MINUTES)); p = put_u(p, (uint32_t)CWB_FOX - 1, 1, ' '); p = put_s(p, ", "); p = put_u(p, (uint32_t)CWB_FOX + 4, 1, ' '); p = put_s(p, ", "); p = put_u(p, (uint32_t)CWB_FOX + 9, 1, ' '); put_s(p, " ..."); }
 	else {
 		uint32_t every = (uint32_t)cwb_min[CWB_EVERY & 7] * 60000u, left = cwb_since == 0xFFFFFFFFu ? 10 : cwb_since >= every ? 0 : (every - cwb_since) / 1000u;
-		if (!left) put_s(p, "Waiting: channel busy");
-		else { p = put_s(p, "Next in "); p = put_u(p, left / 60, 1, ' '); *p++ = ':'; *put_u(p, left % 60, 2, '0') = 0; }
+		if (!left) put_s(p, ui_tr(TXT_CW_WAIT));
+		else { p = put_s(p, ui_tr(TXT_CW_NEXT)); p = put_u(p, left / 60, 1, ' '); *p++ = ':'; *put_u(p, left % 60, 2, '0') = 0; }
 	}
 	gfx_text(&f_small, 16, 208, t, CWB_MODE ? C_TEXT : C_DIM, C_CARD);
-	if (cwb_note[0] && CWB_MODE) gfx_text(&f_tiny, 16, 228, cwb_note, C_DIM, C_CARD);
+	if (cwb_note[0] && CWB_MODE) gfx_text(&f_tiny, 16, 228, cw_status_display(cwb_note), C_DIM, C_CARD);
 }
 static void cwb_key_in(int k)
 {

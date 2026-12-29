@@ -13,7 +13,7 @@
 
 // ---- the stations heard ----
 #define NSTATIONS 16
-enum { ST_MSG = 1, ST_OBJ = 2, ST_EMERG = 4, ST_WX = 8, ST_KILLED = 16, ST_DIGI = 32 };
+enum { ST_MSG = 1, ST_OBJ = 2, ST_EMERG = 4, ST_WX = 8, ST_KILLED = 16, ST_DIGI = 32, ST_LOCAL_TEXT = 64 /* comment synthesized locally */ };
 typedef struct {
 	char call[10];		// the call, or an object's or item's name
 	char via[10];		// the digipeater it came through ("" heard direct)

@@ -17,6 +17,7 @@
 #include "sats.h"
 #include "settings.h"
 #include "ui.h"
+#include "language.h"
 
 int have_pos(void) { return gps.fix || saved.last_lat != 0x7FFFFFFF; }
 
@@ -56,7 +57,7 @@ void gps_draw_part(int full)
 	gfx_round(cx - r, cy - r, 2 * r, 2 * r, r, C_CARD, C_BG);
 	gfx_round(cx - r * 2 / 3, cy - r * 2 / 3, r * 4 / 3, r * 4 / 3, r * 2 / 3, C_GROUP, C_CARD);
 	gfx_round(cx - r / 3, cy - r / 3, r * 2 / 3, r * 2 / 3, r / 3, C_SEP, C_GROUP);
-	gfx_text_c(&f_tiny, cx, cy - r + 1, "N", C_DIM, C_CARD);
+	gfx_text_c(&f_tiny, cx, cy - r + 1, ui_tr(TXT_DIR_N), C_DIM, C_CARD);
 	static const int16_t sn[16] = { 0, 383, 707, 924, 1000, 924, 707, 383, 0, -383, -707, -924, -1000, -924, -707, -383 };
 	for (int pass = 0; pass < 2; pass++)	// the ones in the fix on top
 	for (int i = 0; i < gps.nsat; i++) {
@@ -75,26 +76,26 @@ void gps_draw_part(int full)
 	// facts on the right, drawn in one go (issue #74)
 	int x = 104, y = 52;
 	gfx_item_t it[5]; char bf[5][32]; int ni = 0;
-#define GP_ADD(y_, s_, c_) do { strncpy(bf[ni], s_, 31); bf[ni][31] = 0; it[ni] = (gfx_item_t){ &f_small, (int16_t)x, (int16_t)(y_), c_, bf[ni] }; ni++; } while (0)
-	const char *st = !ui_gps_on() ? "GPS off" : !gps.fix ? (gps.sentences ? "Searching" : "No data") : gps.mode == 2 ? "2D fix" : gps.mode == 3 ? (gps.quality == 2 ? "3D fix +SBAS" : "3D fix") : "Fix";
+#define GP_ADD(y_, s_, c_) do { int bytes_ = utf8_prefix_len(s_, 31); memcpy(bf[ni], s_, bytes_); bf[ni][bytes_] = 0; const font_t *f_ = ui_language_get() != UI_LANG_EN && gfx_text_w(&f_small, bf[ni]) > SAFE_W - x ? &f_tiny : &f_small; it[ni] = (gfx_item_t){ f_, (int16_t)x, (int16_t)(y_), c_, bf[ni] }; ni++; } while (0)
+	const char *st = !ui_gps_on() ? ui_tr(TXT_HOME_GPS_OFF) : !gps.fix ? (gps.sentences ? ui_tr(TXT_GPS_SEARCH) : ui_tr(TXT_GPS_NO_DATA)) : gps.mode == 2 ? ui_tr(TXT_GPS_2D) : gps.mode == 3 ? (gps.quality == 2 ? ui_tr(TXT_GPS_3D_SBAS) : ui_tr(TXT_GPS_3D)) : ui_tr(TXT_GPS_FIX);
 	GP_ADD(y, st, gps.fix ? (gps.mode == 2 || !gps_good() ? C_ORANGE : C_GREEN) : C_ORANGE);
-	p = put_u(t, gps.used, 1, ' '); p = put_s(p, " of "); p = put_u(p, gps.in_view, 1, ' '); put_s(p, " sats");
+	p = put_u(t, gps.used, 1, ' '); p = put_s(p, ui_tr(TXT_GPS_OF)); p = put_u(p, gps.in_view, 1, ' '); put_s(p, ui_tr(TXT_GPS_SATS));
 	GP_ADD(y + 19, t, C_TEXT);
 	if (gps.hdop10 && gps.hdop10 < 990) {
 		p = put_s(t, "HDOP "); p = put_u(p, gps.hdop10 / 10, 1, ' '); *p++ = '.'; p = put_u(p, gps.hdop10 % 10, 1, '0');
 		GP_ADD(y + 38, t, gps.hdop10 <= 20 ? C_TEXT : gps.hdop10 <= 50 ? C_ORANGE : C_RED);
 		if (gps.fix) {			// a rough figure: HDOP x 5 m
 			int e = gps_error_m();	// (EA7JRS: less once standing still a while, the fixes averaged)
-			p = put_s(t, "about "); p = put_u(p, ui_units() == 2 ? (uint32_t)e * 328 / 100 : (uint32_t)e, 1, ' '); p = put_s(p, ui_units() == 2 ? " ft" : " m");
-			if (gps.avg_n >= 10) put_s(p, " avg");
+			p = put_s(t, ui_tr(TXT_GPS_ABOUT)); p = put_u(p, ui_units() == 2 ? (uint32_t)e * 328 / 100 : (uint32_t)e, 1, ' '); p = put_s(p, ui_units() == 2 ? " ft" : " m");
+			if (gps.avg_n >= 10) put_s(p, ui_tr(TXT_GPS_AVG));
 			GP_ADD(y + 57, t, gps.avg_n >= 10 ? C_GREEN : C_DIM);
 		}
 	}
 	if (!gps.fix && gps.had_fix) {		// the last position and how old it is
-		p = put_s(t, "Last ");
-		if (gps.age_s < 60) { p = put_u(p, gps.age_s, 1, ' '); put_s(p, " s ago"); }
-		else if (gps.age_s < 3600) { p = put_u(p, gps.age_s / 60, 1, ' '); put_s(p, " min ago"); }
-		else { p = put_u(p, gps.age_s / 3600, 1, ' '); put_s(p, " h ago"); }
+		p = put_s(t, ui_tr(TXT_GPS_LAST));
+		if (gps.age_s < 60) { p = put_u(p, gps.age_s, 1, ' '); put_s(p, ui_tr(TXT_TIME_AGO_S)); }
+		else if (gps.age_s < 3600) { p = put_u(p, gps.age_s / 60, 1, ' '); put_s(p, ui_tr(TXT_TIME_AGO_MIN)); }
+		else { p = put_u(p, gps.age_s / 3600, 1, ' '); put_s(p, ui_tr(TXT_TIME_AGO_H)); }
 		GP_ADD(y + 57, t, C_ORANGE);
 	}
 	if (gps.have_time) {
@@ -136,21 +137,21 @@ void gps_draw_part(int full)
 	}
 	// position card
 	if (full) gfx_round(CARD_X, 178, CARD_W, 112, 14, C_CARD, C_BG);
-	const char *lab[6] = { "Latitude", "Longitude", "Grid", "Altitude", "Speed", "Course" };
+	static const ui_text_id_t lab[6] = { TXT_NAV_LAT, TXT_NAV_LON, TXT_NAV_GRID, TXT_NAV_ALT, TXT_NAV_SPEED, TXT_NAV_COURSE };
 	int have = gps.fix || gps.had_fix;
 	color_t vc = gps.fix ? C_TEXT : C_DIM;
 	gfx_item_t pv[12]; char pb[6][32];	// the labels and the values, drawn in one go (issue #74)
 	int32_t bla = gps.lat_e5, blo = gps.lon_e5; gps_best(&bla, &blo);	// (EA7JRS: standing still, the averaged position)
 	for (int i = 0; i < 6; i++) {
 		int yy = 180 + i * 18;
-		pv[i] = (gfx_item_t){ &f_small, 16, (int16_t)yy, C_DIM, lab[i] };
+		pv[i] = (gfx_item_t){ &f_small, 16, (int16_t)yy, C_DIM, ui_tr(lab[i]) };
 		p = t;
 		if (!have) put_s(p, "--");
 		else if (i == 0) put_coord(p, bla, 0);
 		else if (i == 1) put_coord(p, blo, 1);
 		else if (i == 2) geo_locator(bla, blo, 8, t);	// Maidenhead locator, 8 characters (IM66um52)
 		else if (i == 3) {
-			if (!gps.fix || !gps.alt_ok) put_s(p, gps.fix ? "2D: none" : "--");
+			if (!gps.fix || !gps.alt_ok) put_s(p, gps.fix ? ui_tr(TXT_GPS_NO_ALT) : "--");
 			else if (ui_units() == 2) { p = put_fix(p, gps.alt_dm * 328 / 1000, 0); put_s(p, " ft"); }
 			else { p = put_fix(p, gps.alt_dm / 10, 0); put_s(p, " m"); }
 		}
@@ -158,12 +159,12 @@ void gps_draw_part(int full)
 		else if (i == 4) put_speed(p, gps.speed_kmh10);
 		else if (!gps.hdg_conf) put_s(p, "--");
 		else {				// true course; stopped: the one of the last movement, dimmed (EA7JRS: slow, from the movement, ~)
-			static const char *const pt[8] = { "N", "NE", "E", "SE", "S", "SW", "W", "NW" };
+			static const ui_text_id_t pt[8] = { TXT_DIR_N, TXT_DIR_NE, TXT_DIR_E, TXT_DIR_SE, TXT_DIR_S, TXT_DIR_SW, TXT_DIR_W, TXT_DIR_NW };
 			int c = (gps.hdg10 + 5) / 10 % 360;
-			p = put_u(p, (uint32_t)c, 3, '0'); p = put_s(p, " T  "); p = put_s(p, pt[(c * 2 + 45) / 90 % 8]);
+			p = put_u(p, (uint32_t)c, 3, '0'); p = put_s(p, " T  "); p = put_s(p, ui_tr(pt[(c * 2 + 45) / 90 % 8]));
 			if (gps.hdg_conf == 1) put_s(p, " ~");
 		}
-		strncpy(pb[i], t, 31); pb[i][31] = 0;
+		int bytes = utf8_prefix_len(t, 31); memcpy(pb[i], t, bytes); pb[i][bytes] = 0;
 		pv[6 + i] = (gfx_item_t){ &f_small, (int16_t)(204 - gfx_text_w(&f_small, pb[i])), (int16_t)yy, i == 5 && !gps.speed_kmh10 ? C_DIM : vc, pb[i] };
 	}
 	gfx_text_panel(16, 180, 190, 6 * 18, C_CARD, pv, 12);
@@ -172,8 +173,8 @@ void gps_draw_part(int full)
 	if (legend_seen == lk) return;
 	legend_seen = (int16_t)lk;
 	gfx_fill(0, 290, SAFE_W, 18, C_BG);
-	if (lk == 2) gfx_text_c(&f_tiny, SAFE_W / 2, 291, "GPS is off: * turns it on", C_ORANGE, C_BG);
-	else if (!gps.sentences) gfx_text_c(&f_tiny, SAFE_W / 2, 291, "No data from the GPS yet", C_DIM, C_BG);
+	if (lk == 2) gfx_text_c(&f_tiny, SAFE_W / 2, 291, ui_tr(TXT_GPS_OFF_HINT), C_ORANGE, C_BG);
+	else if (!gps.sentences) gfx_text_c(&f_tiny, SAFE_W / 2, 291, ui_tr(TXT_GPS_NO_DATA_HINT), C_DIM, C_BG);
 	else {
 		static const char *const nm[4] = { "GPS", "GLO", "BDS", "GAL" };
 		static const color_t nc[4] = { C_GREEN, C_GRAY, C_RED, C_BLUE };
@@ -187,12 +188,12 @@ void gps_key(int k)
 {
 	if (k == K_UP || k == K_DOWN || k == K_P1 || k == K_P2) { gps_page ^= 1; gps_draw_part(1); return; }
 	if (gps_page) { nav_key(k); return; }
-	static const char *const un[3] = { "Metric: km, m, km/h", "Nautical: nm, m, knots", "Imperial: mi, ft, mph" };
-	if (k == K_OK) { saved.x[134] = (uint8_t)((ui_units() + 1) % 3 + 1); settings_dirty(); gps_draw_part(0); ui_toast(un[ui_units()]); }
-	else if (k == K_HASH) { saved.x[135] ^= 1; settings_dirty(); gps_draw_part(0); ui_toast(saved.x[135] ? "Degrees and minutes" : "Decimal degrees"); }
+	static const ui_text_id_t un[3] = { TXT_GPS_METRIC, TXT_GPS_NAUTICAL, TXT_GPS_IMPERIAL };
+	if (k == K_OK) { saved.x[134] = (uint8_t)((ui_units() + 1) % 3 + 1); settings_dirty(); gps_draw_part(0); ui_toast(ui_tr(un[ui_units()])); }
+	else if (k == K_HASH) { saved.x[135] ^= 1; settings_dirty(); gps_draw_part(0); ui_toast(saved.x[135] ? ui_tr(TXT_GPS_DEG_MIN) : ui_tr(TXT_GPS_DEC_DEG)); }
 	else if (k == K_STAR) {			// 1.5: the GPS on or off from here too (Settings > Scan & more > GPS)
 		ui_setting(SET_GPS)->v ^= 1; *slot(SET_GPS) = ui_setting(SET_GPS)->v; settings_dirty(); ui_preferences_apply(SET_GPS, 0);
-		status_bar(); gps_draw_part(0); ui_toast(ui_gps_on() ? "GPS on: a fix takes a minute" : "GPS off");
+		status_bar(); gps_draw_part(0); ui_toast(ui_gps_on() ? ui_tr(TXT_GPS_ON_HINT) : ui_tr(TXT_HOME_GPS_OFF));
 	}
 }
 
@@ -264,7 +265,7 @@ static void nav_dial(int cx, int cy, int r, int rot, int hdg, int moving, int br
 	}
 	for (int a = 0; a < 360; a += 30) {
 		nav_at(cx, cy, a - rot, r - 22, 0, &x0, &y0);
-		if (a % 90 == 0) { static const char *const nesw[4] = { "N", "E", "S", "W" }; gfx_text_c(&f_small, x0, y0 - 9, nesw[a / 90], a ? RGB(0xF1, 0xF5, 0xF9) : NV_N, NV_FACE); }
+		if (a % 90 == 0) { static const ui_text_id_t nesw[4] = { TXT_DIR_N, TXT_DIR_E, TXT_DIR_S, TXT_DIR_W }; gfx_text_c(&f_small, x0, y0 - 9, ui_tr(nesw[a / 90]), a ? RGB(0xF1, 0xF5, 0xF9) : NV_N, NV_FACE); }
 		else { char d[4]; *put_u(d, (uint32_t)a, 1, ' ') = 0; tiny_num(x0 - (a < 100 ? 3 : 5), y0 - 2, d, NV_MID); }
 	}
 	if (brg >= 0) {			// the destination: a dashed line and an index on the rim
@@ -310,9 +311,9 @@ static void nav_draw(int full)
 	if (nav_kind == 1)		// an APRS station: where it is now
 		for (int i = 0; i < nstations; i++) if (!strcmp(stations[i].call, nav_name) && stations[i].lat_e5 != 0x7FFFFFFF) { nav_la = stations[i].lat_e5; nav_lo = stations[i].lon_e5; }
 	if (full) {
-		if (nav_kind) { p = put_s(t, "TO "); put_s(p, nav_name); app_title(t); } else app_title("Compass");
+		if (nav_kind) { p = put_s(t, ui_tr(TXT_NAV_TO)); put_s(p, nav_name); app_title(t); } else app_title(ui_tr(TXT_NAV_COMPASS));
 		gfx_round(CARD_X, 211, CARD_W, 80, 14, C_CARD, C_BG);
-		gfx_text_c(&f_tiny, SAFE_W / 2, 294, nav_kind ? "#: N up  0: true/mag  *: end" : "Up Dn: GPS  #: N up  0: true/mag", C_DIM, C_BG);
+		gfx_text_c(&f_tiny, SAFE_W / 2, 294, nav_kind ? ui_tr(TXT_NAV_GO_HINT) : ui_tr(TXT_NAV_COMPASS_HINT), C_DIM, C_BG);
 		nav_last = -1;
 	}
 	int pos = gps.fix || gps.had_fix;
@@ -330,77 +331,77 @@ static void nav_draw(int full)
 	if (key != nav_last && (full || !rv.rx || nav_last < 0)) {
 		nav_last = key;
 		nav_dial(cx, cy, r, rot, hdg, moving, dbrg, gps.fix);
-		if (!pos) gfx_text_c(&f_small, cx, cy + 14, "Needs a GPS fix", C_ORANGE, NV_FACE);
+		if (!pos) gfx_text_c(&f_small, cx, cy + 14, ui_tr(TXT_NAV_NEED_FIX), C_ORANGE, NV_FACE);
 		else if (hdg < 0) {		// 1.5 (GitHub #75): say what gives a heading (the radio has no magnetic compass)
-			gfx_text_c(&f_tiny, cx, cy - 20, "No heading yet:", NV_AMB, NV_FACE);
-			gfx_text_c(&f_tiny, cx, cy + 12, "move a bit", NV_AMB, NV_FACE);
+			gfx_text_c(&f_tiny, cx, cy - 20, ui_tr(TXT_NAV_NO_HEADING), NV_AMB, NV_FACE);
+			gfx_text_c(&f_tiny, cx, cy + 12, ui_tr(TXT_NAV_MOVE), NV_AMB, NV_FACE);
 		}
 	}
 	// the figures: four in the corners of the dial, the rest on the card
-	static const char *const su[3] = { "SPD km/h", "SPD kn", "SPD mph" };
+	static const ui_text_id_t su[3] = { TXT_NAV_SPD_KMH, TXT_NAV_SPD_KN, TXT_NAV_SPD_MPH };
 	int u = ui_units();
 	color_t vc = gps.fix ? C_TEXT : C_DIM;
 	if (hdg < 0) put_s(t, "---"); else *put_u(t, (uint32_t)hdg, 3, '0') = 0;
-	nav_corner(0, nav_mag ? "COG M" : "COG T", t, moving ? NV_B1 : C_DIM);
+	nav_corner(0, nav_mag ? ui_tr(TXT_NAV_COG_M) : ui_tr(TXT_NAV_COG_T), t, moving ? NV_B1 : C_DIM);
 	if (!gps.fix) put_s(t, "--");
 	else if (u == 1) { uint32_t k = ((uint32_t)gps.speed_kmh10 * 540 + 500) / 1000; p = put_u(t, k / 10, 1, ' '); *p++ = '.'; *put_u(p, k % 10, 1, '0') = 0; }
 	else *put_u(t, (u == 2 ? (uint32_t)gps.speed_kmh10 * 621 / 1000 + 5 : (uint32_t)gps.speed_kmh10 + 5) / 10, 1, ' ') = 0;
-	nav_corner(1, su[u], t, vc);
+	nav_corner(1, ui_tr(su[u]), t, vc);
 	if (!nav_kind) {
 		if (gps.fix && gps.alt_ok) *put_fix(t, u == 2 ? gps.alt_dm * 328 / 1000 : gps.alt_dm / 10, 0) = 0; else put_s(t, "--");
-		nav_corner(2, u == 2 ? "ALT ft" : "ALT m", t, vc);
+		nav_corner(2, u == 2 ? ui_tr(TXT_NAV_ALT_FT) : ui_tr(TXT_NAV_ALT_M), t, vc);
 		{ int e = gps_error_m();	// EA7JRS: the likely error, in metres (feet), from the HDOP and the average
 		if (e) *put_u(t, (uint32_t)(u == 2 ? e * 328 / 100 : e), 1, ' ') = 0; else put_s(t, "--");
-		nav_corner(3, u == 2 ? "ERR ft" : "ERR m", t, gps.hdop10 > 50 ? C_RED : gps.hdop10 > 20 ? C_ORANGE : gps.avg_n >= 10 ? C_GREEN : vc); }
+		nav_corner(3, u == 2 ? ui_tr(TXT_NAV_ERR_FT) : ui_tr(TXT_NAV_ERR_M), t, gps.hdop10 > 50 ? C_RED : gps.hdop10 > 20 ? C_ORANGE : gps.avg_n >= 10 ? C_GREEN : vc); }
 		if (pos) geo_locator(gps.lat_e5, gps.lon_e5, 6, t); else put_s(t, "--");
-		nav_row(0, "Grid", t, vc);
-		nav_var(t, pos, decl10); nav_row(1, "Variation", t, vc);
-		nav_row(2, "Heading", hdg < 0 ? "move to get one" : !gps.hdg_live ? "last movement" : gps.hdg_conf == 2 ? "GPS course, +-5" : "slow, +-15", hdg < 0 ? C_ORANGE : gps.hdg_live && gps.hdg_conf == 2 ? C_GREEN : C_DIM);	// EA7JRS: how far to trust it	// 1.5: no magnetic compass, so the heading is the GPS course
-		nav_row(3, "", "GO TO: APRS, Waypoints", C_DIM);
+		nav_row(0, ui_tr(TXT_NAV_GRID), t, vc);
+		nav_var(t, pos, decl10); nav_row(1, ui_tr(TXT_NAV_VARIATION), t, vc);
+		nav_row(2, ui_tr(TXT_NAV_HEADING), hdg < 0 ? ui_tr(TXT_NAV_MOVE_HEADING) : !gps.hdg_live ? ui_tr(TXT_NAV_LAST_MOVE) : gps.hdg_conf == 2 ? ui_tr(TXT_NAV_COURSE_5) : ui_tr(TXT_NAV_COURSE_15), hdg < 0 ? C_ORANGE : gps.hdg_live && gps.hdg_conf == 2 ? C_GREEN : C_DIM);	// EA7JRS: how far to trust it	// 1.5: no magnetic compass, so the heading is the GPS course
+		nav_row(3, "", ui_tr(TXT_NAV_GO_TO), C_DIM);
 		return;
 	}
-	const char *du = "DST";
-	if (!pos) { nav_corner(2, nav_mag ? "BRG M" : "BRG T", "---", C_DIM); nav_corner(3, "DST", "--", C_DIM); }
+	const char *du = ui_tr(TXT_NAV_DST);
+	if (!pos) { nav_corner(2, nav_mag ? ui_tr(TXT_NAV_BRG_M) : ui_tr(TXT_NAV_BRG_T), "---", C_DIM); nav_corner(3, ui_tr(TXT_NAV_DST), "--", C_DIM); }
 	else {
 		if (dbrg < 0) put_s(t, "---"); else *put_u(t, (uint32_t)brg, 3, '0') = 0;
-		nav_corner(2, nav_mag ? "BRG M" : "BRG T", t, gps.fix ? NV_AMB : C_DIM);
-		if (u != 2 && m < 1000) { *put_u(t, m, 1, ' ') = 0; du = "DST m"; }
-		else if (u == 2 && m < 300) { *put_u(t, m * 328 / 100, 1, ' ') = 0; du = "DST ft"; }
+		nav_corner(2, nav_mag ? ui_tr(TXT_NAV_BRG_M) : ui_tr(TXT_NAV_BRG_T), t, gps.fix ? NV_AMB : C_DIM);
+		if (u != 2 && m < 1000) { *put_u(t, m, 1, ' ') = 0; du = ui_tr(TXT_NAV_DST_M); }
+		else if (u == 2 && m < 300) { *put_u(t, m * 328 / 100, 1, ' ') = 0; du = ui_tr(TXT_NAV_DST_FT); }
 		else {
 			uint32_t v = m / 100; v = u == 1 ? v * 540 / 1000 : u == 2 ? v * 621 / 1000 : v;
 			if (v < 1000) { p = put_u(t, v / 10, 1, ' '); *p++ = '.'; *put_u(p, v % 10, 1, '0') = 0; } else *put_u(t, v / 10, 1, ' ') = 0;
-			du = u == 1 ? "DST nm" : u == 2 ? "DST mi" : "DST km";
+			du = u == 1 ? ui_tr(TXT_NAV_DST_NM) : u == 2 ? ui_tr(TXT_NAV_DST_MI) : ui_tr(TXT_NAV_DST_KM);
 		}
 		nav_corner(3, du, t, gps.fix ? NV_AMB : C_DIM);
 	}
 	if (m >= 60) nav_arrived = 0;
 	int arrived = pos && gps.fix && m < 30;
-	if (arrived && !nav_arrived) { nav_arrived = 1; ui_toast("You have arrived"); }
+	if (arrived && !nav_arrived) { nav_arrived = 1; ui_toast(ui_tr(TXT_NAV_ARRIVAL)); }
 	int d = 0, a = 0, vmg10 = 0, steer = pos && moving && hdg >= 0;
 	if (steer) { d = (brg - hdg + 540) % 360 - 180; a = d < 0 ? -d : d; vmg10 = (int)(gps.speed_kmh10 * m_cos(d * M_PI_D / 180.0)); }
-	if (arrived) nav_row(0, "Turn", "Arrived", C_GREEN);
-	else if (!steer) nav_row(0, "Turn", "--", C_DIM);
+	if (arrived) nav_row(0, ui_tr(TXT_NAV_TURN), ui_tr(TXT_NAV_ARRIVED), C_GREEN);
+	else if (!steer) nav_row(0, ui_tr(TXT_NAV_TURN), "--", C_DIM);
 	else {
-		if (a < 5) put_s(t, "on course"); else { p = put_u(t, (uint32_t)a, 1, ' '); put_s(p, d < 0 ? " left" : " right"); }
-		nav_row(0, a < 5 ? "Steer" : "Turn", t, a < 5 ? C_GREEN : a > 90 ? C_ORANGE : C_TEXT);
+		if (a < 5) put_s(t, ui_tr(TXT_NAV_ON_COURSE)); else { p = put_u(t, (uint32_t)a, 1, ' '); put_s(p, d < 0 ? ui_tr(TXT_NAV_LEFT) : ui_tr(TXT_NAV_RIGHT)); }
+		nav_row(0, a < 5 ? ui_tr(TXT_NAV_STEER) : ui_tr(TXT_NAV_TURN), t, a < 5 ? C_GREEN : a > 90 ? C_ORANGE : C_TEXT);
 	}
 	if (steer && vmg10 >= 10 && !arrived) {			// at the speed you are closing
 		uint32_t min = (uint32_t)((uint64_t)m * 60 / ((uint64_t)vmg10 * 100));
 		if (min < 100) { p = put_u(t, min ? min : 1, 1, ' '); put_s(p, " min"); }
 		else { p = put_u(t, min / 60, 1, ' '); p = put_s(p, " h "); *put_u(p, min % 60, 2, '0') = 0; }
-		nav_row(1, "Time left", t, C_TEXT);
-		put_speed(t, (uint32_t)vmg10); nav_row(2, "Closing at", t, C_TEXT);
+		nav_row(1, ui_tr(TXT_NAV_TIME_LEFT), t, C_TEXT);
+		put_speed(t, (uint32_t)vmg10); nav_row(2, ui_tr(TXT_NAV_CLOSING), t, C_TEXT);
 	} else {
-		nav_row(1, "Time left", "--", C_DIM);
-		nav_row(2, "Closing at", steer && !arrived ? "moving away" : "--", steer && !arrived ? C_ORANGE : C_DIM);
+		nav_row(1, ui_tr(TXT_NAV_TIME_LEFT), "--", C_DIM);
+		nav_row(2, ui_tr(TXT_NAV_CLOSING), steer && !arrived ? ui_tr(TXT_NAV_AWAY) : "--", steer && !arrived ? C_ORANGE : C_DIM);
 	}
-	nav_var(t, pos, decl10); nav_row(3, "Variation", t, vc);
+	nav_var(t, pos, decl10); nav_row(3, ui_tr(TXT_NAV_VARIATION), t, vc);
 }
 static void nav_key(int k)
 {
-	if (k == K_HASH) { nav_north ^= 1; nav_last = -1; nav_draw(0); ui_toast(nav_north ? "North up" : "Course up"); }
-	else if (k == K_STAR && nav_kind) { nav_kind = 0; nav_draw(1); ui_toast("Destination cleared"); }
-	else if (k == K_0) { nav_mag ^= 1; nav_last = -1; nav_draw(0); ui_toast(nav_mag ? "Magnetic north" : "True north"); }
+	if (k == K_HASH) { nav_north ^= 1; nav_last = -1; nav_draw(0); ui_toast(nav_north ? ui_tr(TXT_NAV_NORTH_UP) : ui_tr(TXT_NAV_COURSE_UP)); }
+	else if (k == K_STAR && nav_kind) { nav_kind = 0; nav_draw(1); ui_toast(ui_tr(TXT_NAV_DEST_CLEAR)); }
+	else if (k == K_0) { nav_mag ^= 1; nav_last = -1; nav_draw(0); ui_toast(nav_mag ? ui_tr(TXT_NAV_MAG) : ui_tr(TXT_NAV_TRUE)); }
 	else if (k == K_OK) { saved.x[134] = (uint8_t)((ui_units() + 1) % 3 + 1); settings_dirty(); nav_draw(0); }
 }
 
@@ -487,12 +488,12 @@ static char *put_shift(char *p, uint32_t now, uint32_t nominal)	// the Doppler s
 	p = put_u(p, (uint32_t)(a + 50) / 1000, 1, ' '); *p++ = '.'; p = put_u(p, (uint32_t)(a + 50) / 100 % 10, 1, '0'); *p++ = 'k'; *p = 0;
 	return p;
 }
-static char *put_deg(char *p, double el) { int e = (int)(el + 0.5); p = put_u(p, (uint32_t)(e < 0 ? 0 : e), 1, ' '); return put_s(p, " deg"); }
+static char *put_deg(char *p, double el) { int e = (int)(el + 0.5); p = put_u(p, (uint32_t)(e < 0 ? 0 : e), 1, ' '); return put_s(p, ui_tr(TXT_NAV_DEG)); }
 static void sat_row(int i, char *a, char *b)
 {
 	int s = sat_ord[i];
 	strcpy(a, satdefs[s].name);
-	if (!sat_ready()) { put_s(b, "needs GPS"); return; }
+	if (!sat_ready()) { put_s(b, ui_tr(TXT_SAT_NEEDS_GPS)); return; }
 	double now = jd_now();
 	const pass_t *ps = &passes[s];
 	char *p = b;
@@ -500,14 +501,14 @@ static void sat_row(int i, char *a, char *b)
 	case 0: {
 		look_t L;
 		look(&sats[s], now, obs_lat(), obs_lon(), obs_alt(), &L);
-		p = put_s(p, "UP "); p = put_u(p, (uint32_t)(L.el < 0 ? 0 : L.el), 1, ' '); p = put_s(p, "  "); p = put_cd(p, ps->set_jd - now); put_s(p, " left");
+		p = put_s(p, ui_tr(TXT_SAT_UP)); p = put_u(p, (uint32_t)(L.el < 0 ? 0 : L.el), 1, ' '); p = put_s(p, "  "); p = put_cd(p, ps->set_jd - now); put_s(p, ui_tr(TXT_SAT_TIME_REMAIN));
 		return; }
 	case 1:
 		if (ps->rise_jd - now < 100.0 / 1440) { p = put_u(p, (uint32_t)((ps->rise_jd - now) * 1440.0 + 0.5), 1, ' '); p = put_s(p, " min"); }
 		else p = put_local(p, ps->rise_jd);
 		p = put_s(p, "  "); put_deg(p, ps->max_el);
 		return;
-	case 3: put_s(p, "none today"); return;
+	case 3: put_s(p, ui_tr(TXT_SAT_NONE_TODAY)); return;
 	default: put_s(p, "..."); return;
 	}
 }
@@ -523,8 +524,8 @@ static void sat_hint(ui_list_t *list)		// under the list: what OK does, or that 
 	int old = 0, y = LIST_Y + list_visible(list) * list_row_height(list) + 8;
 	if (gps.have_time) for (int i = 0; i < NSATS; i++) { int a = sats_age_days(i, jd_now()); if (a > old) old = a; }
 	gfx_fill(0, y, SAFE_W, 14, C_BG);
-	if (old > SAT_OLD) { p = put_s(t, "Orbit data "); p = put_u(p, (uint32_t)old, 1, ' '); put_s(p, " days old: update it"); gfx_text_c(&f_tiny, SAFE_W / 2, y, t, C_ORANGE, C_BG); }
-	else gfx_text_c(&f_tiny, SAFE_W / 2, y, "OK: pass, sky, pointing and tuning", C_DIM, C_BG);
+	if (old > SAT_OLD) { p = put_s(t, ui_tr(TXT_SAT_ORBIT_DATA)); p = put_u(p, (uint32_t)old, 1, ' '); put_s(p, ui_tr(TXT_SAT_UPDATE_DATA)); gfx_text_c(&f_tiny, SAFE_W / 2, y, t, C_ORANGE, C_BG); }
+	else gfx_text_c(&f_tiny, SAFE_W / 2, y, ui_tr(TXT_SAT_LIST_HINT), C_DIM, C_BG);
 }
 
 // ---- the work between ticks: the path of the pass, then the two passes after it, then everybody's next pass ----
@@ -565,15 +566,17 @@ static void sat_follow(const look_t *L, int force)
 static void sat_line(int y, const char *l, color_t lc, const char *r, color_t rc)
 {
 	gfx_fill(12, y, 198, 18, C_CARD);
-	if (l) gfx_text(&f_small, 16, y, l, lc, C_CARD);
+	if (l && r && ui_language_get() != UI_LANG_EN && gfx_text_w(&f_small, l) + gfx_text_w(&f_small, r) > 184) {
+		text_fit(&f_tiny, 16, y + 2, l, lc, C_CARD, 200 - gfx_text_w(&f_small, r));
+	} else if (l) gfx_text(&f_small, 16, y, l, lc, C_CARD);
 	if (r) gfx_text_r(&f_small, 204, y, r, rc, C_CARD);
 }
 static void sat_status(int y, color_t bg)	// what OK did, the trim and the tone
 {
 	char t[40], *p;
 	if (bg == C_BG) gfx_fill(0, y, SAFE_W, 18, bg); else gfx_fill(12, y, 198, 18, bg);
-	if (!sat_tuned) { gfx_text_c(&f_small, SAFE_W / 2, y, "OK: tune the radio", C_ORANGE, bg); return; }
-	p = put_s(t, "Following Doppler");
+	if (!sat_tuned) { gfx_text_c(&f_small, SAFE_W / 2, y, ui_tr(TXT_SAT_TUNE), C_ORANGE, bg); return; }
+	p = put_s(t, ui_tr(TXT_SAT_DOPPLER));
 	if (sat_trim) { p = put_s(p, " "); *p++ = sat_trim < 0 ? '-' : '+'; p = put_u(p, (uint32_t)(sat_trim < 0 ? -sat_trim : sat_trim) / 1000, 1, ' '); *p++ = '.'; p = put_u(p, (uint32_t)(sat_trim < 0 ? -sat_trim : sat_trim) / 100 % 10, 1, '0'); *p++ = 'k'; *p = 0; }
 	if (sat_arm && satdefs[sat_view].tone) put_s(p, " T74.4");
 	gfx_text_c(&f_small, SAFE_W / 2, y, t, C_GREEN, bg);
@@ -583,9 +586,18 @@ static int sat_when(char *lab, char *val, double now)
 {
 	const pass_t *ps = &passes[sat_view];
 	int c = sat_class(sat_view, now);
-	if (c > 1) { put_s(lab, c == 3 ? "NO PASS" : "PASS"); put_s(val, c == 3 ? "today" : "..."); return 0; }
-	put_s(lab, c ? "AOS IN" : "LOS IN"); *put_cd(val, (c ? ps->rise_jd : ps->set_jd) - now) = 0;
+	if (c > 1) { put_s(lab, c == 3 ? ui_tr(TXT_SAT_NO_PASS) : ui_tr(TXT_SAT_PASS_WAIT)); put_s(val, c == 3 ? ui_tr(TXT_SAT_TODAY) : "..."); return 0; }
+	put_s(lab, c ? ui_tr(TXT_SAT_AOS_IN) : ui_tr(TXT_SAT_LOS_IN)); *put_cd(val, (c ? ps->rise_jd : ps->set_jd) - now) = 0;
 	return 1;
+}
+// Only translate the built-in satellite notes, never uploaded satellite data.
+static const char *sat_note(const char *note)
+{
+    if (sats_from_web()) return note;
+    static const ui_text_id_t ids[] = { TXT_SAT_NOTE_VOICE_SSTV, TXT_SAT_NOTE_CROSS_BAND_FM, TXT_SAT_NOTE_74_4_HZ_ARMS_IT, TXT_SAT_NOTE_SCHEDULED, TXT_SAT_NOTE_IN_SUNLIGHT, TXT_SAT_NOTE_FM_REPEATER, TXT_SAT_NOTE_WHEN_ON };
+    for (unsigned i = 0; i < sizeof ids / sizeof ids[0]; i++)
+        if (!strcmp(note, ui_tr_english(ids[i]))) return ui_tr(ids[i]);
+    return note;
 }
 static void sat_page_data(int full, const look_t *L, double now)
 {
@@ -594,7 +606,7 @@ static void sat_page_data(int full, const look_t *L, double now)
 	const pass_t *ps = &passes[sat_view];
 	if (full) gfx_round(CARD_X, 52, CARD_W, 212, 14, C_CARD, C_BG);
 	gfx_fill(12, 58, 198, 34, C_CARD);
-	p = put_s(t, "Az "); p = put_u(p, (uint32_t)L->az, 1, ' '); p = put_s(p, "   El ");
+	p = put_s(t, ui_tr(TXT_SAT_AZ_SHORT)); p = put_u(p, (uint32_t)L->az, 1, ' '); p = put_s(p, ui_tr(TXT_SAT_EL_SHORT));
 	if (L->el < 0) { *p++ = '-'; p = put_u(p, (uint32_t)(-L->el), 1, ' '); } else p = put_u(p, (uint32_t)L->el, 1, ' ');
 	gfx_text(&f_big, 16, 58, t, L->el > 0 ? C_GREEN : C_TEXT, C_CARD);
 	p = put_u(t, (uint32_t)L->range_km, 1, ' '); put_s(p, " km");
@@ -609,25 +621,25 @@ static void sat_page_data(int full, const look_t *L, double now)
 	int c = sat_class(sat_view, now);
 	char lab[12], val[12];
 	if (sat_when(lab, val, now)) {
-		p = put_s(t, c ? "AOS in " : "LOS in "); put_s(p, val);
-		p = put_s(r, "max "); put_deg(p, ps->max_el);
+		p = put_s(t, c ? ui_tr(TXT_SAT_AOS) : ui_tr(TXT_SAT_LOS)); put_s(p, val);
+		p = put_s(r, ui_tr(TXT_SAT_MAX)); put_deg(p, ps->max_el);
 		sat_line(166, t, c ? C_CYAN : C_GREEN, r, ps->max_el < 10.0 ? C_DIM : C_TEXT);
 		p = put_local(t, ps->rise_jd); p = put_s(p, " - "); p = put_local(p, ps->set_jd); *p = 0;
 		p = put_u(r, (uint32_t)((ps->set_jd - ps->rise_jd) * 1440.0 + 0.5), 1, ' '); put_s(p, " min");
 		sat_line(184, t, C_TEXT, r, C_DIM);
-		p = put_s(t, "Az "); p = put_u(p, (uint32_t)ps->rise_az, 1, ' '); p = put_s(p, " > "); p = put_u(p, (uint32_t)ps->max_az, 1, ' '); p = put_s(p, " > "); *put_u(p, (uint32_t)ps->set_az, 1, ' ') = 0;
+		p = put_s(t, ui_tr(TXT_SAT_AZ_SHORT)); p = put_u(p, (uint32_t)ps->rise_az, 1, ' '); p = put_s(p, " > "); p = put_u(p, (uint32_t)ps->max_az, 1, ' '); p = put_s(p, " > "); *put_u(p, (uint32_t)ps->set_az, 1, ' ') = 0;
 		sat_line(202, t, C_DIM, 0, 0);
-		p = put_s(t, "Then ");
+		p = put_s(t, ui_tr(TXT_SAT_THEN));
 		for (int k = 0; k < 2; k++) if (sat_nx[k].state == 2) { p = put_local(p, sat_nx[k].rise_jd); *p++ = ' '; *p++ = '('; p = put_u(p, (uint32_t)(sat_nx[k].max_el + 0.5), 1, ' '); p = put_s(p, ")  "); }
-		if (sat_nx[0].state != 2) put_s(p, sat_nxi >= 2 ? "no more today" : "...");
+		if (sat_nx[0].state != 2) put_s(p, sat_nxi >= 2 ? ui_tr(TXT_SAT_NO_MORE) : "...");
 		sat_line(220, t, C_DIM, 0, 0);
 	} else {
-		sat_line(166, c == 3 ? "No pass in the next day" : "Looking for the pass...", C_DIM, 0, 0);
+		sat_line(166, c == 3 ? ui_tr(TXT_SAT_NO_DAY) : ui_tr(TXT_SAT_LOOKING), C_DIM, 0, 0);
 		gfx_fill(12, 184, 198, 54, C_CARD);
 	}
 	int age = sats_age_days(sat_view, now);
-	p = put_s(r, "data "); p = put_u(p, (uint32_t)age, 1, ' '); put_s(p, " d");
-	sat_line(240, d->note, C_DIM, r, age > SAT_OLD ? C_ORANGE : C_DIM);
+	p = put_s(r, ui_tr(TXT_SAT_DATA)); p = put_u(p, (uint32_t)age, 1, ' '); put_s(p, ui_tr(TXT_SAT_DAYS));
+	sat_line(240, sat_note(d->note), C_DIM, r, age > SAT_OLD ? C_ORANGE : C_DIM);
 	sat_status(268, C_BG);
 }
 // The sky: north up, the horizon on the rim, rings at 30 and 60 degrees; the path of the pass from green (rise) to red (set)
@@ -642,8 +654,8 @@ static void sat_sky(int cx, int cy, int r, const look_t *L, int pass)
 		nav_at(cx, cy, a, r - 2, 0, &x0, &y0); nav_at(cx, cy, a, r - (a % 90 ? 6 : 9), 0, &x1, &y1);
 		line(x0, y0, x1, y1, a % 90 ? 1 : 2, a % 90 ? NV_MID : NV_MAJ);
 	}
-	static const char *const nesw[4] = { "N", "E", "S", "W" };
-	for (int a = 0; a < 360; a += 90) { nav_at(cx, cy, a, r - 19, 0, &x0, &y0); gfx_text_c(&f_small, x0, y0 - 9, nesw[a / 90], a ? RGB(0xF1, 0xF5, 0xF9) : NV_N, NV_FACE); }
+	static const ui_text_id_t nesw[4] = { TXT_DIR_N, TXT_DIR_E, TXT_DIR_S, TXT_DIR_W };
+	for (int a = 0; a < 360; a += 90) { nav_at(cx, cy, a, r - 19, 0, &x0, &y0); gfx_text_c(&f_small, x0, y0 - 9, ui_tr(nesw[a / 90]), a ? RGB(0xF1, 0xF5, 0xF9) : NV_N, NV_FACE); }
 	nav_at(cx, cy, 135, r / 3 + 6, 0, &x0, &y0); tiny_num(x0 - 3, y0 - 2, "60", NV_MID);
 	nav_at(cx, cy, 135, r * 2 / 3 + 6, 0, &x0, &y0); tiny_num(x0 - 3, y0 - 2, "30", NV_MID);
 	if (pass && trk_n > 1) {
@@ -674,13 +686,13 @@ static void sat_page_sky(int full, const look_t *L, double now)
 	int key = x | y << 9 | (L->el > 0) << 18 | trk_n << 19 | pass << 24;
 	if (key != sat_last) { sat_last = key; sat_sky(cx, cy, r, L, pass); }
 	*put_u(t, (uint32_t)L->az, 3, '0') = 0; nav_corner(0, "AZ", t, NV_AMB);
-	p = t; if (L->el < 0) *p++ = '-'; *put_u(p, (uint32_t)(L->el < 0 ? -L->el : L->el), 1, ' ') = 0; nav_corner(1, "EL", t, L->el > 0 ? C_GREEN : C_DIM);
+	p = t; if (L->el < 0) *p++ = '-'; *put_u(p, (uint32_t)(L->el < 0 ? -L->el : L->el), 1, ' ') = 0; nav_corner(1, ui_tr(TXT_SAT_EL_LABEL), t, L->el > 0 ? C_GREEN : C_DIM);
 	int have = sat_when(lab, t, now);
-	nav_corner(2, lab, t, !have ? C_DIM : lab[0] == 'L' ? C_GREEN : C_CYAN);
+	nav_corner(2, lab, t, !have ? C_DIM : sat_class(sat_view, now) == 0 ? C_GREEN : C_CYAN);
 	if (have) *put_u(t, (uint32_t)(ps->max_el + 0.5), 1, ' ') = 0; else put_s(t, "--");
-	nav_corner(3, "MAX EL", t, have && ps->max_el >= 10.0 ? C_TEXT : C_DIM);
+	nav_corner(3, ui_tr(TXT_SAT_MAX_EL), t, have && ps->max_el >= 10.0 ? C_TEXT : C_DIM);
 	if (have) { p = put_local(t, ps->rise_jd); p = put_s(p, " - "); *put_local(p, ps->set_jd) = 0; } else put_s(t, "--");
-	nav_row(0, "Pass", t, C_TEXT);
+	nav_row(0, ui_tr(TXT_SAT_PASS), t, C_TEXT);
 	uint32_t dn = (uint32_t)((int32_t)doppler(d->down, L->rate_kms, 0) + sat_trim), up = doppler(d->up, L->rate_kms, 1);
 	p = put_freq(t, dn, 4); *p++ = ' '; put_shift(p, dn, (uint32_t)((int32_t)d->down + sat_trim)); nav_row(1, "RX", t, C_TEXT);
 	p = put_freq(t, up, 4); *p++ = ' '; put_shift(p, up, d->up); nav_row(2, "TX", t, C_TEXT);
@@ -697,34 +709,34 @@ static void sat_page_point(int full, const look_t *L, double now)
 	int key = rot | (hdg + 1) << 9 | az << 18 | moving << 27 | up << 28;
 	if (key != sat_last) { sat_last = key; nav_dial(cx, cy, r, rot, hdg, moving, az, up); }
 	*put_u(t, (uint32_t)az, 3, '0') = 0; nav_corner(0, "AZ T", t, NV_AMB);
-	p = t; if (L->el < 0) *p++ = '-'; *put_u(p, (uint32_t)(L->el < 0 ? -L->el : L->el), 1, ' ') = 0; nav_corner(1, "EL", t, up ? C_GREEN : C_DIM);
+	p = t; if (L->el < 0) *p++ = '-'; *put_u(p, (uint32_t)(L->el < 0 ? -L->el : L->el), 1, ' ') = 0; nav_corner(1, ui_tr(TXT_SAT_EL_LABEL), t, up ? C_GREEN : C_DIM);
 	if (hdg < 0) put_s(t, "---"); else *put_u(t, (uint32_t)hdg, 3, '0') = 0;
-	nav_corner(2, "COG T", t, moving ? NV_B1 : C_DIM);
+	nav_corner(2, ui_tr(TXT_NAV_COG_T), t, moving ? NV_B1 : C_DIM);
 	int have = sat_when(lab, t, now);
-	nav_corner(3, lab, t, !have ? C_DIM : lab[0] == 'L' ? C_GREEN : C_CYAN);
+	nav_corner(3, lab, t, !have ? C_DIM : sat_class(sat_view, now) == 0 ? C_GREEN : C_CYAN);
 	if (moving && hdg >= 0) {
 		int dd = (az - hdg + 540) % 360 - 180, a = dd < 0 ? -dd : dd;
-		if (a < 5) put_s(t, "ahead"); else { p = put_u(t, (uint32_t)a, 1, ' '); put_s(p, dd < 0 ? " left" : " right"); }
-		nav_row(0, "Turn", t, a < 5 ? C_GREEN : C_TEXT);
-	} else nav_row(0, "Top of the dial", "north", C_DIM);
+		if (a < 5) put_s(t, ui_tr(TXT_SAT_AHEAD)); else { p = put_u(t, (uint32_t)a, 1, ' '); put_s(p, dd < 0 ? ui_tr(TXT_NAV_LEFT) : ui_tr(TXT_NAV_RIGHT)); }
+		nav_row(0, ui_tr(TXT_NAV_TURN), t, a < 5 ? C_GREEN : C_TEXT);
+	} else nav_row(0, ui_tr(TXT_SAT_TOP), ui_tr(TXT_SAT_NORTH), C_DIM);
 	// the elevation: a bar from the horizon to overhead, the peak of the pass marked
-	nav_row(1, "Raise", "", C_DIM);
+	nav_row(1, ui_tr(TXT_SAT_RAISE), "", C_DIM);
 	gfx_round(70, 215 + 18 + 5, 134, 8, 4, NV_RING, C_CARD);
 	if (up) gfx_round(70, 215 + 18 + 5, 8 + (int)(L->el * 126 / 90), 8, 4, C_GREEN, NV_RING);
 	if (have) gfx_fill(70 + 4 + (int)(passes[sat_view].max_el * 126 / 90), 215 + 18 + 3, 2, 12, NV_AMB);
-	if (!up) put_s(t, "below the horizon"); else { p = put_deg(t, L->el); put_s(p, L->el > 60 ? ", overhead" : L->el < 15 ? ", low" : ""); }
+	if (!up) put_s(t, ui_tr(TXT_SAT_BELOW)); else { p = put_deg(t, L->el); put_s(p, L->el > 60 ? ui_tr(TXT_SAT_OVERHEAD) : L->el < 15 ? ui_tr(TXT_SAT_LOW) : ""); }
 	nav_row(2, "", t, up ? C_TEXT : C_DIM);
 	sat_status(215 + 3 * 18, C_CARD);
 }
 static void sat_detail(int full)
 {
-	static const char *const hint[3] = { "Up Dn: sky, pointing   * #: trim", "Up Dn: pointing, figures  * #: trim", "Up Dn: figures, sky   * #: trim" };
+	static const ui_text_id_t hint[3] = { TXT_SAT_HINT_SKY, TXT_SAT_HINT_POINT, TXT_SAT_HINT_DATA };
 	if (full) {
 		app_title(satdefs[sat_view].name);
 		gfx_fill(0, 48, SAFE_W, 246, C_BG);
 	}
-	if (!sat_ready()) { if (full) { gfx_round(CARD_X, 52, CARD_W, 212, 14, C_CARD, C_BG); gfx_text_c(&f_small, SAFE_W / 2, 120, "Needs a GPS fix once", C_DIM, C_CARD); } return; }
-	if (full) gfx_text_c(&f_tiny, SAFE_W / 2, 294, !sat_page && satdefs[sat_view].tone ? "Up Dn: sky  * #: trim  0: 74.4 Hz" : hint[sat_page], C_DIM, C_BG);
+	if (!sat_ready()) { if (full) { gfx_round(CARD_X, 52, CARD_W, 212, 14, C_CARD, C_BG); gfx_text_c(&f_small, SAFE_W / 2, 120, ui_tr(TXT_SAT_FIX_ONCE), C_DIM, C_CARD); } return; }
+	if (full) gfx_text_c(&f_tiny, SAFE_W / 2, 294, !sat_page && satdefs[sat_view].tone ? ui_tr(TXT_SAT_HINT_TONE) : ui_tr(hint[sat_page]), C_DIM, C_BG);
 	look_t L;
 	double now = jd_now();
 	look(&sats[sat_view], now, obs_lat(), obs_lon(), obs_alt(), &L);
@@ -735,7 +747,7 @@ void sats_draw(ui_list_t *list)
 {
 	if (sat_view >= 0) { sat_detail(1); return; }
 	sat_sort(list);
-	list_draw(list, "Satellites", "");
+	list_draw(list, ui_tr(TXT_SAT_TITLE), "");
 	sat_hint(list);
 }
 void sats_refresh(ui_list_t *list)		// every second or so
@@ -761,7 +773,7 @@ void sats_key(ui_list_t *list, int k)
 	if (k == K_UP || k == K_DOWN) { sat_page = (uint8_t)((sat_page + (k == K_DOWN ? 1 : 2)) % 3); sat_detail(1); return; }
 	if (k == K_OK) { radio_sat_begin(); sat_tuned = 1; force = 1; }	// (FM; Back puts back what the radio was on)
 	else if (k == K_STAR || k == K_HASH) { int v = sat_trim + (k == K_HASH ? 500 : -500); sat_trim = (int16_t)(v > 5000 ? 5000 : v < -5000 ? -5000 : v); force = 1; }
-	else if (k == K_0 && satdefs[sat_view].tone) { sat_arm = !sat_arm; force = 1; ui_toast(sat_arm ? "Tone 74.4 Hz (arms SO-50)" : "The satellite's tone"); }
+	else if (k == K_0 && satdefs[sat_view].tone) { sat_arm = !sat_arm; force = 1; ui_toast(sat_arm ? ui_tr(TXT_SAT_ARM) : ui_tr(TXT_SAT_TONE)); }
 	else return;
 	if (sat_ready()) { look(&sats[sat_view], jd_now(), obs_lat(), obs_lon(), obs_alt(), &L); sat_follow(&L, force); }
 	sat_detail(0);

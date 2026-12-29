@@ -25,6 +25,7 @@
 #include "route.h"
 #include "settings.h"
 #include "ui.h"
+#include "language.h"
 
 static int key_present(void) { for (int i = 0; i < 32; i++) if (saved.x[68 + i]) return 1; return 0; }
 
@@ -39,19 +40,20 @@ static int key_present(void) { for (int i = 0; i < 32; i++) if (saved.x[68 + i])
 //   P25, NXDN, dPMR: the talk groups (or IDs) you keep names for (chans.h, the names table the PC writes too).
 //   YSF: WIRES-X rooms (OK connects on a YSF channel). FM: your MDC ID. The last page: the 16 receive lists.
 enum { CT_DMR, CT_P25, CT_NXDN, CT_DPMR, CT_YSF, CT_FM, CT_RXL, CT_N };
-static const char *const ct_title[CT_N] = { "DMR contacts", "P25 talk groups", "NXDN talk groups", "dPMR contacts", "YSF rooms", "FM IDs", "RX lists" };
-static const char *const ct_newrow[CT_N] = { "+ New contact", "+ New talk group", "+ New talk group", "+ New contact", "+ New room", "", "" };
-static const char *const ct_setrow[CT_N] = { "DMR settings", "P25 settings", "NXDN settings", "dPMR settings", "YSF settings", "", "" };
+static const ui_text_id_t ct_title[CT_N] = { TXT_CT_DMR_TITLE, TXT_CT_P25_TITLE, TXT_CT_NXDN_TITLE, TXT_CT_DPMR_TITLE, TXT_CT_YSF_TITLE, TXT_CT_FM_TITLE, TXT_CT_RX_LISTS };
+static const ui_text_id_t ct_newrow[CT_N] = { TXT_CT_NEW_ROW, TXT_CT_NEW_TG_ROW, TXT_CT_NEW_TG_ROW, TXT_CT_NEW_ROW, TXT_CT_NEW_ROOM_ROW, TXT_UI_EMPTY, TXT_UI_EMPTY };
+static const ui_text_id_t ct_setrow[CT_N] = { TXT_CT_DMR_SETTINGS, TXT_CT_P25_SETTINGS, TXT_CT_NXDN_SETTINGS, TXT_CT_DPMR_SETTINGS, TXT_CT_YSF_SETTINGS, TXT_UI_EMPTY, TXT_UI_EMPTY };
 static const uint8_t ct_kind[CT_N] = { 0, TGN_P25, TGN_NXDN, TGN_DPMR, TGN_YSF, 0, 0 };	// the names table's kind (DMR: contacts.h)
 static const uint32_t ct_max[CT_N] = { CT_ID_MAX, 65535u, 65535u, 9999999u, 99999u, 0, 16777215u };	// a number of each kind (1.7: dPMR's 7 digits)
 // the radio's own settings of each mode (the page's settings), each typed or stepped in place
 enum { CR_DMRID, CR_EMERG, CR_PRIV, CR_PKEY, CR_ENC, CR_P25ID, CR_P25NAC, CR_P25TG, CR_NXID, CR_NXTG, CR_NXRAN, CR_DPMRID, CR_DGID, CR_YSFVW, CR_MDC, CR_N };
-static const char *const cr_title[CR_N] = { "My DMR ID", "Emergency calls", "DMR privacy", "Privacy key", "Encrypt my TX", "My P25 ID", "NAC", "Talk group",
-	"My NXDN ID", "Talk group", "RAN", "My dPMR ID", "DG-ID sent", "Voice sent", "My MDC ID" };
-static const char *const cr_card[CR_N] = { "My DMR ID", "", "", "Privacy key", "", "My P25 ID", "P25 NAC", "P25 talk group", "My NXDN ID",
-	"NXDN talk group", "NXDN RAN", "My dPMR ID", "DG-ID sent", "", "My MDC ID" };	// the typing card's title
-static const char *const cr_help[CR_N] = { "Your radioid.net ID", "", "", "Basic: 1-255. 16-bit: 0-65535. Others: key ID", "", "The same as your DMR ID",
-	"Press 2 or 3 again for A-F", "1 to 65535", "1 to 65519", "1 to 65519", "0 to 63", "The same as your DMR ID", "0 to 99   *: as heard", "", "1 to 65535 (sent as 4 hex digits)" };
+static const ui_text_id_t cr_title[CR_N] = { TXT_CT_MY_DMR, TXT_CT_EMERGENCY, TXT_CT_PRIVACY, TXT_CT_PRIVACY_KEY, TXT_CT_ENCRYPT_TX, TXT_CT_MY_P25, TXT_CT_TECH_NAC, TXT_PREF_TG,
+	TXT_CT_MY_NXDN, TXT_PREF_TG, TXT_CT_TECH_RAN, TXT_CT_MY_DPMR, TXT_CT_DGID_SENT, TXT_CT_VOICE_SENT, TXT_CT_MY_MDC };
+static const ui_text_id_t cr_card[CR_N] = { TXT_CT_MY_DMR, TXT_UI_EMPTY, TXT_UI_EMPTY, TXT_CT_PRIVACY_KEY, TXT_UI_EMPTY, TXT_CT_MY_P25, TXT_CT_TECH_P25_NAC, TXT_CT_TECH_P25_TALK_GROUP, TXT_CT_MY_NXDN,
+	TXT_CT_TECH_NXDN_TALK_GROUP, TXT_CT_TECH_NXDN_RAN, TXT_CT_MY_DPMR, TXT_CT_DGID_SENT, TXT_UI_EMPTY, TXT_CT_MY_MDC };	// the typing card's title
+static const ui_text_id_t cr_help[CR_N] = { TXT_CT_RADIOID_HELP, TXT_UI_EMPTY, TXT_UI_EMPTY, TXT_CT_PRIVACY_HELP, TXT_UI_EMPTY, TXT_CT_SAME_DMR_HELP,
+	TXT_CT_HEX_HINT, TXT_CT_RANGE_65535, TXT_CT_RANGE_65519, TXT_CT_RANGE_65519, TXT_CT_RANGE_63, TXT_CT_SAME_DMR_HELP, TXT_CT_DGID_HELP, TXT_UI_EMPTY, TXT_CT_MDC_HELP };
+static const ui_text_id_t priv_labels[PRIV_N] = { TXT_VAL_OFF, TXT_CT_TECH_MOTO_BASIC, TXT_CT_PRIV_BASIC16, TXT_CT_PRIV_MOTO_ENH, TXT_CT_TECH_AES_128, TXT_CT_TECH_AES_256 };
 static const uint32_t cr_max[CR_N] = { 16777215u, 1u, 0, 65535u, 1u, 16777215u, 0xFFFu, 65535u, 65519u, 65519u, 63u, 9999999u, 99u, 1u, 65535u };
 static const uint8_t ct_fix_dmr[] = { CR_DMRID, CR_EMERG, CR_PRIV, CR_PKEY, CR_ENC }, ct_fix_p25[] = { CR_P25ID, CR_P25NAC, CR_P25TG },
 	ct_fix_nxdn[] = { CR_NXID, CR_NXTG, CR_NXRAN }, ct_fix_dpmr[] = { CR_DPMRID }, ct_fix_ysf[] = { CR_DGID, CR_YSFVW }, ct_fix_fm[] = { CR_MDC };
@@ -112,22 +114,22 @@ static uint32_t cr_get(int r)
 }
 static void cr_row(int r, char *a, char *b)	// one of the radio's own settings
 {
-	put_s(a, cr_title[r]);
+	put_s(a, ui_tr(cr_title[r]));
 	switch (r) {
-	case CR_EMERG: put_s(b, dmr_emergency ? "On" : "Off"); return;
-	case CR_PRIV: put_s(b, priv_names[crypt_type()]); return;
+	case CR_EMERG: put_s(b, dmr_emergency ? ui_tr(TXT_VAL_ON) : ui_tr(TXT_VAL_OFF)); return;
+	case CR_PRIV: put_s(b, ui_tr(priv_labels[crypt_type()])); return;
 	case CR_PKEY: {
-		int t = crypt_type(); put_s(a, t == PRIV_BASIC || t == PRIV_ANYTONE ? "Privacy key" : "Key ID");
-		if (t == PRIV_OFF) put_s(b, "None");
+		int t = crypt_type(); put_s(a, t == PRIV_BASIC || t == PRIV_ANYTONE ? ui_tr(TXT_CT_PRIVACY_KEY) : ui_tr(TXT_CT_KEY_ID));
+		if (t == PRIV_OFF) put_s(b, ui_tr(TXT_VAL_NONE));
 		else if (t == PRIV_BASIC || t == PRIV_ANYTONE) put_u(b, (uint32_t)(saved.x[65] << 8 | saved.x[66]), 1, ' ');
-		else { char *p = put_u(b, saved.x[67], 1, ' '); put_s(p, key_present() ? "  key set" : "  no key (PC)"); }
+		else { char *p = put_u(b, saved.x[67], 1, ' '); put_s(p, key_present() ? ui_tr(TXT_CT_KEY_SET) : ui_tr(TXT_CT_NO_KEY)); }
 		return; }
-	case CR_ENC: put_s(b, crypt_tx_on() ? "On" : "Off"); return;
+	case CR_ENC: put_s(b, crypt_tx_on() ? ui_tr(TXT_VAL_ON) : ui_tr(TXT_VAL_OFF)); return;
 	case CR_P25NAC: put_hex3(b, (int)radio_p25_nac()); return;
-	case CR_DGID: if (!saved.x[40]) put_s(b, "As heard"); else put_u(b, (uint32_t)(saved.x[40] - 1), 2, '0'); return;
+	case CR_DGID: if (!saved.x[40]) put_s(b, ui_tr(TXT_CT_AS_HEARD)); else put_u(b, (uint32_t)(saved.x[40] - 1), 2, '0'); return;
 	case CR_YSFVW: put_s(b, radio_ysf_vw_default() ? "VW" : "DN"); return;	// 1.7: a channel may set its own
-	case CR_DMRID: case CR_P25ID: if (!radio_dmr_id()) { put_s(b, "Not set"); return; } break;
-	case CR_DPMRID: if (!cr_get(r)) put_s(b, "Not set"); else dpmr_id_put(b, cr_get(r)); return;	// 1.7: as a dPMR radio shows it (0000042)
+	case CR_DMRID: case CR_P25ID: if (!radio_dmr_id()) { put_s(b, ui_tr(TXT_CT_NOT_SET)); return; } break;
+	case CR_DPMRID: if (!cr_get(r)) put_s(b, ui_tr(TXT_CT_NOT_SET)); else dpmr_id_put(b, cr_get(r)); return;	// 1.7: as a dPMR radio shows it (0000042)
 	}
 	put_u(b, cr_get(r), 1, ' ');
 }
@@ -158,12 +160,12 @@ static void ct_row(int i, char *a, char *b)
 		return;
 	}
 	if (ct_v == CV_EDIT) {			// the DMR contact editor
-		static const char *const lab[CF_N] = { "Name", "DMR ID / TG", "Call" };
-		put_s(a, lab[i]);
+		static const ui_text_id_t lab[CF_N] = { TXT_UI_NAME, TXT_CT_DMR_ID_FIELD, TXT_UI_CALL_LABEL };
+		put_s(a, ui_tr(lab[i]));
 		if (ct_typing && i == ui_screen_list()->selected) { put_s(put_s(b, ct_buf), "_"); return; }
 		if (i == CF_NAME) put_s(b, ct_c.name[0] ? ct_c.name : "-");
 		else if (i == CF_ID) { if (ct_c.id) put_u(b, ct_c.id, 1, ' '); else put_s(b, "-"); }
-		else put_s(b, ct_c.priv ? "Private (a person)" : "Group (a TG)");
+		else put_s(b, ct_c.priv ? ui_tr(TXT_CT_PRIVATE_PERSON) : ui_tr(TXT_CT_GROUP_TG));
 		return;
 	}
 	switch (ct_kind_of(i, &k)) {
@@ -171,14 +173,14 @@ static void ct_row(int i, char *a, char *b)
 		char nm[9]; int n = chans_rxg(i + 1, nm, 0);
 		p = put_u(a, (uint32_t)(i + 1), 1, ' ');
 		if (nm[0]) { *p++ = ' '; *p++ = ' '; put_s(p, nm); }
-		if (!n) put_s(b, "Empty"); else { p = put_u(b, (uint32_t)n, 1, ' '); put_s(p, n == 1 ? " group" : " groups"); }
+		if (!n) put_s(b, ui_tr(TXT_UI_EMPTY_LABEL)); else { p = put_u(b, (uint32_t)n, 1, ' '); put_s(p, n == 1 ? ui_tr(TXT_CT_GROUP_SUFFIX) : ui_tr(TXT_CT_GROUPS_SUFFIX)); }
 		return; }
 	case CK_FIX: cr_row(ct_fix[ct_tab][i], a, b); return;
-	case CK_SET: put_s(a, ct_setrow[ct_tab]); put_s(b, ">"); return;
-	case CK_NEW: put_s(a, ct_newrow[ct_tab]); p = put_u(b, (uint32_t)ct_n, 1, ' '); if (ct_tab == CT_DMR) { *p++ = '/'; put_u(p, CT_MAX, 1, ' '); } return;
-	case CK_PCTG: put_s(a, "PC talk groups"); put_u(b, (uint32_t)ct_dpc, 1, ' '); return;
-	case CK_BACK: put_s(a, "Channel's TG"); put_u(b, radio_chan_own_tg(), 1, ' '); return;
-	case CK_LAST: put_s(a, "Last heard"); put_who(b, ct_dlast); return;
+	case CK_SET: put_s(a, ui_tr(ct_setrow[ct_tab])); put_s(b, ">"); return;
+	case CK_NEW: put_s(a, ui_tr(ct_newrow[ct_tab])); p = put_u(b, (uint32_t)ct_n, 1, ' '); if (ct_tab == CT_DMR) { *p++ = '/'; put_u(p, CT_MAX, 1, ' '); } return;
+	case CK_PCTG: put_s(a, ui_tr(TXT_CT_PC_TG)); put_u(b, (uint32_t)ct_dpc, 1, ' '); return;
+	case CK_BACK: put_s(a, ui_tr(TXT_CT_CHANNEL_TG)); put_u(b, radio_chan_own_tg(), 1, ' '); return;
+	case CK_LAST: put_s(a, ui_tr(TXT_CT_LAST_HEARD)); put_who(b, ct_dlast); return;
 	}
 	if (ct_tab == CT_DMR) {
 		contact_t c;
@@ -223,21 +225,29 @@ static void ct_card(const char *title, const char *big, const char *help, const 
 	app_title(title);
 	gfx_round(CARD_X, 80, CARD_W, 60, 14, C_CARD, C_BG);
 	gfx_text_c(gfx_text_w(&f_big, big) <= CARD_W - 16 ? &f_big : &f_med, SAFE_W / 2, 94, big, C_TEXT, C_CARD);
-	if (help[0]) gfx_text_c(&f_small, SAFE_W / 2, 160, help, C_DIM, C_BG);
-	gfx_text_c(&f_small, SAFE_W / 2, 184, keys, C_DIM, C_BG);
+	if (ui_language_get() != UI_LANG_EN && gfx_text_w(&f_small, help) > SAFE_W - 8) {
+		char a[80], b[80];
+		wrap2(&f_small, help, SAFE_W - 8, a, b);
+		gfx_text_c(&f_small, SAFE_W / 2, 160, a, C_DIM, C_BG);
+		gfx_text_c(&f_small, SAFE_W / 2, 180, b, C_DIM, C_BG);
+		gfx_text_c(gfx_text_w(&f_small, keys) <= SAFE_W - 8 ? &f_small : &f_tiny, SAFE_W / 2, 204, keys, C_DIM, C_BG);
+	} else {
+		if (help[0]) gfx_text_c(&f_small, SAFE_W / 2, 160, help, C_DIM, C_BG);
+		gfx_text_c(ui_language_get() != UI_LANG_EN && gfx_text_w(&f_small, keys) > SAFE_W - 8 ? &f_tiny : &f_small, SAFE_W / 2, 184, keys, C_DIM, C_BG);
+	}
 }
-static const char *ct_edit_keys(void) { return ct_typing ? "OK: done   Back: delete" : "OK: change  Back: save  *: cancel"; }
+static const char *ct_edit_keys(void) { return ct_typing ? ui_tr(TXT_UI_DONE_DELETE_KEYS) : ui_tr(TXT_CT_EDIT_KEYS); }
 // the keys under a page; on the DMR page a contact or the last caller has its own, with 0: their chat (Chats, PR #162)
 static const char *ct_page_hint(void)
 {
-	if (ct_tab == CT_RXL) return "P1 P2: page   OK: open (an empty one starts a list)";
-	if (ct_tab == CT_FM) return "P1 P2: page   OK: change";
+	if (ct_tab == CT_RXL) return ui_tr(TXT_CT_RX_PAGE_KEYS);
+	if (ct_tab == CT_FM) return ui_tr(TXT_CT_FM_PAGE_KEYS);
 	if (ct_tab == CT_DMR) {
 		int kk, kind = ct_kind_of(ui_screen_list()->selected, &kk);
-		if (kind == CK_ONE) return "OK: use  0: text  #: edit  *: delete";
-		if (kind == CK_LAST) return "OK: use  0: text  #: keep as a contact";
+		if (kind == CK_ONE) return ui_tr(TXT_CT_CONTACT_KEYS);
+		if (kind == CK_LAST) return ui_tr(TXT_CT_LAST_KEYS);
 	}
-	return "P1 P2: page  OK: use  #: edit  *: delete";
+	return ui_tr(TXT_CT_PAGE_KEYS);
 }
 void contacts_draw(void)
 {
@@ -247,30 +257,30 @@ void contacts_draw(void)
 		if (!ct_digits) put_s(t, "-");
 		else if (ct_what == CR_P25NAC) put_hex3(t, (int)ct_val);
 		else put_u(t, ct_val, ct_what == CR_DPMRID ? ct_digits : 1, '0');	// (1.7: dPMR's zeros in front count)
-		ct_card(ct_what == CR_PKEY && crypt_type() != PRIV_BASIC && crypt_type() != PRIV_ANYTONE ? "Key ID" : cr_card[ct_what], t, cr_help[ct_what], "Back: delete    OK: save");
+		ct_card(ct_what == CR_PKEY && crypt_type() != PRIV_BASIC && crypt_type() != PRIV_ANYTONE ? ui_tr(TXT_CT_KEY_ID) : ui_tr(cr_card[ct_what]), t, ui_tr(cr_help[ct_what]), ui_tr(TXT_CT_BACK_SAVE));
 		return;
 	case CV_NUM: case CV_LNUM:
 		if (!ct_digits) put_s(t, "-"); else put_u(t, ct_val, ct_tab == CT_DPMR ? ct_digits : 1, '0');	// (1.7: dPMR's zeros in front count)
-		ct_card(ct_v == CV_LNUM ? "Add a talk group" : ct_newrow[ct_tab] + 2, t, ct_tab == CT_YSF && ct_v == CV_NUM ? "The room's 5 digits" : "Its number", "Back: delete    OK: next");
+		ct_card(ct_v == CV_LNUM ? ui_tr(TXT_CT_ADD_TG) : ui_tr(ct_tab == CT_YSF ? TXT_CT_NEW_ROOM : ct_tab == CT_DPMR || ct_tab == CT_DMR ? TXT_CT_NEW_CONTACT : TXT_CT_NEW_TG), t, ct_tab == CT_YSF && ct_v == CV_NUM ? ui_tr(TXT_CT_ROOM_DIGITS) : ui_tr(TXT_CT_ITS_NUMBER), ui_tr(TXT_CT_BACK_NEXT));
 		return;
 	case CV_NAME: case CV_LNAME:
 		p = put_s(t, ct_v == CV_LNAME ? ct_rxname : ct_name); put_s(p, "_");
-		ct_card(ct_v == CV_LNAME ? "List name" : "Name", t, ct_v == CV_LNAME ? "0-9: letters (8 at most)" : "0-9: letters (12 at most)", "Back: delete    OK: save");
+		ct_card(ct_v == CV_LNAME ? ui_tr(TXT_CT_LIST_NAME) : ui_tr(TXT_UI_NAME), t, ct_v == CV_LNAME ? ui_tr(TXT_CT_8_LETTERS) : ui_tr(TXT_CT_12_LETTERS), ui_tr(TXT_CT_BACK_SAVE));
 		return;
 	case CV_LIST:
-		p = put_s(t, "List "); p = put_u(p, (uint32_t)ct_what, 1, ' ');
+		p = put_s(t, ui_tr(TXT_CT_LIST_PREFIX)); p = put_u(p, (uint32_t)ct_what, 1, ' ');
 		if (ct_rxname[0]) { p = put_s(p, ": "); put_s(p, ct_rxname); }
-		if (!ct_rxn) { app_title(t); empty_card_at(LIST_Y, IC_CONTACTS, C_BLUE, "No talk groups yet", "#: add one", "0: name the list"); return; }
-		list_draw(ui_screen_list(), t, "#: add   *: delete   0: list name");
+		if (!ct_rxn) { app_title(t); empty_card_at(LIST_Y, IC_CONTACTS, C_BLUE, ui_tr(TXT_CT_NO_TG), ui_tr(TXT_CT_ADD_ONE), ui_tr(TXT_CT_NAME_LIST)); return; }
+		list_draw(ui_screen_list(), t, ui_tr(TXT_CT_RX_LIST_KEYS));
 		return;
-	case CV_SET: list_draw(ui_screen_list(), ct_setrow[ct_tab], "OK: change   Back: contacts"); return;
-	case CV_EDIT: list_draw(ui_screen_list(), ct_ed_i < 0 ? "New contact" : "Edit contact", ct_edit_keys()); return;
+	case CV_SET: list_draw(ui_screen_list(), ui_tr(ct_setrow[ct_tab]), ui_tr(TXT_CT_SETTINGS_KEYS)); return;
+	case CV_EDIT: list_draw(ui_screen_list(), ct_ed_i < 0 ? ui_tr(TXT_CT_NEW_CONTACT) : ui_tr(TXT_CT_EDIT_CONTACT), ct_edit_keys()); return;
 	case CV_PCTG:
-		if (!ui_screen_list()->count) { app_title("PC talk groups"); empty_card_at(LIST_Y, IC_CONTACTS, C_BLUE, "None left", "", ""); return; }
-		list_draw(ui_screen_list(), "PC talk groups", "OK: use   #: keep as contact   *: delete");
+		if (!ui_screen_list()->count) { app_title(ui_tr(TXT_CT_PC_TG)); empty_card_at(LIST_Y, IC_CONTACTS, C_BLUE, ui_tr(TXT_CT_NONE_LEFT), "", ""); return; }
+		list_draw(ui_screen_list(), ui_tr(TXT_CT_PC_TG), ui_tr(TXT_CT_PC_TG_KEYS));
 		return;
 	}
-	list_draw(ui_screen_list(), ct_title[ct_tab], ct_page_hint());
+	list_draw(ui_screen_list(), ui_tr(ct_title[ct_tab]), ct_page_hint());
 }
 static void ct_back_to(int v, int sel) { ct_v = v; ct_set(sel); contacts_draw(); }
 static void ct_edit_key(int k);
@@ -317,7 +327,7 @@ static void ct_use_dmr(uint32_t id, int group, const char *name)	// (PR #151) on
 		ui_open_home(); vfo_clean_note(was);
 		return;
 	}
-	p = put_s(t, group ? "Talk group " : "Private call to ");
+	p = put_s(t, group ? ui_tr(TXT_CT_TG_PREFIX) : ui_tr(TXT_CT_PRIVATE_TO_PREFIX));
 	if (name && name[0]) put_s(p, name); else put_u(p, id, 1, ' ');
 	ui_open_home(); ui_toast(t);
 }
@@ -325,17 +335,17 @@ static void ct_use(uint32_t n)		// OK on a talk group / ID / room of the other m
 {
 	int d = radio_digital();
 	if (ct_tab == CT_YSF) {
-		if (d != 6) { ui_toast("Pick a YSF channel first"); return; }
-		if (!radio_ysf_wx(2, n, 0)) { ui_toast(radio_tx_why()); return; }
-		ui_toast("Connecting to the room..."); return;
+		if (d != 6) { ui_toast(ui_tr(TXT_CT_Y_S_F_FIRST)); return; }
+		if (!radio_ysf_wx(2, n, 0)) { ui_toast(ui_tr_radio_notice(radio_tx_why())); return; }
+		ui_toast(ui_tr(TXT_CT_CONNECTING)); return;
 	}
 	int same = ct_tab == CT_P25 ? d == 3 : ct_tab == CT_NXDN ? d == 2 || d == 4 : d == 5;
 	if (same && !radio_is_vfo()) {	// a channel of this mode: until you change channel (bug 29: the channel stays)
-		radio_chan_tg(n); ui_open_home(); ui_toast("Talk group on this channel\n(until you change channel)"); return;
+		radio_chan_tg(n); ui_open_home(); ui_toast(ui_tr(TXT_NUM_CHANNEL_TG_SAVED)); return;
 	}
 	if (ct_tab == CT_P25) { radio_set_p25(radio_p25_nac(), (uint16_t)n); p25_save_tx(); if (!same) ct_go_vfo(3); else { ui_open_home(); } return; }
 	if (ct_tab == CT_NXDN) { saved.nxdn_tg = (uint16_t)n; settings_dirty(); if (!same) ct_go_vfo(2); else { ui_open_home(); } return; }
-	if (!same) { ui_toast("Pick a dPMR channel first"); return; }	// dPMR: the ID called on the VFO
+	if (!same) { ui_toast(ui_tr(TXT_CT_DPMR_FIRST)); return; }	// dPMR: the ID called on the VFO
 	radio_chan_call(n, 1); ui_open_home();
 }
 // ---- the DMR contact editor (PR #151): Up/Down field, digits type, OK changes, Back saves, * cancels ----
@@ -371,8 +381,8 @@ static void ct_edit_leave(int save)
 	ct_v = CV_PAGE; ct_rows();
 	ct_set(at >= 0 ? ct_first() + at : 1);	// on it, or on "+ New contact"
 	contacts_draw();
-	if (save) ui_toast(at >= 0 ? "Saved" : contacts_count() >= CT_MAX ? "Not saved: list full" : "Not saved: flash busy");
-	else ui_toast(noid ? "No DMR ID: not saved" : "Not changed");
+	if (save) ui_toast(at >= 0 ? ui_tr(TXT_UI_SAVED) : contacts_count() >= CT_MAX ? ui_tr(TXT_CT_FULL_SAVE_FAIL) : ui_tr(TXT_CT_FLASH_BUSY));
+	else ui_toast(noid ? ui_tr(TXT_CT_NO_ID) : ui_tr(TXT_UI_NOT_CHANGED));
 }
 static void ct_edit_key(int k)
 {
@@ -386,7 +396,7 @@ static void ct_edit_key(int k)
 		if (f == CF_NAME) ui_name_multitap(ct_buf, CT_NAME, k);
 		else {				// DMR carries 24-bit IDs: a digit that would go past 16777215 is refused
 			uint32_t v = 0; for (int i = 0; ct_buf[i]; i++) v = v * 10 + (uint32_t)(ct_buf[i] - '0');
-			if (v * 10 + (uint32_t)(k - K_0) > CT_ID_MAX) { ui_toast("DMR IDs go up to 16777215"); return; }
+			if (v * 10 + (uint32_t)(k - K_0) > CT_ID_MAX) { ui_toast(ui_tr(TXT_CT_DMR_ID_LIMIT)); return; }
 			int n = (int)strlen(ct_buf); ct_buf[n] = (char)('0' + k - K_0); ct_buf[n + 1] = 0;
 		}
 		list_row(ui_screen_list(), f);
@@ -397,21 +407,21 @@ static void ct_edit_key(int k)
 	}
 	if (ct_v == CV_EDIT && was != ct_typing) list_hint(ui_screen_list(), ct_edit_keys());
 }
-static void ct_save_rx(void) { if (!chans_rxg_set(ct_what, ct_rxname, ct_rx, ct_rxn)) ui_toast("Not saved: flash busy"); }
+static void ct_save_rx(void) { if (!chans_rxg_set(ct_what, ct_rxname, ct_rx, ct_rxn)) ui_toast(ui_tr(TXT_CT_FLASH_BUSY)); }
 static void ct_value_open(int r)	// one of the radio's own settings: OK steps it, or opens its typing card
 {
-	if (r == CR_EMERG) { dmr_emergency = !dmr_emergency; ct_set(ui_screen_list()->selected); contacts_draw(); ui_toast(dmr_emergency ? "DMR calls go out as emergency" : "Emergency off"); return; }
+	if (r == CR_EMERG) { dmr_emergency = !dmr_emergency; ct_set(ui_screen_list()->selected); contacts_draw(); ui_toast(dmr_emergency ? ui_tr(TXT_CT_EMERG_ON) : ui_tr(TXT_CT_EMERG_OFF)); return; }
 	if (r == CR_PRIV) { saved.x[64] = (uint8_t)((saved.x[64] + 1) % PRIV_N); ui_crypt_apply(); settings_dirty(); ct_set(ui_screen_list()->selected); contacts_draw(); return; }
 	if (r == CR_ENC) {
-		if (!crypt_type()) { ui_toast("Choose a privacy type first"); return; }
+		if (!crypt_type()) { ui_toast(ui_tr(TXT_CT_PRIVACY_FIRST)); return; }
 		saved.x[100] = !saved.x[100]; ui_crypt_apply(); settings_dirty();
-		ct_set(ui_screen_list()->selected); contacts_draw(); ui_toast(crypt_tx_on() ? "Your DMR calls go out encrypted" : "Your DMR calls go out clear"); return;
+		ct_set(ui_screen_list()->selected); contacts_draw(); ui_toast(crypt_tx_on() ? ui_tr(TXT_CT_ENCRYPTED_ON) : ui_tr(TXT_CT_ENCRYPTED_OFF)); return;
 	}
 	if (r == CR_YSFVW) {			// 1.7: VW (full-rate IMBE, as many Yaesu repeaters use) or DN
 		radio_set_ysf_vw_default(!radio_ysf_vw_default()); ct_set(ui_screen_list()->selected); contacts_draw();
-		ui_toast(radio_ysf_vw_default() ? "YSF goes out as VW (full rate)" : "YSF goes out as DN"); return;
+		ui_toast(radio_ysf_vw_default() ? ui_tr(TXT_CT_YSF_VW_NOTE) : ui_tr(TXT_CT_YSF_DN_NOTE)); return;
 	}
-	if (r == CR_PKEY && !crypt_type()) { ui_toast("Choose a privacy type first"); return; }
+	if (r == CR_PKEY && !crypt_type()) { ui_toast(ui_tr(TXT_CT_PRIVACY_FIRST)); return; }
 	ct_what = r; ct_v = CV_VALUE; ct_val = 0; ct_digits = 0; ui_name_multitap_reset(); contacts_draw();	// typed fresh
 }
 static void ct_value_key(int k)		// typing one of the radio's own settings
@@ -478,9 +488,9 @@ void contacts_key(int k)
 	case CV_NUM: case CV_LNUM:		// a number typed
 		if (dig >= 0) { if (ct_val * 10 + (uint32_t)dig <= ct_max[ct_tab] && ct_digits < 8) { ct_val = ct_val * 10 + (uint32_t)dig; ct_digits++; } contacts_draw(); return; }
 		if (k != K_OK) return;
-		if (!ct_digits || !ct_val) { ui_toast("Type a number"); return; }
+		if (!ct_digits || !ct_val) { ui_toast(ui_tr(TXT_CT_TYPE_NUMBER)); return; }
 		if (ct_v == CV_LNUM) {			// into the receive list
-			for (int i = 0; i < ct_rxn; i++) if (ct_rx[i] == ct_val) { ui_toast("Already in the list"); return; }
+			for (int i = 0; i < ct_rxn; i++) if (ct_rx[i] == ct_val) { ui_toast(ui_tr(TXT_CT_ALREADY_IN_LIST)); return; }
 			ct_rx[ct_rxn++] = ct_val; ct_save_rx(); ct_back_to(CV_LIST, ct_rxn - 1); return;
 		}
 		ct_name_open(ct_val); return;
@@ -490,11 +500,11 @@ void contacts_key(int k)
 		if (k != K_OK) return;
 		int n = (int)strlen(s); while (n && s[n - 1] == ' ') s[--n] = 0;	// (spaces at the end)
 		if (ct_v == CV_LNAME) { ct_save_rx(); ct_back_to(CV_LIST, 0); return; }
-		if (!n) { ui_toast("Type a name"); return; }
-		if (!chans_tg_set(ct_kind[ct_tab], ct_num, ct_name)) { ui_toast(chans_tg_names() >= CH_TGN_MAX ? "Full: 511 names at most" : "Not saved: flash busy"); return; }
+		if (!n) { ui_toast(ui_tr(TXT_CT_TYPE_NAME)); return; }
+		if (!chans_tg_set(ct_kind[ct_tab], ct_num, ct_name)) { ui_toast(chans_tg_names() >= CH_TGN_MAX ? ui_tr(TXT_CT_NAMES_FULL) : ui_tr(TXT_CT_FLASH_BUSY)); return; }
 		ct_v = CV_PAGE; ct_rows();
 		int at = 1; for (int i = ct_first(); i < ct_first() + ct_n; i++) if (ct_num_at(i) == ct_num) { at = i; break; }
-		ct_set(at); contacts_draw(); ui_toast("Saved");
+		ct_set(at); contacts_draw(); ui_toast(ui_tr(TXT_UI_SAVED));
 		return; }
 	case CV_PCTG: {				// the PC's talk groups
 		uint32_t n = chans_tg_at(TGN_DMR, ui_screen_list()->selected);
@@ -506,18 +516,18 @@ void contacts_key(int k)
 			ct_edit_open(-1, &c); return;
 		}
 		if (k == K_STAR) {
-			if (!ct_del_twice("Press * again to delete it")) return;
+			if (!ct_del_twice(ui_tr(TXT_CT_DELETE_AGAIN))) return;
 			int ok = chans_tg_del(TGN_DMR, n);
-			ct_set(ui_screen_list()->selected); contacts_draw(); ui_toast(ok ? "Deleted" : "Not deleted: flash busy");
+			ct_set(ui_screen_list()->selected); contacts_draw(); ui_toast(ok ? ui_tr(TXT_UI_DELETED) : ui_tr(TXT_CT_DELETE_BUSY));
 			return;
 		}
 		if (list_key(ui_screen_list(), k)) ct_del_row = -1;
 		return; }
 	case CV_LIST:				// a receive list
-		if (k == K_HASH) { if (ct_rxn >= CH_RXG_N) { ui_toast("12 talk groups at most"); return; } ct_v = CV_LNUM; ct_val = 0; ct_digits = 0; contacts_draw(); return; }
+		if (k == K_HASH) { if (ct_rxn >= CH_RXG_N) { ui_toast(ui_tr(TXT_CT_RX_LIMIT)); return; } ct_v = CV_LNUM; ct_val = 0; ct_digits = 0; contacts_draw(); return; }
 		if (k == K_0) { ct_v = CV_LNAME; ui_name_multitap_reset(); contacts_draw(); return; }
 		if (k == K_STAR && ct_rxn) {
-			if (!ct_del_twice("Press * again to take it out")) return;
+			if (!ct_del_twice(ui_tr(TXT_CT_REMOVE_AGAIN))) return;
 			for (int i = ui_screen_list()->selected; i + 1 < ct_rxn; i++) ct_rx[i] = ct_rx[i + 1];
 			ct_rxn--; ct_save_rx(); ct_back_to(CV_LIST, ui_screen_list()->selected < ct_rxn ? ui_screen_list()->selected : ct_rxn - 1); return;
 		}
@@ -539,7 +549,7 @@ void contacts_key(int k)
 		case CK_SET: ct_back_to(CV_SET, 0); return;
 		case CK_PCTG: ct_back_to(CV_PCTG, 0); return;
 		case CK_NEW: if (ct_tab == CT_DMR) ct_edit_open(-1, &c); else { ct_v = CV_NUM; ct_val = 0; ct_digits = 0; contacts_draw(); } return;
-		case CK_BACK: radio_dst_clear(); ui_open_home(); ui_toast("The channel's talk group again"); return;
+		case CK_BACK: radio_dst_clear(); ui_open_home(); ui_toast(ui_tr(TXT_CT_CHANNEL_TG_AGAIN)); return;
 		case CK_LAST: { char nm[24]; put_who(nm, ct_dlast); ct_use_dmr(ct_dlast, 0, nm); return; }
 		}
 		if (ct_tab == CT_DMR) { if (contacts_get(kk, &c)) ct_use_dmr(c.id, !c.priv, c.name); return; }
@@ -560,9 +570,9 @@ void contacts_key(int k)
 		chats_open_contact(c.id, !c.priv); return;
 	}
 	if (k == K_STAR && kind == CK_ONE) {
-		if (!ct_del_twice("Press * again to delete it")) return;
+		if (!ct_del_twice(ui_tr(TXT_CT_DELETE_AGAIN))) return;
 		int ok = ct_tab == CT_DMR ? contacts_del(kk) : chans_tg_del(ct_kind[ct_tab], ct_num_at(ui_screen_list()->selected));
-		ct_set(ui_screen_list()->selected); contacts_draw(); ui_toast(ok ? "Deleted" : "Not deleted: flash busy");
+		ct_set(ui_screen_list()->selected); contacts_draw(); ui_toast(ok ? ui_tr(TXT_UI_DELETED) : ui_tr(TXT_CT_DELETE_BUSY));
 		return;
 	}
 	if (list_key(ui_screen_list(), k)) { ct_del_row = -1; if (ct_tab == CT_DMR) list_hint(ui_screen_list(), ct_page_hint()); }

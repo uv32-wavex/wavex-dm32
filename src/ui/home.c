@@ -29,6 +29,7 @@
 #include "settings.h"
 #include "t3.h"
 #include "ui.h"
+#include "language.h"
 #include "voice.h"
 #include "ysf.h"
 
@@ -69,7 +70,7 @@ static __attribute__((noinline)) const char *side_letter(int other) { return sid
 static void home_zone_card(const char *name, const char *sh, const char *tn)
 {
 	char z[40], n[64], fq[24], sub[3] = "";
-	strncpy(z, zone_name(radio_zone()), sizeof z - 1); z[sizeof z - 1] = 0; fit_dots(&f_small, z, 172);
+	strncpy(z, ui_zone_name(radio_zone()), sizeof z - 1); z[sizeof z - 1] = 0; fit_dots(&f_small, z, 172);
 	strncpy(n, name, sizeof n - 1); n[sizeof n - 1] = 0;
 	const font_t *f = &f_big; int dy = 0;	// a long name: the medium size, then the small one cut with ".."
 	if (gfx_text_w(f, n) > 178) { f = &f_med; dy = 4; if (gfx_text_w(f, n) > 178) { f = &f_small; dy = 7; fit_dots(f, n, 178); } }
@@ -98,11 +99,11 @@ void home_name(void)
 	if (home_layout()) return;
 	if (other_shown() && zl_shown == 1) put_s(t, rv.name);	// (its letter is in the corner)
 	else if (rv.dual == 2 && !rv.tx) { char *p = put_s(t, side_b_now() ? "A: " : "B: "); put_s(p, rv.name); }	// (the other side on the receiver: its own state, so its own name)
-	else if (fm_playing()) put_s(t, "FM RADIO ON");
+	else if (fm_playing()) put_s(t, ui_tr(TXT_HOME_FM_ON));
 	else put_s(t, rv.tx ? (pttb_hold ? "TX B" : rv.vox ? "VOX TX" : "TX") : rv.ch ? rv.name : side_b_now() ? "VFO-B" : "VFO-A");	// 1.2: VOX says it keyed (Discord); 1.7 (PR #180, EA7JRS): which VFO
 	// 1.7: a name too long for the line in the small size, then cut with ".." (it was cut through a letter at the dot)
 	const font_t *f = &f_med; int dy = 0;
-	char name[64]; t[60] = 0; put_s(name, t);	// (uncut, for the zone card)
+	char name[64]; t[utf8_prefix_len(t, 60)] = 0; put_s(name, t);	// (uncut, for the zone card)
 	if (gfx_text_w(f, t) > 178) { f = &f_small; dy = 3; fit_dots(f, t, 178); }
 	// 1.7 (PR #180, EA7JRS): at the right of the name, the repeater shift (+ green, - orange) and, in FM, the tone in
 	// use: T (sent), TSQ (sent and listened for), SQL (listened for), DCS. Left out when the name has no room for them
@@ -131,8 +132,8 @@ void home_draw_frequency(const ui_home_entry_t *entry)
 		int16_t label_x = (int16_t)(12 + gfx_text_w(&f_freq, t) + 8);
 		gfx_item_t it[3] = {
 			{ &f_freq, 12, FREQ_Y, C_CYAN, t },
-			{ &f_tiny, label_x, FREQ_Y + 4, C_DIM, "Channel #" },
-			{ &f_tiny, label_x, FREQ_Y + f_freq.asc - f_tiny.asc, C_DIM, "OK: Go / *: MHz" },
+			{ &f_tiny, label_x, FREQ_Y + 4, C_DIM, ui_tr(TXT_HOME_CHANNEL_NUMBER) },
+			{ &f_tiny, label_x, FREQ_Y + f_freq.asc - f_tiny.asc, C_DIM, ui_tr(TXT_HOME_CHANNEL_GO) },
 		};
 		gfx_text_panel(10, FREQ_Y, 206, 46, C_CARD, it, 3);
 		return;
@@ -174,7 +175,7 @@ void home_pills(void)
 {
 	char ch[80], sq[80], sq2[80], *p;
 	// 1.1.3: the side in use always shows, in a red pill of its own ("A" from the start, not "CH" until * was used)
-	if (rv.scan) put_s(ch, "SCAN");
+	if (rv.scan) put_s(ch, ui_tr(TXT_HOME_SCAN));
 	else if (rv.ch) put_u(ch, rv.ch, 3, '0'); else put_s(ch, "VFO");
 	if (radio_monitoring()) { put_s(sq, "MON"); put_s(sq2, "MON"); }
 	else { p = put_s(sq, "SQ "); put_u(p, (uint32_t)radio_sq_now(), 1, '0'); p = put_s(sq2, "SQ"); put_u(p, (uint32_t)radio_sq_now(), 1, '0'); }	// the channel's own squelch
@@ -238,32 +239,32 @@ void home_info(void)
 	char t[80], l[24], *p;		// 1.3: room for the longest line (24 was 2 short for "FM W  RX only  tx  T103.5": the radio crashed)
 	int s = rv.level > 9 ? 9 : rv.level;
 	if (rv.tx) {
-		p = put_s(t, "TX "); p = put_s(p, v_pow[ui_setting(SET_POWER)->v]); p = put_s(p, "  "); p = put_u(p, radio_tx_seconds(), 1, ' '); p = put_s(p, " s");
-		int rs = radio_rpt_state(); if (rs) put_s(p, rs == 2 ? "  RPT OK" : "  RPT ...");	// 1.7 (#168): the repeater answered (or not yet)
+		p = put_s(t, "TX "); p = put_s(p, ui_setting_value(SET_POWER, ui_setting(SET_POWER)->v)); p = put_s(p, "  "); p = put_u(p, radio_tx_seconds(), 1, ' '); p = put_s(p, " s");
+		int rs = radio_rpt_state(); if (rs) put_s(p, rs == 2 ? ui_tr(TXT_HOME_RPT_OK) : ui_tr(TXT_HOME_RPT_WAIT));	// 1.7 (#168): the repeater answered (or not yet)
 	}
 	else {
 		p = put_s(t, "S"); p = put_u(p, (uint32_t)s, 1, '0');
 		if (rv.level > 9) { p = put_s(p, "+"); p = put_u(p, (uint32_t)(rv.level - 9) * 10, 2, '0'); }
 	}
-	strncpy(l, t, sizeof l - 1); l[sizeof l - 1] = 0;
+	int n = utf8_prefix_len(t, (int)sizeof l - 1); memcpy(l, t, n); l[n] = 0;
 	color_t lc = rv.tx ? C_RED : rv.blocked ? C_ORANGE : rv.level ? s_col[(rv.level > 15 ? 15 : rv.level) - 1] : C_DIM;	// APRS+: the reading in its segment's colour
 	p = t;
 	if (rv.mode == 1) { p = put_s(p, "TS"); p = put_u(p, rv.ts, 1, '0'); p = put_s(p, " CC"); put_u(p, rv.cc, 1, '0'); }
 	else if (rv.mode == 2) { static const char hx[] = "0123456789ABCDEF"; int nac = rv.rx ? rv.nac : radio_p25_nac_now(); p = put_s(p, "NAC ");	// 1.7: idle, the one sent
 		*p++ = hx[(nac >> 8) & 15]; *p++ = hx[(nac >> 4) & 15]; *p++ = hx[nac & 15]; *p = 0; }
-	else if (rv.am) put_s(p, rv.hz < 30000000 ? "AM  CB, RX only" : rv.hz >= 108000000 && rv.hz < 137000000 ? "AM air band" : "AM  RX only");
+	else if (rv.am) put_s(p, rv.hz < 30000000 ? ui_tr(TXT_HOME_AM_CB_RX) : rv.hz >= 108000000 && rv.hz < 137000000 ? ui_tr(TXT_HOME_AM_AIR) : ui_tr(TXT_HOME_AM_RX));
 	else if (rv.mode == 3) put_s(p, "NXDN 4800");
 	else if (rv.mode == 4) put_s(p, "NXDN 9600");
 	else if (rv.mode == 5) { p = put_s(p, "dPMR  CC "); put_u(p, (uint32_t)(rv.rx && dpmr.cc >= 0 ? dpmr.cc : radio_dpmr_cc_now()), 1, ' '); }	// 1.7: its colour code: the one sent, in a call the one heard (as P25's NAC)
 	else if (rv.mode == 6) { p = put_s(p, "YSF  DG-ID "); put_u(p, rv.rx ? ysf.dgid : (uint32_t)radio_dgid_sent(0), 1, ' '); }	// 1.6: idle, the DG-ID sent (the channel's own, bug 46); heard, the one heard
 	else if (rv.mode == 7) put_s(p, "M17 4800");
 	else if (rv.mode == 8) put_s(p, "D-STAR DV");
-	else if (rv.mode == 9) put_s(p, "SSB  RX only");
+	else if (rv.mode == 9) put_s(p, ui_tr(TXT_HOME_SSB_RX));
 	else {
-		if (rv.blocked) p = put_s(p, rv.tone & 0x8000 ? "no code" : "no tone");	// 1.3: a signal muted for want of this tone or code
+		if (rv.blocked) p = put_s(p, rv.tone & 0x8000 ? ui_tr(TXT_HOME_NO_CODE) : ui_tr(TXT_HOME_NO_TONE));	// 1.3: a signal muted for want of this tone or code
 		else {
-			p = put_s(p, rv.wide ? "FM W" : "FM N");
-			if (!rv.tx_hz) p = put_s(p, "  RX only"); else if (rv.tx_hz != rv.hz) p = put_s(p, rv.tx_hz > rv.hz ? " +" : " -");
+			p = put_s(p, rv.wide ? ui_tr(TXT_HOME_FM_WIDE) : ui_tr(TXT_HOME_FM_NARROW));
+			if (!rv.tx_hz) p = put_s(p, ui_tr(TXT_HOME_RX_ONLY_SUFFIX)); else if (rv.tx_hz != rv.hz) p = put_s(p, rv.tx_hz > rv.hz ? " +" : " -");
 		}
 		// 1.2.1: what is listened for; with nothing to listen for (or while talking) what is sent, marked "tx"
 		uint16_t tn = rv.tx || !rv.tone ? radio_tx_tone() : rv.tone;
@@ -295,15 +296,15 @@ static char *put_dpmr(char *p, uint32_t id)	// 1.7: a dPMR ID as a dPMR radio sh
 // as a call playing, green, so two YSF radios on DG-ID 12 and 15 seemed to hear each other (the owner's test)
 static void mute_text(char *t, int why, const char *code, uint32_t v, int hex)
 {
-	char *p = put_s(t, "MUTED  ");
-	if (why != 1 || !code) { put_s(p, "not for this channel"); return; }
+	char *p = put_s(t, ui_tr(TXT_HOME_MUTED_PREFIX));
+	if (why != 1 || !code) { put_s(p, ui_tr(TXT_HOME_NOT_CHANNEL)); return; }
 	p = put_s(p, code); *p++ = ' ';
 	if (hex) { static const char hx[] = "0123456789ABCDEF"; for (int i = 8; i >= 0; i -= 4) *p++ = hx[(v >> i) & 15]; *p = 0; }
 	else put_u(p, v, code[0] == 'D' ? 2 : 1, '0');
 }
 void home_side_b(void)
 {
-	char t[80], *p;
+	char t[112], *p;
 	if (home_full) gfx_round(CARD_X, B_Y, CARD_W, 66, 14, C_CARD, C_BG);
 	gfx_item_t it[4]; char bf[4][64]; int ni = 0;	// issue #74: the three lines (1.8: and the side letter) are drawn in one go at the end
 #define SB_FIT(f_, x_, y_, s_, c_) do { if (ni < 3) { fit_item(&it[ni], bf[ni], f_, x_, y_, s_, c_, 206); ni++; } } while (0)
@@ -313,112 +314,112 @@ void home_side_b(void)
 		static const char hx[] = "0123456789ABCDEF";
 		if (mu) mute_text(t, mu, "NAC", (uint32_t)p25.nac, 1);
 		else {
-			p = put_s(t, rv.rx ? "P25 CALL   NAC " : "P25   NAC ");
+			p = put_s(t, rv.rx ? ui_tr(TXT_HOME_P25_CALL_NAC) : "P25   NAC ");
 			{ int nac = rv.rx ? p25.nac : radio_p25_nac_now(); for (int i = 8; i >= 0; i -= 4) *p++ = hx[(nac >> i) & 15]; }	// 1.7: idle, the one sent
 			*p = 0;
 		}
 		SB_FIT(&f_small, 14, B_Y + 6, t, rv.rx && !mu ? C_GREEN : C_DIM);
-		if (!p25.lc_ok) put_s(t, rv.rx ? "Voice" : "Listening");
+		if (!p25.lc_ok) put_s(t, rv.rx ? ui_tr(TXT_UI_VOICE) : ui_tr(TXT_UI_LISTENING));
 		else if (p25.group) { p = put_s(t, "TG "); put_tg(p, TGN_P25, p25.tg); }
-		else { p = put_s(t, "Private "); put_u(p, p25.dst, 1, ' '); }
+		else { p = put_s(t, ui_tr(TXT_UI_PRIVATE_PREFIX)); put_u(p, p25.dst, 1, ' '); }
 		SB_FIT(&f_med, 14, B_Y + 24, t, rv.rx && !mu ? C_CYAN : C_TEXT);
-		if (p25.es_ok && p25.alg != 0x80) { p = put_s(t, "Encrypted, algorithm "); *p++ = hx[p25.alg >> 4]; *p++ = hx[p25.alg & 15]; *p = 0; }
-		else if (p25.prot) put_s(t, "Encrypted");	// 1.7 (GitHub #178): by the link control, before the algorithm comes
-		else if (p25.lc_ok && p25.src) { p = put_s(t, "From "); put_u(p, p25.src, 1, ' '); }
-		else put_s(t, "P25 app: calls and details");
+		if (p25.es_ok && p25.alg != 0x80) { p = put_s(t, ui_tr(TXT_HOME_ENCRYPT_ALG)); *p++ = hx[p25.alg >> 4]; *p++ = hx[p25.alg & 15]; *p = 0; }
+		else if (p25.prot) put_s(t, ui_tr(TXT_UI_ENCRYPTED));	// 1.7 (GitHub #178): by the link control, before the algorithm comes
+		else if (p25.lc_ok && p25.src) { p = put_s(t, ui_tr(TXT_UI_FROM_PREFIX)); put_u(p, p25.src, 1, ' '); }
+		else put_s(t, ui_tr(TXT_HOME_P25_DETAILS));
 		SB_FIT(&f_small, 14, B_Y + 46, t, p25_encrypted() ? C_ORANGE : rv.rx ? C_TEXT : C_DIM);
 	} else if (sm == 6) {			// YSF: callsigns from the header / DN data channel
 		if (mu) { mute_text(t, mu, "DG-ID", ysf.dgid, 0); SB_FIT(&f_small, 14, B_Y + 6, t, C_DIM); }
-		else SB_FIT(&f_small, 14, B_Y + 6, rv.rx ? (ysf.dt == 3 ? "YSF CALL  VW" : "YSF CALL  DN") : radio_ysf_vw() ? "YSF   sends VW" : "YSF   sends DN", rv.rx ? C_GREEN : C_DIM);	// 1.7: idle, the voice sent
-		SB_FIT(&f_med, 14, B_Y + 24, ysf.src[0] ? ysf.src : rv.rx ? "Voice" : "Listening", rv.rx && !mu ? C_CYAN : C_TEXT);
-		if (ysf.dst[0]) { p = put_s(t, "To "); put_s(p, ysf.dst); } else if (!codec_ready()) put_s(t, "DN needs the voice codec"); else put_s(t, "DN and VW voice");
+		else SB_FIT(&f_small, 14, B_Y + 6, rv.rx ? (ysf.dt == 3 ? ui_tr(TXT_HOME_YSF_CALL_VW) : ui_tr(TXT_HOME_YSF_CALL_DN)) : radio_ysf_vw() ? ui_tr(TXT_HOME_YSF_SEND_VW) : ui_tr(TXT_HOME_YSF_SEND_DN), rv.rx ? C_GREEN : C_DIM);	// 1.7: idle, the voice sent
+		SB_FIT(&f_med, 14, B_Y + 24, ysf.src[0] ? ysf.src : rv.rx ? ui_tr(TXT_UI_VOICE) : ui_tr(TXT_UI_LISTENING), rv.rx && !mu ? C_CYAN : C_TEXT);
+		if (ysf.dst[0]) { p = put_s(t, ui_tr(TXT_UI_TO_PREFIX)); put_s(p, ysf.dst); } else if (!codec_ready()) put_s(t, ui_tr(TXT_HOME_DN_NEEDS_CODEC)); else put_s(t, ui_tr(TXT_HOME_DN_VW));
 		if (ysf.src[0] && gps.fix)	// EA7JRS: as a Yaesu's real-time navigation: where the talker is, from its GPS
 			for (int i = 0; i < nstations; i++) if (stations[i].kind == RXK_C4FM && stations[i].lat_e5 != 0x7FFFFFFF && call_is(stations[i].call, ysf.src)
 			    && (uint16_t)(aprs_now_min() - stations[i].up_min) < 10) {
 				int d = geo_bearing_e5(gps.lat_e5, gps.lon_e5, stations[i].lat_e5, stations[i].lon_e5);
-				static const char *const c8[8] = { "N", "NE", "E", "SE", "S", "SW", "W", "NW" };
-				p = put_dist10(t, miles10(stations[i].lat_e5, stations[i].lon_e5) * 1609 / 1000); p = put_s(p, "  "); p = put_u(p, (uint32_t)d, 1, ' '); p = put_s(p, " "); p = put_s(p, c8[((d + 22) % 360) / 45]); put_s(p, "  GPS");
+				static const ui_text_id_t c8[8] = { TXT_DIR_N, TXT_DIR_NE, TXT_DIR_E, TXT_DIR_SE, TXT_DIR_S, TXT_DIR_SW, TXT_DIR_W, TXT_DIR_NW };
+				p = put_dist10(t, miles10(stations[i].lat_e5, stations[i].lon_e5) * 1609 / 1000); p = put_s(p, "  "); p = put_u(p, (uint32_t)d, 1, ' '); p = put_s(p, " "); p = put_s(p, ui_tr(c8[((d + 22) % 360) / 45])); put_s(p, "  GPS");
 				break;
 			}
 		SB_FIT(&f_small, 14, B_Y + 46, t, rv.rx ? C_TEXT : C_DIM);
 	} else if (sm == 7) {			// M17: callsigns from the LSF (by the LICH)
 		if (mu) mute_text(t, mu, "CAN", m17.can, 0);
-		else { p = put_s(t, rv.rx ? "M17 CALL   CAN " : "M17   CAN "); put_u(p, rv.rx ? m17.can : (uint32_t)radio_m17_can_now(), 1, ' '); }	// 1.7: idle, the one sent
+		else { p = put_s(t, rv.rx ? ui_tr(TXT_HOME_M17_CALL_CAN) : "M17   CAN "); put_u(p, rv.rx ? m17.can : (uint32_t)radio_m17_can_now(), 1, ' '); }	// 1.7: idle, the one sent
 		SB_FIT(&f_small, 14, B_Y + 6, t, rv.rx && !mu ? C_GREEN : C_DIM);
-		SB_FIT(&f_med, 14, B_Y + 24, m17.src[0] ? m17.src : rv.rx ? "Voice" : "Listening", rv.rx && !mu ? C_CYAN : C_TEXT);
-		if (m17.dst[0]) { p = put_s(t, "To "); put_s(p, m17.dst); } else { p = put_s(t, "Codec 2, my call "); put_s(p, saved.call[0] ? saved.call : "not set"); }
+		SB_FIT(&f_med, 14, B_Y + 24, m17.src[0] ? m17.src : rv.rx ? ui_tr(TXT_UI_VOICE) : ui_tr(TXT_UI_LISTENING), rv.rx && !mu ? C_CYAN : C_TEXT);
+		if (m17.dst[0]) { p = put_s(t, ui_tr(TXT_UI_TO_PREFIX)); put_s(p, m17.dst); } else { p = put_s(t, ui_tr(TXT_HOME_CODEC2_CALL_PREFIX)); put_s(p, saved.call[0] ? saved.call : ui_tr(TXT_UI_NOT_SET)); }
 		SB_FIT(&f_small, 14, B_Y + 46, t, rv.rx ? C_TEXT : C_DIM);
 	} else if (sm == 8) {			// D-STAR: MY / UR from the slow data, the text message
-		SB_FIT(&f_small, 14, B_Y + 6, rv.rx ? "D-STAR CALL" : "D-STAR", rv.rx ? C_GREEN : C_DIM);
-		SB_FIT(&f_med, 14, B_Y + 24, dstar.my[0] ? dstar.my : rv.rx ? "Voice" : "Listening", rv.rx ? C_CYAN : C_TEXT);
-		if (dstar.text[0]) put_s(t, dstar.text); else if (dstar.ur[0]) { p = put_s(t, "UR "); put_s(p, dstar.ur); } else { p = put_s(t, "My call "); put_s(p, saved.call[0] ? saved.call : "not set"); }
+		SB_FIT(&f_small, 14, B_Y + 6, rv.rx ? ui_tr(TXT_HOME_DSTAR_CALL) : "D-STAR", rv.rx ? C_GREEN : C_DIM);
+		SB_FIT(&f_med, 14, B_Y + 24, dstar.my[0] ? dstar.my : rv.rx ? ui_tr(TXT_UI_VOICE) : ui_tr(TXT_UI_LISTENING), rv.rx ? C_CYAN : C_TEXT);
+		if (dstar.text[0]) put_s(t, dstar.text); else if (dstar.ur[0]) { p = put_s(t, "UR "); put_s(p, dstar.ur); } else { p = put_s(t, ui_tr(TXT_UI_MY_CALL_PREFIX)); put_s(p, saved.call[0] ? saved.call : ui_tr(TXT_UI_NOT_SET)); }
 		SB_FIT(&f_small, 14, B_Y + 46, t, rv.rx ? C_TEXT : C_DIM);
 	} else if (sm == 5) {			// dPMR (1.7: it transmits): IDs as a dPMR radio shows them, 7 digits (the 24 bits were shown)
 		uint32_t me, to; radio_dpmr_ids(&me, &to);
 		if (mu) mute_text(t, mu, "CC", (uint32_t)(dpmr.cc >= 0 ? dpmr.cc : 0), 0);
-		else put_s(t, rv.rx ? "dPMR CALL" : "dPMR");	// (the colour code heard: the line above)
+		else put_s(t, rv.rx ? ui_tr(TXT_HOME_DPMR_CALL) : "dPMR");	// (the colour code heard: the line above)
 		SB_FIT(&f_small, 14, B_Y + 6, t, rv.rx && !mu ? C_GREEN : C_DIM);
-		if (!rv.rx) { p = put_s(t, "To "); put_dpmr(p, to); }	// idle: what PTT calls, as DMR's card
-		else if (dpmr.id) { p = put_s(t, "From "); put_dpmr(p, dpmr_id_of_air(dpmr.id)); } else put_s(t, "Voice");
+		if (!rv.rx) { p = put_s(t, ui_tr(TXT_UI_TO_PREFIX)); put_dpmr(p, to); }	// idle: what PTT calls, as DMR's card
+		else if (dpmr.id) { p = put_s(t, ui_tr(TXT_UI_FROM_PREFIX)); put_dpmr(p, dpmr_id_of_air(dpmr.id)); } else put_s(t, ui_tr(TXT_UI_VOICE));
 		SB_FIT(&f_med, 14, B_Y + 24, t, rv.rx && !mu ? C_CYAN : C_TEXT);
-		if (!codec_ready()) put_s(t, "No voice codec installed");	// 1.5 (#83): the called ID too, once both halves are in
-		else if (rv.rx && dpmr.to) { p = put_s(t, "To "); put_dpmr(p, dpmr_id_of_air(dpmr.to)); }
-		else { p = put_s(t, "My ID "); if (me) dpmr_id_put(p, me); else put_s(p, "not set"); }
+		if (!codec_ready()) put_s(t, ui_tr(TXT_UI_NO_VOICE_CODEC));	// 1.5 (#83): the called ID too, once both halves are in
+		else if (rv.rx && dpmr.to) { p = put_s(t, ui_tr(TXT_UI_TO_PREFIX)); put_dpmr(p, dpmr_id_of_air(dpmr.to)); }
+		else { p = put_s(t, ui_tr(TXT_UI_MY_ID_PREFIX)); if (me) dpmr_id_put(p, me); else put_s(p, ui_tr(TXT_UI_NOT_SET)); }
 		SB_FIT(&f_small, 14, B_Y + 46, t, rv.rx ? C_TEXT : C_DIM);
 	} else if (sm == 3 || sm == 4) {	// NXDN: the caller from the VCALL
 		if (mu) mute_text(t, mu, "RAN", nxdn.ran, 0);
-		else { p = put_s(t, rv.rx ? "NXDN CALL   RAN " : "NXDN   RAN "); put_u(p, rv.rx ? nxdn.ran : (uint32_t)radio_nxdn_ran_now(), 1, ' '); }	// 1.7: idle, the one sent
+		else { p = put_s(t, rv.rx ? ui_tr(TXT_HOME_NXDN_CALL_RAN) : "NXDN   RAN "); put_u(p, rv.rx ? nxdn.ran : (uint32_t)radio_nxdn_ran_now(), 1, ' '); }	// 1.7: idle, the one sent
 		SB_FIT(&f_small, 14, B_Y + 6, t, rv.rx && !mu ? C_GREEN : C_DIM);
-		if (nxdn.ids) { p = put_s(t, nxdn.group ? "TG " : "To "); if (nxdn.group) put_tg(p, TGN_NXDN, nxdn.dst); else put_u(p, nxdn.dst, 1, ' '); }
-		else put_s(t, rv.rx ? "Voice" : "Listening");
+		if (nxdn.ids) { p = put_s(t, nxdn.group ? "TG " : ui_tr(TXT_UI_TO_PREFIX)); if (nxdn.group) put_tg(p, TGN_NXDN, nxdn.dst); else put_u(p, nxdn.dst, 1, ' '); }
+		else put_s(t, rv.rx ? ui_tr(TXT_UI_VOICE) : ui_tr(TXT_UI_LISTENING));
 		SB_FIT(&f_med, 14, B_Y + 24, t, rv.rx && !mu ? C_CYAN : C_TEXT);
-		if (nxdn.ids) { p = put_s(t, "From "); put_u(p, nxdn.src, 1, ' '); }
-		else if (!codec_ready()) put_s(t, "No voice codec installed");
-		else { p = put_s(t, "My NXDN ID "); put_u(p, saved.nxdn_id ? saved.nxdn_id : 1, 1, ' '); }
+		if (nxdn.ids) { p = put_s(t, ui_tr(TXT_UI_FROM_PREFIX)); put_u(p, nxdn.src, 1, ' '); }
+		else if (!codec_ready()) put_s(t, ui_tr(TXT_UI_NO_VOICE_CODEC));
+		else { p = put_s(t, ui_tr(TXT_HOME_MY_NXDN_ID_PREFIX)); put_u(p, saved.nxdn_id ? saved.nxdn_id : 1, 1, ' '); }
 		SB_FIT(&f_small, 14, B_Y + 46, t, rv.rx ? C_TEXT : C_DIM);
 	} else if (sm == 1) {
 		if (t3.state != T3_OFF && !rv.rx) {
-			char tt[80], *q = put_s(tt, t3.state == T3_FOLLOW ? "TIER III  CALL" : t3.state == T3_CAMPED ? "TIER III  CONTROL" : "TIER III  SEARCHING");
-			if (t3.unmapped_n) { q = put_s(q, "  ch "); put_u(q, t3.unmapped, 1, ' '); q = put_s(q + strlen(q), "?"); }
+			char tt[80], *q = put_s(tt, t3.state == T3_FOLLOW ? ui_tr(TXT_HOME_TIER_CALL) : t3.state == T3_CAMPED ? ui_tr(TXT_HOME_TIER_CONTROL) : ui_tr(TXT_HOME_TIER_SEARCH));
+			if (t3.unmapped_n) { q = put_s(q, ui_tr(TXT_HOME_CH_SUFFIX)); put_u(q, t3.unmapped, 1, ' '); q = put_s(q + strlen(q), "?"); }
 			SB_FIT(&f_small, 14, B_Y + 6, tt, C_ORANGE);
 		} else
 		{ int cs = rv.rx ? crypt_rx_state() : 0;
-		  SB_FIT(&f_small, 14, B_Y + 6, cs == 2 ? "ENCRYPTED  (no key)" : cs == 1 ? "IN CALL  (decrypting)" : rv.rx ? "IN CALL" : crypt_tx_on() ? "TX ENCRYPTED" : radio_roam_kept() ? "TALK GROUP  (roaming)" :
-			   radio_dst_active() ? (radio_dst_group() ? "TALK GROUP  (Contacts)" : "PRIVATE CALL  (Contacts)") :
-			   radio_dst_group() ? "TALK GROUP" : "PRIVATE CALL",	// 1.7: two words, as everywhere on the radio (PR #151: a contact in use)
+		  SB_FIT(&f_small, 14, B_Y + 6, cs == 2 ? ui_tr(TXT_HOME_ENCRYPTED_NO_KEY) : cs == 1 ? ui_tr(TXT_HOME_DECRYPTING) : rv.rx ? ui_tr(TXT_HOME_IN_CALL) : crypt_tx_on() ? ui_tr(TXT_HOME_ENCRYPTED_TX) : radio_roam_kept() ? ui_tr(TXT_HOME_TG_ROAM) :
+			   radio_dst_active() ? (radio_dst_group() ? ui_tr(TXT_HOME_TG_CONTACTS) : ui_tr(TXT_HOME_PRIVATE_CONTACTS)) :
+			   radio_dst_group() ? ui_tr(TXT_HOME_TALK_GROUP) : ui_tr(TXT_HOME_PRIVATE_CALL),	// 1.7: two words, as everywhere on the radio (PR #151: a contact in use)
 			   cs == 2 ? C_RED : rv.rx ? C_GREEN : C_DIM); }
-		p = put_s(t, (rv.rx ? rv.group : radio_dst_group()) ? "TG " : "Private "); p = put_u(p, rv.tg, 1, ' ');
+		p = put_s(t, (rv.rx ? rv.group : radio_dst_group()) ? "TG " : ui_tr(TXT_UI_PRIVATE_PREFIX)); p = put_u(p, rv.tg, 1, ' ');
 		const char *nm = tg_name(rv.tg);
 		if (nm) { p = put_s(p, "  "); put_s(p, nm); }
 		SB_FIT(&f_med, 14, B_Y + 24, t, C_CYAN);
-		if (rv.rx && dmr_call.emergency) { p = put_s(t, "EMERGENCY  "); put_u(p, rv.src, 1, ' '); }
+		if (rv.rx && dmr_call.emergency) { p = put_s(t, ui_tr(TXT_HOME_EMERGENCY_PREFIX)); put_u(p, rv.src, 1, ' '); }
 		else if (rv.rx && dmr_call.alias[0] && !iddb_has(rv.src)) { p = put_s(t, dmr_call.alias); const dmr_pos_t *ps = dmr_pos_of(rv.src); if (ps) { char w[80]; char *q = put_caller(w, rv.src, 1); (void)q; char *d = w; while (*d && !(d[0] == ' ' && d[1] == ' ' && d[2] >= '0' && d[2] <= '9')) d++; if (*d) put_s(p, d); } }
-		else if (rv.rx && rv.src) { p = put_s(t, "From "); put_caller(p, rv.src, 1); }
-		else if (!codec_ready()) put_s(t, "No voice codec installed");
-		else { uint32_t me = radio_dmr_id_now(); p = put_s(t, "My ID "); if (me) put_u(p, me, 1, ' '); else put_s(p, "not set"); }
+		else if (rv.rx && rv.src) { p = put_s(t, ui_tr(TXT_UI_FROM_PREFIX)); put_caller(p, rv.src, 1); }
+		else if (!codec_ready()) put_s(t, ui_tr(TXT_UI_NO_VOICE_CODEC));
+		else { uint32_t me = radio_dmr_id_now(); p = put_s(t, ui_tr(TXT_UI_MY_ID_PREFIX)); if (me) put_u(p, me, 1, ' '); else put_s(p, ui_tr(TXT_UI_NOT_SET)); }
 		SB_FIT(&f_small, 14, B_Y + 46, t, rv.rx && dmr_call.emergency ? C_RED : rv.rx ? C_TEXT : C_DIM);
 	} else {
 		// the side not on the receiver: while dual watch has the other side on it, the side it will come back to; its
 		// mode and what it listens for (tone or code; DMR colour code, slot, talk group)
 		int heard = rv.dual == 2 || (pttb_hold && rv.tx && radio_on_b()), b = side_b_now() ^ heard;	// (b: this card is side A)
 		// 1.8 (PR #246; Zone name on): the other side's zone (or VFO) where "SIDE B" was, and its letter in the corner
-		const char *oz = zone_card && saved.x[140] == 0xB1 ? (saved.x[141] ? "VFO" : zone_name(saved.x[142])) : 0;
+		const char *oz = zone_card && saved.x[140] == 0xB1 ? (saved.x[141] ? "VFO" : ui_zone_name(saved.x[142])) : 0;
 		color_t lc = heard ? C_ORANGE : rv.dual ? C_TEAL : C_DIM;
 		{ char lb[80], *q = lb;
 		  if (oz) {
 			strncpy(lb, oz, 24); lb[24] = 0; q = lb + strlen(lb);
-			put_s(q, heard ? "  (back after)" : rv.dual ? "  (dual watch)" : "  (* swaps)");	// (shorter: the zone takes room)
+			put_s(q, heard ? ui_tr(TXT_HOME_BACK_AFTER) : rv.dual ? ui_tr(TXT_HOME_DUAL_WATCH) : ui_tr(TXT_HOME_SWAP));	// (shorter: the zone takes room)
 			fit_item(&it[ni], bf[ni], &f_small, 14, B_Y + 6, lb, lc, 190); ni++;
 		  } else {
-			q = put_s(q, b ? "SIDE A" : "SIDE B");
-			put_s(q, heard ? "  (back after)" : rv.dual ? "  (dual watch on)" : "  (* swaps)");
+			q = put_s(q, b ? ui_tr(TXT_HOME_SIDE_A) : ui_tr(TXT_HOME_SIDE_B));
+			put_s(q, heard ? ui_tr(TXT_HOME_BACK_AFTER) : rv.dual ? ui_tr(TXT_HOME_DUAL_WATCH_ON) : ui_tr(TXT_HOME_SWAP));
 			SB_FIT(&f_small, 14, B_Y + 6, lb, lc);
 		  } }
 		p = put_freq(t, rv.b_hz, 3); p = put_s(p, "  "); put_s(p, rv.b_name);
 		SB_FIT(&f_med, 14, B_Y + 24, t, C_TEXT);
 		p = put_s(t, mode_name(rv.b_mode));
 		if (rv.b_mode == 1) { p = put_s(p, "  CC"); p = put_u(p, rv.b_cc, 1, ' '); p = put_s(p, " TS"); p = put_u(p, rv.b_ts, 1, ' '); p = put_s(p, " TG "); put_u(p, rv.b_tg, 1, ' '); }
-		else if (rv.b_tone && (rv.b_mode == 0 || rv.b_mode == 10)) { p = put_s(p, rv.b_tone & 0x8000 ? "  code " : "  tone "); put_tone(p, rv.b_tone); }
+		else if (rv.b_tone && (rv.b_mode == 0 || rv.b_mode == 10)) { p = put_s(p, rv.b_tone & 0x8000 ? ui_tr(TXT_HOME_CODE_SUFFIX) : ui_tr(TXT_HOME_TONE_SUFFIX)); put_tone(p, rv.b_tone); }
 		SB_FIT(&f_small, 14, B_Y + 46, t, mode_color(rv.b_mode));
 		if (oz) { const char *sd = side_letter(!heard); it[ni++] = (gfx_item_t){ &f_small, (int16_t)(205 - gfx_text_w(&f_small, sd)), B_Y + 6, C_DIM, sd }; }
 	}
@@ -436,10 +437,11 @@ void home_gps(void)		// the small card at the bottom: GPS and battery
 	else put_s(p, "--");
 	int room = 206 - gfx_text_w(&f_small, b) - 10 - 40;
 	p = t;
-	if (!ui_gps_on()) put_s(p, "GPS off");
-	else if (gps.fix) { p = put_u(p, gps.used, 1, ' '); put_s(p, " sats, fix"); if (gfx_text_w(&f_small, t) > room) { p = put_u(t, gps.used, 1, ' '); put_s(p, " sats"); } }
-	else if (gps.sentences) { p = put_s(t, "No fix, "); p = put_u(p, gps.in_view, 1, ' '); put_s(p, " sats"); if (gfx_text_w(&f_small, t) > room) put_s(t, "No fix"); }
-	else { put_s(p, "GPS starting"); if (gfx_text_w(&f_small, t) > room) put_s(t, "GPS..."); }
+	if (!ui_gps_on()) put_s(p, ui_tr(TXT_HOME_GPS_OFF));
+	else if (gps.fix) { p = put_u(p, gps.used, 1, ' '); put_s(p, ui_tr(TXT_HOME_SATS_FIX_SUFFIX)); if (gfx_text_w(&f_small, t) > room) { p = put_u(t, gps.used, 1, ' '); put_s(p, ui_tr(TXT_HOME_SATS_SUFFIX)); } }
+	else if (gps.sentences) { p = put_s(t, ui_tr(TXT_HOME_NO_FIX_PREFIX)); p = put_u(p, gps.in_view, 1, ' '); put_s(p, ui_tr(TXT_HOME_SATS_SUFFIX)); if (gfx_text_w(&f_small, t) > room) put_s(t, ui_tr(TXT_HOME_NO_FIX)); }
+	else { put_s(p, ui_tr(TXT_HOME_GPS_START)); if (gfx_text_w(&f_small, t) > room) put_s(t, "GPS..."); }
+	if (ui_language_get() != UI_LANG_EN && gfx_text_w(&f_small, t) > room) fit_dots(&f_small, t, room);
 	gfx_item_t it[2] = { { &f_small, 40, G_Y + 7, gps.fix ? C_TEXT : C_DIM, t }, { &f_small, (int16_t)(206 - gfx_text_w(&f_small, b)), G_Y + 7, !rv.battery_mv || rv.battery > 20 ? C_DIM : C_RED, b } };
 	gfx_text_panel(36, G_Y + 7, 171, 19, C_CARD, it, 2);	// in one go: the card is not cleared each second (issue #74)
 }

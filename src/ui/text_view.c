@@ -17,6 +17,7 @@
 #include "route.h"
 #include "settings.h"
 #include "ui.h"
+#include "language.h"
 #include "wxtext.h"
 
 // ---- Text: DMR texts in DMR, WaveX texts (UV-32 / AR-5RM) otherwise; multi-tap typing ----
@@ -26,7 +27,7 @@ static char tx_comp[51]; static int tx_clen, tx_tapkey = -1, tx_tapi; static uin
 static void compose_draw(const char *empty)
 {
 	const char *s = tx_comp;
-	while (*s && gfx_text_w(&f_small, s) > 190) s++;
+	while (*s && gfx_text_w(&f_small, s) > 190) s += ui_utf8_char_bytes(s);
 	int w = gfx_text_w(&f_small, s);
 	gfx_item_t it[2] = { { &f_small, 14, 262, tx_clen ? C_TEXT : C_DIM, tx_clen ? s : empty }, { &f_small, (int16_t)(14 + w), 261, C_BLUE, "|" } };
 	gfx_text_round(CARD_X, 256, CARD_W, 32, 12, C_CARD, C_BG, it, tx_clen ? 2 : 1);
@@ -37,19 +38,19 @@ void text_draw(int full)
 	int dmr = rv.mode == 1;
 	if (full) {
 		{ char tt[80], *tp = put_freq(tt, rv.hz, 3); put_s(tp, dmr ? " DMR" : " MHz"); app_title(tt); }	// the frequency texts go out on, not just "Text"
-		gfx_text_c(&f_tiny, SAFE_W / 2, 294, dmr ? (radio_dst_group() ? "OK: send to the talk group   *: delete" : "OK: send to the private ID   *: delete") : "OK send   * # delete   P1 P2 quick texts", C_DIM, C_BG);	// 1.7 (GitHub #75): a private channel's
+		gfx_text_c(&f_tiny, SAFE_W / 2, 294, dmr ? (radio_dst_group() ? ui_tr(TXT_MSG_DMR_GROUP_HINT) : ui_tr(TXT_MSG_DMR_PRIVATE_HINT)) : ui_tr(TXT_MSG_ANALOG_HINT), C_DIM, C_BG);	// 1.7 (GitHub #75): a private channel's
 	}
 	gfx_fill(0, 50, SAFE_W, 200, C_BG);
 	if (!dmr && wxt.syncs) {		// what the receiver made of what it heard (for checking with another radio)
-		p = put_s(t, "Heard "); p = put_u(p, wxt.syncs, 1, ' '); p = put_s(p, "   good "); p = put_u(p, wxt.good, 1, ' ');
-		p = put_s(p, "   bad "); put_u(p, wxt.bad, 1, ' ');
+		p = put_s(t, ui_tr(TXT_MSG_HEARD_PREFIX)); p = put_u(p, wxt.syncs, 1, ' '); p = put_s(p, ui_tr(TXT_MSG_GOOD_PREFIX)); p = put_u(p, wxt.good, 1, ' ');
+		p = put_s(p, ui_tr(TXT_MSG_BAD_PREFIX)); put_u(p, wxt.bad, 1, ' ');
 		gfx_text_c(&f_tiny, SAFE_W / 2, 50, t, C_DIM, C_BG);
 	}
 	int y = 246;
 	int n = dmr ? dmr_nmsg : wxt.n;
 	if (!n) {
-		empty_card_at(60, IC_CHAT, C_GREEN, "No texts yet", dmr ? "Texts to and from this talk group" : "Texts with WaveX UV-32 and",
-			      dmr ? "show up here" : "AR-5RM radios on this frequency");
+		empty_card_at(60, IC_CHAT, C_GREEN, ui_tr(TXT_MSG_NO_TEXTS), dmr ? ui_tr(TXT_MSG_GROUP_EMPTY_1) : ui_tr(TXT_MSG_ANALOG_EMPTY_1),
+			      dmr ? ui_tr(TXT_MSG_GROUP_EMPTY_2) : ui_tr(TXT_MSG_ANALOG_EMPTY_2));
 	}
 	for (int i = n - 1; i >= 0 && y > 60; i--) {
 		const char *s; int mine, st = 0;
@@ -61,11 +62,11 @@ void text_draw(int full)
 		w += 16;
 		int h = lines * 16 + 8;
 		if (mine && !dmr) {
-			const char *cap = st == WX_OK ? "Delivered" : st == WX_FAIL ? "Not delivered" : "Sending...";
+			const char *cap = st == WX_OK ? ui_tr(TXT_MSG_DELIVERED) : st == WX_FAIL ? ui_tr(TXT_MSG_NOT_DELIVERED) : ui_tr(TXT_MSG_SENDING);
 			gfx_text_r(&f_tiny, 214, y - 12, cap, st == WX_FAIL ? C_RED : C_DIM, C_BG);
 			y -= 14;
 		} else if (!mine) {
-			p = put_s(t, "From ");
+			p = put_s(t, ui_tr(TXT_UI_FROM_PREFIX));
 			if (dmr) put_u(p, dmr_msgs[i].src, 1, ' '); else put_u(p, wxt.log[i].from, 1, ' ');
 			gfx_text(&f_tiny, 10, y - 12, t, C_DIM, C_BG);
 			y -= 14;
@@ -77,7 +78,7 @@ void text_draw(int full)
 		for (int l = 0; l < lines; l++) gfx_text(&f_tiny, x + 8, y + 4 + l * 16, ln[l], mine ? C_WHITE : C_TEXT, mine ? C_BLUE : C_GROUP);
 		y -= 6;
 	}
-	compose_draw(dmr ? "Type a DMR text" : "Type a text");
+	compose_draw(dmr ? ui_tr(TXT_MSG_TYPE_DMR) : ui_tr(TXT_MSG_TYPE_TEXT));
 }
 void text_key(int k)
 {
@@ -94,13 +95,14 @@ void text_key(int k)
 	tx_tapkey = -1;
 	if (k == K_P1 || k == K_P2) {		// quick texts, one after another
 		// EA7JRS: the common replies, plus ham standard messages (Q codes) like the FT5D's GM set
-		static const char *const quick[] = { "OK", "YES", "NO", "73", "ON MY WAY", "CALL ME", "WHERE ARE YOU?", "BE RIGHT BACK", "ALL GOOD",
-			"QRZ?", "QRL?", "QSY", "QRX", "QRT", "QRV", "THANKS", "URGENT" };
+		// These are transmitted payloads, not just labels: keep all quick replies ASCII until the radio codecs support Unicode.
+		static const ui_text_id_t quick[] = { TXT_QUICK_OK, TXT_QUICK_YES, TXT_QUICK_NO, TXT_QUICK_CODE_73, TXT_QUICK_ON_MY_WAY, TXT_QUICK_CALL_ME, TXT_QUICK_WHERE, TXT_QUICK_RIGHT_BACK, TXT_QUICK_ALL_GOOD,
+			TXT_QUICK_CODE_QRZ, TXT_QUICK_CODE_QRL, TXT_QUICK_CODE_QSY, TXT_QUICK_CODE_QRX, TXT_QUICK_CODE_QRT, TXT_QUICK_CODE_QRV, TXT_QUICK_THANKS, TXT_QUICK_URGENT };
 		// 1.8 (#189): after them, "MY POSITION": your grid locator and position from the GPS ("POS JO62QM 52.5231N 13.4123E")
 		static int qi = -1; int nq = (int)(sizeof quick / sizeof quick[0]) + 1;
 		qi = k == K_P2 ? (qi + 1) % nq : (qi + nq - 1) % nq;
 		if (qi == nq - 1) {
-			if (!gps.fix) { tx_comp[0] = 0; tx_clen = 0; compose_draw(""); ui_toast("My position: needs a GPS fix"); return; }
+			if (!gps.fix) { tx_comp[0] = 0; tx_clen = 0; compose_draw(""); ui_toast(ui_tr(TXT_MSG_POSITION_NEEDS_GPS)); return; }
 			char *p = put_s(tx_comp, "POS "), g[10];
 			geo_locator(gps.lat_e5, gps.lon_e5, 6, g); for (int i = 0; g[i]; i++) *p++ = g[i] >= 'a' && g[i] <= 'z' ? (char)(g[i] - 32) : g[i];
 			for (int a = 0; a < 2; a++) {
@@ -109,15 +111,15 @@ void text_key(int k)
 				*p++ = a ? (v < 0 ? 'W' : 'E') : (v < 0 ? 'S' : 'N');
 			}
 			*p = 0;
-		} else strcpy(tx_comp, quick[qi]);
+		} else strcpy(tx_comp, ui_tr(quick[qi]));
 		tx_clen = (int)strlen(tx_comp);
 		compose_draw(""); return;
 	}
-	if ((k == K_STAR || k == K_HASH) && tx_clen) { tx_comp[--tx_clen] = 0; compose_draw(rv.mode == 1 ? "Type a DMR text" : "Type a text"); return; }	// both delete (the polarity finds itself)
+	if ((k == K_STAR || k == K_HASH) && tx_clen) { tx_comp[--tx_clen] = 0; compose_draw(rv.mode == 1 ? ui_tr(TXT_MSG_TYPE_DMR) : ui_tr(TXT_MSG_TYPE_TEXT)); return; }	// both delete (the polarity finds itself)
 	if (k == K_OK && tx_clen) {
 		// keypad letters are upper case; the other radios show them as typed
 		if (radio_text_send(tx_comp)) { tx_clen = 0; tx_comp[0] = 0; text_draw(0); }
-		else ui_toast(radio_tx_why()[0] ? radio_tx_why() : "Still sending the last one");
+		else ui_toast(radio_tx_why()[0] ? ui_tr_radio_notice(radio_tx_why()) : ui_tr(TXT_RADIO_STILL_SENDING));
 		return;
 	}
 }
@@ -171,13 +173,13 @@ static char *put_peer(char *p, uint32_t peer, int group)	// a contact's name, el
 // ---- the list of chats ----
 static void chat_row(int i, char *a, char *b)
 {
-	if (i == 0) { put_s(a, "+ New message\nA contact, this channel or a number"); return; }
+	if (i == 0) { put_s(a, ui_tr(TXT_MSG_NEW_ROW)); return; }
 	if (i - 1 >= ncht) return;
 	const dmr_msg_t *m = &dmr_msgs[cht[i - 1].last];
 	char *p = put_peer(a, cht[i - 1].peer, cht[i - 1].group);
-	*p++ = '\n'; if (m->mine) p = put_s(p, m->st == DMR_ST_FAILED ? "Not sent: " : "You: ");
+	*p++ = '\n'; if (m->mine) p = put_s(p, m->st == DMR_ST_FAILED ? ui_tr(TXT_MSG_NOT_SENT_PREFIX) : ui_tr(TXT_MSG_YOU_PREFIX));
 	put_s(p, m->text);
-	if (cht[i - 1].unread) { p = put_u(b, cht[i - 1].unread, 1, ' '); put_s(p, " new"); }
+	if (cht[i - 1].unread) { p = put_u(b, cht[i - 1].unread, 1, ' '); put_s(p, ui_tr(TXT_MSG_NEW_SUFFIX)); }
 	else put_hhmm(b, m->at);
 }
 static void chats_list(int sel)
@@ -206,9 +208,9 @@ static void chat_via(void)		// under the title: the channel (or VFO), frequency 
 {
 	char t[80], *p;
 	int ok = radio_dmr_in_use();
-	if (!ok) p = put_s(t, "Not on DMR: texts can't go out");
+	if (!ok) p = put_s(t, ui_tr(TXT_MSG_NOT_DMR));
 	else {
-		p = put_s(t, "Via "); p = put_s(p, radio_is_vfo() ? "VFO" : rv.name); p = put_s(p, "  ");
+		p = put_s(t, ui_tr(TXT_MSG_VIA_PREFIX)); p = put_s(p, radio_is_vfo() ? "VFO" : rv.name); p = put_s(p, "  ");
 		p = put_freq(p, rv.hz, 3); p = put_s(p, "  TS"); put_u(p, rv.ts ? rv.ts : 1, 1, ' ');
 	}
 	gfx_text_box(&f_tiny, 0, 46, SAFE_W, 16, (SAFE_W - gfx_text_w(&f_tiny, t)) / 2, 0, t, ok ? C_DIM : C_ORANGE, C_BG);
@@ -227,8 +229,8 @@ static void chat_draw(int full)
 	for (int i = 0; i < dmr_nmsg; i++) if (in_chat(&dmr_msgs[i], chat_peer, chat_grp)) idx[n++] = i;
 	if (chat_scroll > n - 1) chat_scroll = n > 0 ? n - 1 : 0;
 	if (!n) {
-		p = put_s(t, chat_grp ? "To talk group " : "To ID "); put_u(p, chat_peer, 1, ' ');
-		empty_card_at(68, IC_CHAT, C_GREEN, "No texts yet", "Type below, OK sends it", t);
+		p = put_s(t, chat_grp ? ui_tr(TXT_MSG_TO_GROUP) : ui_tr(TXT_MSG_TO_ID)); put_u(p, chat_peer, 1, ' ');
+		empty_card_at(68, IC_CHAT, C_GREEN, ui_tr(TXT_MSG_NO_TEXTS), ui_tr(TXT_MSG_TYPE_BELOW), t);
 	}
 	int y = 250;
 	for (int j = n - 1 - chat_scroll; j >= 0 && y > 76; j--) {
@@ -240,7 +242,7 @@ static void chat_draw(int full)
 		int h = lines * 16 + 8;
 		if (m->mine) {		// the time, and how it went
 			p = put_hhmm(t, m->at); p = put_s(p, "  ");
-			put_s(p, m->st == DMR_ST_FAILED ? "Not sent" : m->st == DMR_ST_SENT ? "Sent" : "Sending...");
+			put_s(p, m->st == DMR_ST_FAILED ? ui_tr(TXT_MSG_NOT_SENT) : m->st == DMR_ST_SENT ? ui_tr(TXT_MSG_SENT) : ui_tr(TXT_MSG_SENDING));
 			if (y - 12 - h < 64) break;
 			gfx_text_r(&f_tiny, 214, y - 12, t, m->st == DMR_ST_FAILED ? C_RED : C_DIM, C_BG);
 		} else {		// in a talk group, who wrote it
@@ -255,8 +257,8 @@ static void chat_draw(int full)
 		for (int l = 0; l < lines; l++) gfx_text(&f_tiny, x + 8, y + 4 + l * 16, ln[l], m->mine ? C_WHITE : C_TEXT, m->mine ? (m->st == DMR_ST_FAILED ? C_RED : C_BLUE) : C_GROUP);
 		y -= 6;
 	}
-	compose_draw("Type a text");
-	const char *h = chat_scroll ? "Down: newer   OK: send   *: delete" : n > 1 ? "OK: send   *: delete   Up: older" : "OK: send   *: delete";
+	compose_draw(ui_tr(TXT_MSG_TYPE_TEXT));
+	const char *h = chat_scroll ? ui_tr(TXT_MSG_CHAT_NEWER_HINT) : n > 1 ? ui_tr(TXT_MSG_CHAT_OLDER_HINT) : ui_tr(TXT_MSG_CHAT_SEND_HINT);
 	gfx_text_box(&f_tiny, 0, 290, SAFE_W, SAFE_H - 290, (SAFE_W - gfx_text_w(&f_tiny, h)) / 2, 4, h, C_DIM, C_BG);
 }
 static void chat_open(uint32_t peer, int group)
@@ -278,10 +280,10 @@ static void chat_key(int k)
 	tx_tapkey = -1;
 	if (k == K_UP) { chat_scroll++; chat_draw(0); return; }
 	if (k == K_DOWN) { if (chat_scroll) chat_scroll--; chat_draw(0); return; }
-	if ((k == K_STAR || k == K_HASH) && tx_clen) { tx_comp[--tx_clen] = 0; compose_draw("Type a text"); return; }
+	if ((k == K_STAR || k == K_HASH) && tx_clen) { tx_comp[--tx_clen] = 0; compose_draw(ui_tr(TXT_MSG_TYPE_TEXT)); return; }
 	if (k == K_OK && tx_clen) {
 		if (radio_text_send_to(tx_comp, chat_peer, chat_grp)) { tx_clen = 0; tx_comp[0] = 0; chat_scroll = 0; chat_draw(0); }
-		else ui_toast(radio_tx_why()[0] ? radio_tx_why() : "Can't send now");
+		else ui_toast(radio_tx_why()[0] ? ui_tr_radio_notice(radio_tx_why()) : ui_tr(TXT_RADIO_CANNOT_SEND));
 	}
 }
 
@@ -292,29 +294,29 @@ static void nw_row(int i, char *a, char *b)
 {
 	char *p;
 	if (i == 0) {
-		if (!nw_buf[0]) { put_s(a, "Type a number"); put_s(b, "ID or TG"); return; }
-		p = put_s(a, "To "); put_s(p, nw_buf);
-		put_s(b, strlen(nw_buf) >= 7 ? "Private" : "Talk group");
+		if (!nw_buf[0]) { put_s(a, ui_tr(TXT_CT_TYPE_NUMBER)); put_s(b, ui_tr(TXT_MSG_ID_OR_TG)); return; }
+		p = put_s(a, ui_tr(TXT_MSG_TO_NUMBER)); put_s(p, nw_buf);
+		put_s(b, strlen(nw_buf) >= 7 ? ui_tr(TXT_CH_PRIVATE) : ui_tr(TXT_PREF_TG));
 		return;
 	}
-	if (i == 1) { put_s(a, "This channel"); p = radio_dst_group() ? put_s(b, "TG ") : b; put_u(p, rv.tg, 1, ' '); return; }
+	if (i == 1) { put_s(a, ui_tr(TXT_MSG_THIS_CHANNEL)); p = radio_dst_group() ? put_s(b, "TG ") : b; put_u(p, rv.tg, 1, ' '); return; }
 	contact_t c;
 	if (!contacts_get(i - 2, &c)) return;
 	put_s(a, c.name[0] ? c.name : "?");
-	if (c.priv) put_s(b, "Private"); else { p = put_s(b, "TG "); put_u(p, c.id, 1, ' '); }
+	if (c.priv) put_s(b, ui_tr(TXT_CH_PRIVATE)); else { p = put_s(b, "TG "); put_u(p, c.id, 1, ' '); }
 }
-static void nw_draw(void) { list_draw(ui_screen_list(), "New message", nw_buf[0] ? "OK: open the chat   Back: delete" : "OK: open the chat   0-9: a number"); }
+static void nw_draw(void) { list_draw(ui_screen_list(), ui_tr(TXT_MSG_NEW_TITLE), nw_buf[0] ? ui_tr(TXT_MSG_OPEN_DELETE_HINT) : ui_tr(TXT_MSG_OPEN_NUMBER_HINT)); }
 static void nw_open(void) { chv = CHV_NEW; nw_buf[0] = 0; list_set(ui_screen_list(), nw_rows(), 2 < nw_rows() ? 2 : 1, nw_row); nw_draw(); }
 static void nw_key(int k)
 {
 	if (k >= K_0 && k <= K_9) {
 		int n = (int)strlen(nw_buf);
 		uint32_t v = nw_num() * 10 + (uint32_t)(k - K_0);
-		if (v > 16777215u || n >= 8) { ui_toast("DMR IDs go up to 16777215"); return; }
+		if (v > 16777215u || n >= 8) { ui_toast(ui_tr(TXT_CT_DMR_ID_LIMIT)); return; }
 		if (!n && k == K_0) return;
 		nw_buf[n] = (char)('0' + k - K_0); nw_buf[n + 1] = 0;
 		if (ui_screen_list()->selected != 0) { ui_screen_list()->selected = 0; ui_screen_list()->top = 0; list_rows(ui_screen_list()); } else list_row(ui_screen_list(), 0);
-		list_hint(ui_screen_list(), "OK: open the chat   Back: delete");
+		list_hint(ui_screen_list(), ui_tr(TXT_MSG_OPEN_DELETE_HINT));
 		return;
 	}
 	if (k == K_UP || k == K_DOWN) { list_key(ui_screen_list(), k); return; }
@@ -332,9 +334,9 @@ void chats_draw(void)
 	if (chv == CHV_NEW) { nw_draw(); return; }
 	chats_list(ui_screen_list()->row == chat_row ? ui_screen_list()->selected : 0);
 	chat_drawn_seq = dmr_msg_seq;
-	char t[40], *p = put_s(t, "Chats");
-	int u = chats_unread(); if (u) { p = put_s(p, "  "); p = put_u(p, (uint32_t)u, 1, ' '); put_s(p, " new"); }
-	list_draw(ui_screen_list(), t, ncht ? "OK: open   Up Dn: the chats" : "OK: a new message");
+	char t[40], *p = put_s(t, ui_tr(TXT_MSG_CHATS));
+	int u = chats_unread(); if (u) { p = put_s(p, "  "); p = put_u(p, (uint32_t)u, 1, ' '); put_s(p, ui_tr(TXT_MSG_NEW_SUFFIX)); }
+	list_draw(ui_screen_list(), t, ncht ? ui_tr(TXT_MSG_CHAT_LIST_HINT) : ui_tr(TXT_MSG_NEW_HINT));
 }
 void chats_key(int k)
 {
@@ -348,7 +350,7 @@ void chats_key(int k)
 int chats_back(void)		// 1 when Back stays in Chats
 {
 	if (chv == CHV_NEW && nw_buf[0]) { nw_buf[strlen(nw_buf) - 1] = 0; list_row(ui_screen_list(), 0); if (!nw_buf[0]) nw_draw(); return 1; }
-	if (chv == CHV_CHAT && tx_clen) { tx_comp[--tx_clen] = 0; compose_draw("Type a text"); return 1; }
+	if (chv == CHV_CHAT && tx_clen) { tx_comp[--tx_clen] = 0; compose_draw(ui_tr(TXT_MSG_TYPE_TEXT)); return 1; }
 	if (chv == CHV_CHAT && chat_from_ct) { chat_from_ct = 0; open_app(A_CONTACTS); return 1; }
 	if (chv != CHV_LIST) { int sel = 0; chv = CHV_LIST; chats_build(); for (int k = 0; k < ncht; k++) if (cht[k].peer == chat_peer && cht[k].group == chat_grp) sel = k + 1; ui_screen_list()->row = 0; chats_list(sel); chats_draw(); return 1; }
 	return 0;

@@ -19,6 +19,7 @@
 #include "route.h"
 #include "settings.h"
 #include "ui.h"
+#include "language.h"
 #include "geo.h"
 #include "name_entry.h"
 #include "navigation.h"
@@ -34,7 +35,7 @@ static uint8_t wp_v;			// 0 the list, 1 a point, 2 typing a position (latitude, 
 static uint8_t wp_field;		// typing: 0 latitude, 1 longitude
 static char wp_buf[14]; static uint8_t wp_neg; static int32_t wp_lat;
 static uint32_t wp_del_ms, wp_move_ms;	// '*' (delete) and OK (move here) want a second press within 3 s
-static const char *dir16(int b) { static const char *const n[16] = { "N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW" }; return n[((b * 10 + 112) / 225) % 16]; }
+static const char *dir16(int b) { static const ui_text_id_t n[16] = { TXT_DIR_N, TXT_DIR_NNE, TXT_DIR_NE, TXT_DIR_ENE, TXT_DIR_E, TXT_DIR_ESE, TXT_DIR_SE, TXT_DIR_SSE, TXT_DIR_S, TXT_DIR_SSW, TXT_DIR_SW, TXT_DIR_WSW, TXT_DIR_W, TXT_DIR_WNW, TXT_DIR_NW, TXT_DIR_NNW }; return ui_tr(n[((b * 10 + 112) / 225) % 16]); }
 static char *put_dist_m(char *p, uint32_t m)	// 1.5: metres (feet) when close, else as put_dist10
 {
 	int u = ui_units();
@@ -44,8 +45,8 @@ static char *put_dist_m(char *p, uint32_t m)	// 1.5: metres (feet) when close, e
 }
 static void wp_row(int i, char *a, char *b)
 {
-	if (i == 0) { put_s(a, "Save where you are"); put_s(b, gps.fix ? "+" : ""); return; }
-	if (i == 1) { put_s(a, "Type a position"); put_s(b, ">"); return; }
+	if (i == 0) { put_s(a, ui_tr(TXT_WP_SAVE_HERE)); put_s(b, gps.fix ? "+" : ""); return; }
+	if (i == 1) { put_s(a, ui_tr(TXT_WP_TYPE_POS)); put_s(b, ">"); return; }
 	const waypt_t *w = waypts_get(i - 2);
 	if (!w) { a[0] = b[0] = 0; return; }
 	put_s(a, w->name);
@@ -54,12 +55,12 @@ static void wp_row(int i, char *a, char *b)
 }
 static const char *wp_hint(void)
 {
-	if (wp_del_ms) return "* again: delete this waypoint";
-	if (ui_screen_list()->selected >= 2) return "OK: open   #: GO TO   *: delete   0: rename";
-	if (waypts_count() >= WP_MAX) return "20 waypoints: delete one to add";
-	return ui_screen_list()->selected == 0 && !gps.fix ? "Needs a GPS fix (outside)" : "OK: add one";
+	if (wp_del_ms) return ui_tr(TXT_WP_DELETE_AGAIN);
+	if (ui_screen_list()->selected >= 2) return ui_tr(TXT_WP_LIST_HINT);
+	if (waypts_count() >= WP_MAX) return ui_tr(TXT_WP_FULL_ADD);
+	return ui_screen_list()->selected == 0 && !gps.fix ? ui_tr(TXT_WP_NEED_FIX) : ui_tr(TXT_WP_ADD);
 }
-static void wp_list(int sel) { list_set(ui_screen_list(), 2 + waypts_count(), sel, wp_row); list_draw(ui_screen_list(), "Waypoints", wp_hint()); }
+static void wp_list(int sel) { list_set(ui_screen_list(), 2 + waypts_count(), sel, wp_row); list_draw(ui_screen_list(), ui_tr(TXT_TOOLS_WAYPOINTS), wp_hint()); }
 // 1.5 (GitHub #75: "only a point and a line"): an arrow with a head, the four points of the compass, the distance and
 // the bearing in large, where you are, and when you are there; the rose is drawn again only when what it shows changes
 static uint32_t wp_key = 0xFFFFFFFFu;
@@ -83,18 +84,18 @@ static void wp_card(const char *title, const char *big, const char *help, const 
 void waypt_draw(int full)
 {
 	char t[80], *p;
-	if (wp_v == 0) { if (full) { ui_screen_list()->row = wp_row; ui_screen_list()->count = 2 + waypts_count(); if (ui_screen_list()->selected >= ui_screen_list()->count) ui_screen_list()->selected = ui_screen_list()->count - 1; list_draw(ui_screen_list(), "Waypoints", wp_hint()); } else list_rows(ui_screen_list()); return; }
+	if (wp_v == 0) { if (full) { ui_screen_list()->row = wp_row; ui_screen_list()->count = 2 + waypts_count(); if (ui_screen_list()->selected >= ui_screen_list()->count) ui_screen_list()->selected = ui_screen_list()->count - 1; list_draw(ui_screen_list(), ui_tr(TXT_TOOLS_WAYPOINTS), wp_hint()); } else list_rows(ui_screen_list()); return; }
 	if (wp_v == 2) {
 		p = t; if (wp_neg) *p++ = '-'; p = put_s(p, wp_buf); put_s(p, "_");
 		gfx_clear(C_BG);
-		wp_card(wp_field ? "Longitude" : "Latitude", t, wp_field ? "Degrees, -180 to 180" : "Degrees, -90 to 90", wp_field ? "*: decimal point   #: E / W" : "*: decimal point   #: N / S");
-		gfx_text_c(&f_small, SAFE_W / 2, 208, wp_field ? "OK: save   Back: delete" : "OK: next   Back: delete", C_DIM, C_BG);
+		wp_card(wp_field ? ui_tr(TXT_NAV_LON) : ui_tr(TXT_NAV_LAT), t, wp_field ? ui_tr(TXT_WP_DEG_LON) : ui_tr(TXT_WP_DEG_LAT), wp_field ? ui_tr(TXT_WP_LON_HINT) : ui_tr(TXT_WP_LAT_HINT));
+		gfx_text_c(&f_small, SAFE_W / 2, 208, wp_field ? ui_tr(TXT_NUM_SAVE_HINT) : ui_tr(TXT_WP_NEXT_HINT), C_DIM, C_BG);
 		return;
 	}
 	if (wp_v == 3) {
 		p = put_s(t, wp_buf); put_s(p, "_");
 		gfx_clear(C_BG);
-		wp_card("Name", t, "0-9: letters (12 at most)", "Back: delete    OK: save");
+		wp_card(ui_tr(TXT_UI_NAME), t, ui_tr(TXT_CT_12_LETTERS), ui_tr(TXT_WP_NAME_HINT));
 		return;
 	}
 	const waypt_t *w = waypts_get(wp_i);
@@ -110,8 +111,8 @@ void waypt_draw(int full)
 		gfx_clear(C_BG);
 		app_title(w->name);
 		gfx_round(CARD_X, 50, CARD_W, 212, 14, C_CARD, C_BG);
-		gfx_text_c(&f_tiny, SAFE_W / 2, 270, "P1 P2: other   #: GO TO   0: rename", C_DIM, C_BG);
-		gfx_text_c(&f_tiny, SAFE_W / 2, 286, "OK twice: move it here   * twice: delete", C_DIM, C_BG);
+		gfx_text_c(&f_tiny, SAFE_W / 2, 270, ui_tr(TXT_WP_DETAIL_HINT), C_DIM, C_BG);
+		gfx_text_c(&f_tiny, SAFE_W / 2, 286, ui_tr(TXT_WP_MOVE_HINT), C_DIM, C_BG);
 		wp_key = 0xFFFFFFFFu;
 		p = put_coord(t, la, 0); p = put_s(p, "  "); put_coord(p, lo, 1);
 		gfx_text_box(&f_tiny, CARD_X + 4, 60, CARD_W - 8, 16, (CARD_W - 8 - gfx_text_w(&f_tiny, t)) / 2, 1, t, C_DIM, C_CARD);
@@ -119,28 +120,28 @@ void waypt_draw(int full)
 	if (key != wp_key) {					// the rose: north up, the arrow points at the waypoint
 		circle(cx, cy, 2 * r + 8, C_CARD, C_CARD);
 		for (int a = 0; a < 360; a += 6) { double t2 = a * M_PI_D / 180; gfx_fill(cx + (int)(r * m_sin(t2)), cy - (int)(r * m_cos(t2)), 2, 2, a % 90 ? C_SEP : C_DIM); }
-		gfx_text_c(&f_tiny, cx, cy - r + 5, "N", C_RED, C_CARD);
-		gfx_text_c(&f_tiny, cx, cy + r - 16, "S", C_DIM, C_CARD);
-		gfx_text_c(&f_tiny, cx + r - 9, cy - 6, "E", C_DIM, C_CARD);
-		gfx_text_c(&f_tiny, cx - r + 9, cy - 6, "W", C_DIM, C_CARD);
+		gfx_text_c(&f_tiny, cx, cy - r + 5, ui_tr(TXT_DIR_N), C_RED, C_CARD);
+		gfx_text_c(&f_tiny, cx, cy + r - 16, ui_tr(TXT_DIR_S), C_DIM, C_CARD);
+		gfx_text_c(&f_tiny, cx + r - 9, cy - 6, ui_tr(TXT_DIR_E), C_DIM, C_CARD);
+		gfx_text_c(&f_tiny, cx - r + 9, cy - 6, ui_tr(TXT_DIR_W), C_DIM, C_CARD);
 		if (course >= 0) { double t2 = course * M_PI_D / 180; line(cx, cy, cx + (int)((r - 10) * m_sin(t2)), cy - (int)((r - 10) * m_cos(t2)), 1, C_DIM); }
-		if (!fix) gfx_text_c(&f_small, cx, cy - 10, "Needs a GPS fix", C_DIM, C_CARD);
+		if (!fix) gfx_text_c(&f_small, cx, cy - 10, ui_tr(TXT_NAV_NEED_FIX), C_DIM, C_CARD);
 		else if (there) { circle(cx, cy, 34, C_GREEN, C_CARD); gfx_text_c(&f_small, cx, cy - 9, "OK", ink_on(C_GREEN), C_GREEN); }
 		else { wp_arrow(cx, cy, r, b, 4, C_GREEN); circle(cx, cy, 10, C_TEXT, C_CARD); }
 		wp_key = key;
 	}
 	// the figures, in panels (no flicker when they change)
-	if (!fix) put_s(t, "Waiting for the GPS");
-	else { p = put_dist_m(t, m); if (b >= 0) { p = put_s(p, "  "); p = put_u(p, (uint32_t)b, 1, ' '); p = put_s(p, " deg "); put_s(p, dir16(b)); } }
+	if (!fix) put_s(t, ui_tr(TXT_WP_WAIT_GPS));
+	else { p = put_dist_m(t, m); if (b >= 0) { p = put_s(p, "  "); p = put_u(p, (uint32_t)b, 1, ' '); p = put_s(p, ui_tr(TXT_WP_DEG)); put_s(p, dir16(b)); } }
 	// 1.8 (#208): "223.7 km   341 deg NNW" ran off the card in the medium type: the largest type that fits
 	const font_t *ft = !fix ? &f_small : gfx_text_w(&f_med, t) <= CARD_W - 12 ? &f_med : gfx_text_w(&f_small, t) <= CARD_W - 12 ? &f_small : &f_tiny;
 	gfx_text_box(ft, CARD_X + 4, 216, CARD_W - 8, 24, (CARD_W - 8 - gfx_text_w(ft, t)) / 2, ft == &f_med ? 0 : ft == &f_small ? 4 : 6, t, fix ? C_TEXT : C_DIM, C_CARD);
 	color_t c2 = C_DIM;
-	if (there) { put_s(t, ui_units() == 2 ? "You are there (within 100 ft)" : "You are there (within 30 m)"); c2 = C_GREEN; }
-	else if (fix) { p = put_s(t, "You "); p = put_coord(p, gps.lat_e5, 0); p = put_s(p, " "); put_coord(p, gps.lon_e5, 1); }
-	else put_s(t, "Outside, with a view of the sky");
+	if (there) { put_s(t, ui_units() == 2 ? ui_tr(TXT_WP_ARRIVE_FT) : ui_tr(TXT_WP_ARRIVE_M)); c2 = C_GREEN; }
+	else if (fix) { p = put_s(t, ui_tr(TXT_WP_YOU)); p = put_coord(p, gps.lat_e5, 0); p = put_s(p, " "); put_coord(p, gps.lon_e5, 1); }
+	else put_s(t, ui_tr(TXT_WP_OUTSIDE));
 	gfx_text_box(&f_tiny, CARD_X + 4, 242, CARD_W - 8, 16, (CARD_W - 8 - gfx_text_w(&f_tiny, t)) / 2, 2, t, c2, C_CARD);
-	if (there && !wp_there) ui_toast("You have arrived");
+	if (there && !wp_there) ui_toast(ui_tr(TXT_NAV_ARRIVAL));
 	wp_there = (uint8_t)(fix && m < 60 ? (there || wp_there) : 0);	// (again only after 60 m away)
 }
 static void wp_open(int i) { wp_i = i; wp_v = 1; wp_del_ms = wp_move_ms = 0; wp_there = 0; waypt_draw(1); }
@@ -170,16 +171,16 @@ void waypt_key(int k)
 		else if (k == K_HASH) wp_neg = !wp_neg;
 		else if (k == K_OK) {
 			int ok = 0; int32_t v = wp_parse(wp_buf, wp_neg, wp_field ? 18000000 : 9000000, &ok);
-			if (!ok) { ui_toast(wp_field ? "Longitude: -180 to 180" : "Latitude: -90 to 90"); return; }
+			if (!ok) { ui_toast(wp_field ? ui_tr(TXT_WP_LON_RANGE) : ui_tr(TXT_WP_LAT_RANGE)); return; }
 			if (!wp_field) { wp_lat = v; wp_field = 1; wp_buf[0] = 0; wp_neg = 0; }
 			else {
 				waypt_t w; memset(&w, 0, sizeof w); w.lat = wp_lat; w.lon = v;
-				if (!waypts_valid(w.lat, w.lon)) { ui_toast("Not a position"); return; }
+				if (!waypts_valid(w.lat, w.lon)) { ui_toast(ui_tr(TXT_WP_INVALID)); return; }
 				char *p = put_s(w.name, "Point "); put_u(p, (uint32_t)waypts_count() + 1, 1, ' ');
 				int i = waypts_add(&w);
-				if (i < 0) { ui_toast(waypts_count() >= WP_MAX ? "20 waypoints: delete one first" : "Not saved: flash busy"); return; }
+				if (i < 0) { ui_toast(waypts_count() >= WP_MAX ? ui_tr(TXT_WP_FULL) : ui_tr(TXT_WP_BUSY)); return; }
 				wp_i = i; wp_v = 3; strcpy(wp_buf, w.name); ui_name_multitap_reset();	// then its name
-				waypt_draw(1); ui_toast("Saved: now its name"); return;
+				waypt_draw(1); ui_toast(ui_tr(TXT_WP_SAVED_NAME)); return;
 			}
 		}
 		else return;
@@ -190,10 +191,10 @@ void waypt_key(int k)
 		if (k == K_OK) {
 			const waypt_t *o = waypts_get(wp_i); if (!o) { wp_v = 0; waypt_draw(1); return; }
 			waypt_t w = *o; int n = 0; while (wp_buf[n] == ' ') n++;
-			if (!wp_buf[n]) { ui_toast("Type a name"); return; }
+			if (!wp_buf[n]) { ui_toast(ui_tr(TXT_WP_ENTER_NAME)); return; }
 			memset(w.name, 0, sizeof w.name); strncpy(w.name, wp_buf + n, WP_NAME);
-			if (!waypts_set(wp_i, &w)) { ui_toast("Not saved: flash busy"); return; }
-			wp_open(wp_i); ui_toast("Saved"); return;
+			if (!waypts_set(wp_i, &w)) { ui_toast(ui_tr(TXT_WP_BUSY)); return; }
+			wp_open(wp_i); ui_toast(ui_tr(TXT_UI_SAVED)); return;
 		}
 		return;
 	}
@@ -205,18 +206,18 @@ void waypt_key(int k)
 		if (k == K_HASH) { nav_goto(2, w->name, w->lat, w->lon); return; }
 		if (k == K_0) { strcpy(wp_buf, w->name); ui_name_multitap_reset(); wp_v = 3; waypt_draw(1); return; }
 		if (k == K_STAR) {
-			if (!wp_del_ms) { wp_del_ms = 1; ui_toast("* again: delete it"); return; }
+			if (!wp_del_ms) { wp_del_ms = 1; ui_toast(ui_tr(TXT_WP_DELETE_CONFIRM)); return; }
 			wp_del_ms = 0;
-			if (!waypts_del(wp_i)) { ui_toast("Not saved: flash busy"); return; }
-			wp_v = 0; wp_list(wp_i + 2 < 2 + waypts_count() ? wp_i + 2 : 1 + waypts_count()); ui_toast("Deleted"); return;
+			if (!waypts_del(wp_i)) { ui_toast(ui_tr(TXT_WP_BUSY)); return; }
+			wp_v = 0; wp_list(wp_i + 2 < 2 + waypts_count() ? wp_i + 2 : 1 + waypts_count()); ui_toast(ui_tr(TXT_UI_DELETED)); return;
 		}
 		if (k == K_OK) {
-			if (!gps.fix) { ui_toast("No GPS fix yet"); return; }
-			if (!wp_move_ms) { wp_move_ms = 1; ui_toast("OK again: move it to where you are"); return; }
+			if (!gps.fix) { ui_toast(ui_tr(TXT_WP_NO_FIX)); return; }
+			if (!wp_move_ms) { wp_move_ms = 1; ui_toast(ui_tr(TXT_WP_MOVE_CONFIRM)); return; }
 			wp_move_ms = 0;
 			waypt_t m = *w; gps_best(&m.lat, &m.lon);
-			if (!waypts_set(wp_i, &m)) { ui_toast("Not saved: flash busy"); return; }
-			wp_open(wp_i); ui_toast(gps.avg_n >= 10 ? "Moved here (averaged)" : "Moved here"); return;
+			if (!waypts_set(wp_i, &m)) { ui_toast(ui_tr(TXT_WP_BUSY)); return; }
+			wp_open(wp_i); ui_toast(gps.avg_n >= 10 ? ui_tr(TXT_WP_MOVED_AVG) : ui_tr(TXT_WP_MOVED)); return;
 		}
 		return;
 	}
@@ -226,14 +227,14 @@ void waypt_key(int k)
 	int pi = ui_screen_list()->selected - 2;
 	if (k == K_OK) {
 		if (ui_screen_list()->selected == 0) {
-			if (!gps.fix) { ui_toast("No GPS fix yet"); return; }
+			if (!gps.fix) { ui_toast(ui_tr(TXT_WP_NO_FIX)); return; }
 			waypt_t w; memset(&w, 0, sizeof w); gps_best(&w.lat, &w.lon);
 			char *p = put_s(w.name, "Point "); put_u(p, (uint32_t)waypts_count() + 1, 1, ' ');
 			int i = waypts_add(&w);
-			if (i < 0) { ui_toast(waypts_count() >= WP_MAX ? "20 waypoints: delete one first" : "Not saved: flash busy"); return; }
-			wp_list(i + 2); ui_toast(gps.avg_n >= 10 ? "Saved here (averaged)   0: name it" : "Saved here   0: name it"); return;
+			if (i < 0) { ui_toast(waypts_count() >= WP_MAX ? ui_tr(TXT_WP_FULL) : ui_tr(TXT_WP_BUSY)); return; }
+			wp_list(i + 2); ui_toast(gps.avg_n >= 10 ? ui_tr(TXT_WP_SAVED_AVG) : ui_tr(TXT_WP_SAVED_HERE)); return;
 		}
-		if (ui_screen_list()->selected == 1) { if (waypts_count() >= WP_MAX) { ui_toast("20 waypoints: delete one first"); return; } wp_type_start(); return; }
+		if (ui_screen_list()->selected == 1) { if (waypts_count() >= WP_MAX) { ui_toast(ui_tr(TXT_WP_FULL)); return; } wp_type_start(); return; }
 		wp_open(pi); return;
 	}
 	if (pi < 0 || !waypts_get(pi)) return;
@@ -242,8 +243,8 @@ void waypt_key(int k)
 	if (k == K_STAR) {
 		if (!wp_del_ms) { wp_del_ms = 1; list_hint(ui_screen_list(), wp_hint()); return; }
 		wp_del_ms = 0;
-		if (!waypts_del(pi)) { ui_toast("Not saved: flash busy"); return; }
-		wp_list(ui_screen_list()->selected < 2 + waypts_count() ? ui_screen_list()->selected : 1 + waypts_count()); ui_toast("Deleted"); return;
+		if (!waypts_del(pi)) { ui_toast(ui_tr(TXT_WP_BUSY)); return; }
+		wp_list(ui_screen_list()->selected < 2 + waypts_count() ? ui_screen_list()->selected : 1 + waypts_count()); ui_toast(ui_tr(TXT_UI_DELETED)); return;
 	}
 }
 int waypt_back(void)		// Back inside the app: typing deletes, then out to the list
@@ -272,7 +273,7 @@ void sleep11_tick(uint32_t ms)
 	if (!sleep_left_ms) return;
 	uint32_t was = sleep_left_ms;
 	sleep_left_ms = sleep_left_ms > ms ? sleep_left_ms - ms : 1;
-	if (was > 60000 && sleep_left_ms <= 60000) ui_toast("Sleep: off in 1 minute");
+	if (was > 60000 && sleep_left_ms <= 60000) ui_toast(ui_tr(TXT_SLEEP_LAST_MIN));
 }
 int ui_sleep_due(void) { return sleep_left_ms == 1; }
 
@@ -289,7 +290,7 @@ void pass_alarm_tick(uint32_t ms)
 		double r = passes[i].rise_jd;
 		if (r > now && r - now <= lead && pa_said[i] != r && passes[i].max_el >= 10.0) {
 			pa_said[i] = r;
-			char t2[80], *p = put_s(t2, satdefs[i].name); p = put_s(p, " pass in "); put_u(p, (uint32_t)((r - now) * 1440.0 + 0.5), 1, ' '); p = t2 + strlen(t2); put_s(p, " min");
+			char t2[80], *p = put_s(t2, satdefs[i].name); p = put_s(p, ui_tr(TXT_SAT_ALARM_PASS)); put_u(p, (uint32_t)((r - now) * 1440.0 + 0.5), 1, ' '); p = t2 + strlen(t2); put_s(p, " min");
 			backlight(1); ui_toast(t2); beep_tone(880, 120); beep_tone(0, 60); beep_tone(1175, 160); beep_done();
 		}
 	}
@@ -300,24 +301,24 @@ static uint32_t tr_clear_ms = 999999;
 void trackapp_draw(void)
 {
 	char t[80], *p;
-	app_title("GPS track");
+	app_title(ui_tr(TXT_TRACK_TITLE));
 	gfx_round(CARD_X, 56, CARD_W, 150, 14, C_CARD, C_BG);
 	uint32_t ev = track_every();
-	p = put_s(t, ev ? "Logging every " : "Not logging");
+	p = put_s(t, ev ? ui_tr(TXT_TRACK_LOG_EVERY) : ui_tr(TXT_TRACK_NOT_LOG));
 	if (ev) { if (ev >= 60) { p = put_u(p, ev / 60, 1, ' '); put_s(p, " min"); } else { p = put_u(p, ev, 1, ' '); put_s(p, " s"); } }
 	gfx_text(&f_small, 16, 66, t, ev ? C_GREEN : C_DIM, C_CARD);
-	p = put_u(t, track_points(), 1, ' '); put_s(p, " points saved");
+	p = put_u(t, track_points(), 1, ' '); put_s(p, ui_tr(TXT_TRACK_POINTS));
 	gfx_text(&f_med, 16, 96, t, C_TEXT, C_CARD);
-	gfx_text(&f_small, 16, 130, gps.fix ? "GPS: fix" : "GPS: no fix yet", gps.fix ? C_GREEN : C_ORANGE, C_CARD);
-	gfx_text(&f_tiny, 16, 160, "GPX file: on the cable, at", C_DIM, C_CARD);
-	gfx_text(&f_tiny, 16, 178, "wavexradio.com/dm32 > Track", C_DIM, C_CARD);
-	gfx_text_c(&f_tiny, SAFE_W / 2, 262, "OK: start / stop   * twice: clear", C_DIM, C_BG);
-	gfx_text_c(&f_tiny, SAFE_W / 2, 278, "Settings > Scan & more: how often", C_DIM, C_BG);
+	gfx_text(&f_small, 16, 130, gps.fix ? ui_tr(TXT_TRACK_GPS_FIX) : ui_tr(TXT_TRACK_GPS_NO_FIX), gps.fix ? C_GREEN : C_ORANGE, C_CARD);
+	gfx_text(&f_tiny, 16, 160, ui_tr(TXT_TRACK_GPX), C_DIM, C_CARD);
+	gfx_text(&f_tiny, 16, 178, ui_tr(TXT_TRACK_URL), C_DIM, C_CARD);
+	gfx_text_c(&f_tiny, SAFE_W / 2, 262, ui_tr(TXT_TRACK_HINT), C_DIM, C_BG);
+	gfx_text_c(&f_tiny, SAFE_W / 2, 278, ui_tr(TXT_TRACK_SETTING), C_DIM, C_BG);
 }
 void trackapp_key(int k)
 {
 	if (k == K_OK) { ui_setting(SET_TRACK)->v = track_every() ? 0 : (ui_setting(SET_TRACK)->v ? ui_setting(SET_TRACK)->v : 2); if (!track_every() && !ui_setting(SET_TRACK)->v) ui_setting(SET_TRACK)->v = 2; settings_apply(SET_TRACK); trackapp_draw(); return; }
-	if (k == K_STAR) { if (tr_clear_ms < 2000) { track_clear(); ui_toast("Track cleared"); trackapp_draw(); tr_clear_ms = 999999; } else { tr_clear_ms = 0; ui_toast("Press * again to clear"); } }
+	if (k == K_STAR) { if (tr_clear_ms < 2000) { track_clear(); ui_toast(ui_tr(TXT_TRACK_CLEARED)); trackapp_draw(); tr_clear_ms = 999999; } else { tr_clear_ms = 0; ui_toast(ui_tr(TXT_TRACK_CLEAR_AGAIN)); } }
 }
 
 

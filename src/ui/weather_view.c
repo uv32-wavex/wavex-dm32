@@ -22,6 +22,7 @@
 #include "gps.h"
 #include "icons.h"
 #include "list.h"
+#include "language.h"
 #include "mini.h"
 #include "overlay.h"
 #include "preferences.h"
@@ -54,22 +55,106 @@ static const same_msg_t *wx_alert_msg(void) { return wx_cur_age < 15u * 60000u &
 static char *put_code(char *p, uint32_t v) { return put_u(p, v, 6, '0'); }
 static char *wx_put_when(char *p, const same_msg_t *m)	// "14:05 UTC for 0:30"
 {
-	p = put_u(p, m->hh, 2, '0'); *p++ = ':'; p = put_u(p, m->mm, 2, '0'); p = put_s(p, " UTC, for ");
+	p = put_u(p, m->hh, 2, '0'); *p++ = ':'; p = put_u(p, m->mm, 2, '0'); p = put_s(p, ui_tr(TXT_WX_UTC_FOR));
 	p = put_u(p, m->dur_min / 60, 1, ' '); *p++ = ':'; return put_u(p, m->dur_min % 60, 2, '0');
 }
 static char *wx_put_where(char *p, const same_msg_t *m, int mine)	// "036047 +2" / "your area"
 {
-	if (mine && wx_ncodes()) return put_s(p, "your area");
+	if (mine && wx_ncodes()) return put_s(p, ui_tr(TXT_WX_YOUR_AREA));
 	p = put_code(p, m->loc[0]);
 	if (m->nloc_sent > 1) { p = put_s(p, " +"); p = put_u(p, m->nloc_sent - 1, 1, ' '); }
 	return p;
 }
+// Keep the SAME event codes and severity in the decoder. Translate only what is shown.
+static const char *wx_event_name(const char *code)
+{
+    static const struct { char code[4]; ui_text_id_t id; } names[] = {
+        { "EAN", TXT_SAME_EAN },
+        { "EAT", TXT_SAME_EAT },
+        { "NIC", TXT_SAME_NIC },
+        { "NPT", TXT_SAME_NPT },
+        { "RMT", TXT_SAME_RMT },
+        { "RWT", TXT_SAME_RWT },
+        { "ADR", TXT_SAME_ADR },
+        { "DMO", TXT_SAME_DMO },
+        { "NMN", TXT_SAME_NMN },
+        { "AVW", TXT_SAME_AVW },
+        { "AVA", TXT_SAME_AVA },
+        { "BZW", TXT_SAME_BZW },
+        { "BLU", TXT_SAME_BLU },
+        { "CAE", TXT_SAME_CAE },
+        { "CDW", TXT_SAME_CDW },
+        { "CEM", TXT_SAME_CEM },
+        { "CFW", TXT_SAME_CFW },
+        { "CFA", TXT_SAME_CFA },
+        { "DSW", TXT_SAME_DSW },
+        { "EQW", TXT_SAME_EQW },
+        { "EVI", TXT_SAME_EVI },
+        { "EWW", TXT_SAME_EWW },
+        { "FRW", TXT_SAME_FRW },
+        { "FFW", TXT_SAME_FFW },
+        { "FFA", TXT_SAME_FFA },
+        { "FFS", TXT_SAME_FFS },
+        { "FLW", TXT_SAME_FLW },
+        { "FLA", TXT_SAME_FLA },
+        { "FLS", TXT_SAME_FLS },
+        { "HMW", TXT_SAME_HMW },
+        { "HWW", TXT_SAME_HWW },
+        { "HWA", TXT_SAME_HWA },
+        { "HUW", TXT_SAME_HUW },
+        { "HUA", TXT_SAME_HUA },
+        { "HLS", TXT_SAME_HLS },
+        { "LEW", TXT_SAME_LEW },
+        { "LAE", TXT_SAME_LAE },
+        { "MEP", TXT_SAME_MEP },
+        { "TOE", TXT_SAME_TOE },
+        { "NUW", TXT_SAME_NUW },
+        { "RHW", TXT_SAME_RHW },
+        { "SVR", TXT_SAME_SVR },
+        { "SVA", TXT_SAME_SVA },
+        { "SVS", TXT_SAME_SVS },
+        { "SPW", TXT_SAME_SPW },
+        { "SMW", TXT_SAME_SMW },
+        { "SPS", TXT_SAME_SPS },
+        { "SSA", TXT_SAME_SSA },
+        { "SSW", TXT_SAME_SSW },
+        { "TOR", TXT_SAME_TOR },
+        { "TOA", TXT_SAME_TOA },
+        { "TRW", TXT_SAME_TRW },
+        { "TRA", TXT_SAME_TRA },
+        { "TSW", TXT_SAME_TSW },
+        { "TSA", TXT_SAME_TSA },
+        { "VOW", TXT_SAME_VOW },
+        { "WSW", TXT_SAME_WSW },
+        { "WSA", TXT_SAME_WSA },
+        { "EWA", TXT_SAME_EWA },
+        { "FSW", TXT_SAME_FSW },
+        { "FZW", TXT_SAME_FZW },
+        { "SQW", TXT_SAME_SQW },
+        { "WFW", TXT_SAME_WFW },
+        { "WFA", TXT_SAME_WFA },
+    };
+    for (unsigned i = 0; i < sizeof names / sizeof names[0]; i++)
+        if (!memcmp(code, names[i].code, 3)) return ui_tr(names[i].id);
+    return same_event_name(code);
+}
+static const char *wx_org_name(const char *code)
+{
+    static const struct { char code[4]; ui_text_id_t id; } names[] = {
+        { "WXR", TXT_SAME_ORG_WXR },
+        { "CIV", TXT_SAME_ORG_CIV },
+        { "EAS", TXT_SAME_ORG_EAS },
+        { "PEP", TXT_SAME_ORG_PEP },
+    };
+    for (unsigned i = 0; i < sizeof names / sizeof names[0]; i++)
+        if (!memcmp(code, names[i].code, 3)) return ui_tr(names[i].id);
+    return same_org_name(code);
+}
 static int wx_lines(const char *s, const font_t *f, int y, color_t c, color_t bg)	// centred, on two lines at the space that fits best; the next y
 {
-	char a[48]; int n = (int)strlen(s), best = -1, bw = 9999;
-	if (n > 47) n = 47;
+	char a[96]; int n = utf8_prefix_len(s, sizeof a - 1), best = -1, bw = 9999;
 	memcpy(a, s, (size_t)n); a[n] = 0;
-	int lh = f == &f_big ? 32 : f == &f_small ? 20 : 24;
+	int lh = f == &f_big ? 32 : f == &f_small ? 20 : f == &f_tiny ? 16 : 24;
 	if (gfx_text_w(f, a) <= 196) { gfx_text_c(f, SAFE_W / 2, y, a, c, bg); return y + lh + 2; }
 	for (int i = 1; i < n; i++) {		// the break that makes the wider line narrowest
 		if (a[i] != ' ') continue;
@@ -77,7 +162,11 @@ static int wx_lines(const char *s, const font_t *f, int y, color_t c, color_t bg
 		int w = w1 > w2 ? w1 : w2;
 		if (w < bw) { bw = w; best = i; }
 	}
-	if (best < 0 || bw > 196) return f == &f_small ? (gfx_text_c(f, SAFE_W / 2, y, a, c, bg), y + 24) : wx_lines(s, &f_small, y, c, bg);	// too wide: the smaller font
+	if (best < 0 || bw > 196) {
+		if (f != &f_small && f != &f_tiny) return wx_lines(s, &f_small, y, c, bg);
+		if (f == &f_small && ui_language_get() != UI_LANG_EN) return wx_lines(s, &f_tiny, y, c, bg);
+		text_fit(f, 12, y, a, c, bg, SAFE_W - 24); return y + lh + 4;
+	}	// too wide: the smaller font
 	a[best] = 0;
 	gfx_text_c(f, SAFE_W / 2, y, a, c, bg); gfx_text_c(f, SAFE_W / 2, y + lh, a + best + 1, c, bg);
 	return y + 2 * lh + 2;
@@ -85,26 +174,26 @@ static int wx_lines(const char *s, const font_t *f, int y, color_t c, color_t bg
 // an alert in full, on a card or on the alert screen: what, from whom, when, where, the sender
 static void wx_alert_body(const same_msg_t *m, int mine, int y, color_t fg, color_t bg)
 {
-	char t[48], *p;
-	const char *nm = same_event_name(m->ev);
+	char t[80], *p;
+	const char *nm = wx_event_name(m->ev);
 	if (!nm) { p = put_s(t, "SAME "); put_s(p, m->ev); nm = t; }
 	y = wx_lines(nm, &f_med, y, fg, bg);
-	const char *o = same_org_name(m->org);
-	gfx_text_c(&f_small, SAFE_W / 2, y, o[0] ? o : m->org, fg, bg); y += 22;
+	const char *o = wx_org_name(m->org);
+	gfx_text_c(gfx_text_w(&f_small, o[0] ? o : m->org) > 204 ? &f_tiny : &f_small, SAFE_W / 2, y, o[0] ? o : m->org, fg, bg); y += 22;
 	*wx_put_when(t, m) = 0; gfx_text_c(&f_small, SAFE_W / 2, y, t, fg, bg); y += 22;
-	p = put_s(t, mine && wx_ncodes() ? "For your area" : m->nloc_sent == 1 ? "Area " : "Areas ");
+	p = put_s(t, mine && wx_ncodes() ? ui_tr(TXT_WX_FOR_AREA) : m->nloc_sent == 1 ? ui_tr(TXT_WX_AREA) : ui_tr(TXT_WX_AREAS));
 	if (!(mine && wx_ncodes())) for (int i = 0; i < m->nloc && i < 3; i++) { if (i) *p++ = ' '; p = put_code(p, m->loc[i]); }
 	if (m->nloc_sent > 3 && !(mine && wx_ncodes())) { p = put_s(p, " +"); p = put_u(p, m->nloc_sent - 3, 1, ' '); }
 	*p = 0; gfx_text_c(&f_tiny, SAFE_W / 2, y, t, fg, bg); y += 16;
-	p = put_s(t, "By "); put_s(p, m->sender); gfx_text_c(&f_tiny, SAFE_W / 2, y, t, fg, bg);
+	p = put_s(t, ui_tr(TXT_WX_BY)); put_s(p, m->sender); gfx_text_c(&f_tiny, SAFE_W / 2, y, t, fg, bg);
 }
 // ---- the pages ----
 static void wx_page_title(void)
 {
-	static const char *const nm[WXP_N] = { "Weather", "Weather alerts", "APRS weather", "Alert area" };
-	app_title(nm[wx_page]);
+	static const ui_text_id_t nm[WXP_N] = { TXT_VAL_WEATHER, TXT_WX_ALERTS, TXT_WX_APRS, TXT_WX_ALERT_AREA };
+	app_title(ui_tr(nm[wx_page]));
 	gfx_fill(0, 286, SAFE_W, 24, C_BG);
-	gfx_text_c(&f_tiny, SAFE_W / 2, 290, "P1 P2: NOAA, alerts, APRS, area", C_DIM, C_BG);
+	gfx_text_c(&f_tiny, SAFE_W / 2, 290, ui_tr(TXT_WX_PAGE_HINT), C_DIM, C_BG);
 }
 static int wx_listening(int i) { return rv.hz == zone_chan(0, WX_FIRST + i)->rx; }
 static void wx_noaa_row(int i)
@@ -132,39 +221,41 @@ static void wx_noaa_draw(int full)
 	if (full) {
 		gfx_round(CARD_X, 50, CARD_W, 7 * 28 + 8, 12, C_CARD, C_BG);
 		gfx_fill(0, 258, SAFE_W, 28, C_BG);
-		gfx_text_c(&f_tiny, SAFE_W / 2, 262, "OK: listen   Up Dn: change", C_DIM, C_BG);
+		gfx_text_c(&f_tiny, SAFE_W / 2, 262, ui_tr(TXT_WX_LISTEN_HINT), C_DIM, C_BG);
 	}
 	for (int i = 0; i < 7; i++) wx_noaa_row(i);
 }
 static void wx_alerts_draw(int full)
 {
-	char t[48], *p;
+	char t[80], *p;
 	if (wx_detail) {
 		gfx_round(CARD_X, 52, CARD_W, 200, 14, C_CARD, C_BG);
 		const same_msg_t *m = &wx_hist[wx_i];
 		wx_alert_body(m, wx_hist_mine[wx_i], 62, wx_hist_mine[wx_i] ? wx_level_col(same_event_level(m->ev)) : C_DIM, C_CARD);
 		gfx_fill(0, 258, SAFE_W, 28, C_BG);
-		gfx_text_c(&f_tiny, SAFE_W / 2, 262, "Back: the list", C_DIM, C_BG);
+		gfx_text_c(&f_tiny, SAFE_W / 2, 262, ui_tr(TXT_PAGER_BACK_LIST), C_DIM, C_BG);
 		return;
 	}
 	(void)full;
 	gfx_fill(0, 50, SAFE_W, 236, C_BG);
-	if (!wx_hist_n) { empty_card_at(LIST_Y, IC_WEATHER, C_ORANGE, "No alerts yet", "SAME headers heard on NOAA", "show here"); }
+	if (!wx_hist_n) { empty_card_at(LIST_Y, IC_WEATHER, C_ORANGE, ui_tr(TXT_WX_NO_ALERTS), ui_tr(TXT_WX_HEADERS), ui_tr(TXT_WX_SHOW_HERE)); }
 	for (int i = 0; i < wx_hist_n && i < 5; i++) {
 		const same_msg_t *m = &wx_hist[i];
 		int y = 52 + i * 41, sel = i == wx_i;
 		color_t bg = sel ? C_SELBG : C_CARD;
 		gfx_round(CARD_X, y, CARD_W, 39, 10, bg, C_BG);
-		const char *nm = same_event_name(m->ev);
+		const char *nm = wx_event_name(m->ev);
 		if (!nm) { p = put_s(t, "SAME "); put_s(p, m->ev); nm = t; }
-		gfx_text(gfx_text_w(&f_small, nm) > 190 ? &f_tiny : &f_small, 16, y + 2, nm, SEL_TX(wx_hist_mine[i] ? wx_level_col(same_event_level(m->ev)) : C_DIM, sel), bg);	// (a long name smaller)
+		if (ui_language_get() != UI_LANG_EN && gfx_text_w(&f_tiny, nm) > 188)
+            text_fit(&f_tiny, 16, y + 2, nm, SEL_TX(wx_hist_mine[i] ? wx_level_col(same_event_level(m->ev)) : C_DIM, sel), bg, 204);
+        else gfx_text(gfx_text_w(&f_small, nm) > 190 ? &f_tiny : &f_small, 16, y + 2, nm, SEL_TX(wx_hist_mine[i] ? wx_level_col(same_event_level(m->ev)) : C_DIM, sel), bg);	// (a long name smaller)
 		p = wx_put_when(t, m); p = put_s(p, "  ");
-		p = wx_hist_mine[i] ? wx_put_where(p, m, 1) : put_s(p, "not your area");
+		p = wx_hist_mine[i] ? wx_put_where(p, m, 1) : put_s(p, ui_tr(TXT_WX_OTHER_AREA));
 		*p = 0;
 		gfx_text(&f_tiny, 16, y + 22, t, SEL_TX(C_DIM, sel), bg);
 	}
 	gfx_fill(0, 258, SAFE_W, 28, C_BG);
-	if (wx_hist_n) gfx_text_c(&f_tiny, SAFE_W / 2, 262, "OK: the alert in full", C_DIM, C_BG);
+	if (wx_hist_n) gfx_text_c(&f_tiny, SAFE_W / 2, 262, ui_tr(TXT_WX_ALERT_FULL), C_DIM, C_BG);
 }
 static int wx_aprs_list(int16_t *out)	// the APRS weather stations, nearest first; how many
 {
@@ -189,7 +280,7 @@ static void wx_aprs_draw(int full)
 	int32_t la = gps.fix ? gps.lat_e5 : saved.last_lat, lo = gps.fix ? gps.lon_e5 : saved.last_lon;
 	(void)full;
 	gfx_fill(0, 50, SAFE_W, 236, C_BG);
-	if (!n) { char lt[32]; p = put_s(lt, "Listening on "); put_freq(p, radio_aprs_hz(), 3); empty_card_at(LIST_Y, IC_WEATHER, C_CYAN, "No APRS weather yet", lt, 0); }
+	if (!n) { char lt[32]; p = put_s(lt, ui_tr(TXT_WX_LISTENING)); put_freq(p, radio_aprs_hz(), 3); empty_card_at(LIST_Y, IC_WEATHER, C_CYAN, ui_tr(TXT_WX_NO_APRS), lt, 0); }
 	if (wx_i >= n) wx_i = (uint8_t)(n ? n - 1 : 0);
 	int top = wx_i >= 5 ? wx_i - 4 : 0;
 	for (int r = 0; r < 5 && top + r < n; r++) {
@@ -213,16 +304,16 @@ static void wx_aprs_draw(int full)
 		}
 		if (s->wx_hum >= 0) { p = put_u(p, (uint32_t)s->wx_hum, 1, ' '); p = put_s(p, "%  "); }
 		if (s->wx_wind != 255) {
-			static const char *const c8[8] = { "N", "NE", "E", "SE", "S", "SW", "W", "NW" };
-			if (!s->wx_wind) p = put_s(p, "calm  ");
-			else { if (s->wx_dir >= 0) { p = put_s(p, c8[((s->wx_dir + 22) % 360) / 45]); *p++ = ' '; } p = put_speed(p, (uint32_t)s->wx_wind * 10); p = put_s(p, "  "); }
+			static const ui_text_id_t c8[8] = { TXT_DIR_N, TXT_DIR_NE, TXT_DIR_E, TXT_DIR_SE, TXT_DIR_S, TXT_DIR_SW, TXT_DIR_W, TXT_DIR_NW };
+			if (!s->wx_wind) p = put_s(p, ui_tr(TXT_WX_CALM));
+			else { if (s->wx_dir >= 0) { p = put_s(p, ui_tr(c8[((s->wx_dir + 22) % 360) / 45])); *p++ = ' '; } p = put_speed(p, (uint32_t)s->wx_wind * 10); p = put_s(p, "  "); }
 		}
 		if (s->wx_press > 0) { p = put_u(p, (uint32_t)(s->wx_press + 5) / 10, 1, ' '); p = put_s(p, " hPa"); }
 		*p = 0;
-		gfx_text(&f_tiny, 16, y + 22, t[0] ? t : "weather station", SEL_TX(C_DIM, sel), bg);
+		gfx_text(&f_tiny, 16, y + 22, t[0] ? t : ui_tr(TXT_WX_STATION), SEL_TX(C_DIM, sel), bg);
 	}
 	gfx_fill(0, 258, SAFE_W, 28, C_BG);
-	if (n) gfx_text_c(&f_tiny, SAFE_W / 2, 262, "OK: its APRS card", C_DIM, C_BG);
+	if (n) gfx_text_c(&f_tiny, SAFE_W / 2, 262, ui_tr(TXT_WX_APRS_CARD), C_DIM, C_BG);
 }
 static void wx_area_draw(int full)
 {
@@ -234,18 +325,18 @@ static void wx_area_draw(int full)
 		int y = 56 + k * 30, sel = k == wx_i;
 		color_t bg = sel ? C_SELBG : C_CARD;
 		gfx_fill(10, y, 200, 29, bg);
-		char *p = put_s(t, "Code "); put_u(p, (uint32_t)k + 1, 1, ' ');
+		char *p = put_s(t, ui_tr(TXT_WX_CODE)); put_u(p, (uint32_t)k + 1, 1, ' ');
 		gfx_text(&f_small, 16, y + 5, t, SEL_TX(C_DIM, sel), bg);
 		if (sel && wx_edit_n) { memcpy(t, wx_edit, wx_edit_n); for (int i = wx_edit_n; i < 6; i++) t[i] = '_'; t[6] = 0; gfx_text_r(&f_med, 204, y + 2, t, SEL_TX(C_ORANGE, sel), bg); }
 		else if (wx_code(k)) { *put_code(t, wx_code(k)) = 0; gfx_text_r(&f_med, 204, y + 2, t, SEL_TX(C_TEXT, sel), bg); }
-		else gfx_text_r(&f_small, 204, y + 5, "none", SEL_TX(C_DIM, sel), bg);
+		else gfx_text_r(&f_small, 204, y + 5, ui_tr(TXT_DIAG_NONE), SEL_TX(C_DIM, sel), bg);
 	}
 	int y = 56 + WX_CODES * 30 + 12;
-	gfx_text_c(&f_small, SAFE_W / 2, y, wx_ncodes() ? "Only these sound" : "None: every alert sounds", wx_ncodes() ? C_GREEN : C_DIM, C_BG);
-	gfx_text_c(&f_tiny, SAFE_W / 2, y + 24, "Your county's 6-digit SAME code:", C_DIM, C_BG);
+	gfx_text_c(&f_small, SAFE_W / 2, y, wx_ncodes() ? ui_tr(TXT_WX_ONLY_CODES) : ui_tr(TXT_WX_ALL_CODES), wx_ncodes() ? C_GREEN : C_DIM, C_BG);
+	gfx_text_c(&f_tiny, SAFE_W / 2, y + 24, ui_tr(TXT_WX_COUNTY), C_DIM, C_BG);
 	gfx_text_c(&f_tiny, SAFE_W / 2, y + 40, "weather.gov/nwr/counties", C_DIM, C_BG);
 	gfx_fill(0, 258, SAFE_W, 28, C_BG);
-	gfx_text_c(&f_tiny, SAFE_W / 2, 262, "0-9: type   *: delete   #: clear", C_DIM, C_BG);
+	gfx_text_c(&f_tiny, SAFE_W / 2, 262, ui_tr(TXT_WX_CODE_HINT), C_DIM, C_BG);
 }
 void weather_draw(void)
 {
@@ -257,7 +348,7 @@ void weather_draw(void)
 }
 void weather_open(void)
 {
-	ui_toast("Finding your station...");
+	ui_toast(ui_tr(TXT_WX_FIND_STATION));
 	int best = 0;
 	for (int i = 0; i < 7; i++) {
 		wx_dbm[i] = (int16_t)radio_measure(zone_chan(0, WX_FIRST + i)->rx);
@@ -290,7 +381,7 @@ void weather_key(int k)
 		if (k == K_UP || k == K_DOWN) { wx_i = (uint8_t)((wx_i + (k == K_DOWN ? 1 : WX_CODES - 1)) % WX_CODES); wx_edit_n = 0; }
 		else if (k >= K_0 && k <= K_9 && wx_edit_n < 6) {
 			wx_edit[wx_edit_n++] = (char)('0' + (k - K_0));
-			if (wx_edit_n == 6) { uint32_t v = 0; for (int i = 0; i < 6; i++) v = v * 10 + (uint32_t)(wx_edit[i] - '0'); wx_set_code(wx_i, v); wx_edit_n = 0; ui_toast("Code kept"); }
+			if (wx_edit_n == 6) { uint32_t v = 0; for (int i = 0; i < 6; i++) v = v * 10 + (uint32_t)(wx_edit[i] - '0'); wx_set_code(wx_i, v); wx_edit_n = 0; ui_toast(ui_tr(TXT_WX_CODE_SAVED)); }
 		}
 		else if (k == K_STAR) { if (wx_edit_n) wx_edit_n--; }
 		else if (k == K_HASH) { wx_set_code(wx_i, 0); wx_edit_n = 0; }
@@ -345,18 +436,18 @@ void weather_alert_draw(void)
 		wx_alert_body(m, wx_hist_mine[0], 92, C_WHITE, c);
 		char t[48], *p = put_s(t, "NOAA "); p = put_freq(p, radio_wx_alert_hz(), 3);
 		gfx_text_c(&f_tiny, SAFE_W / 2, 242, t, C_WHITE, c);
-		gfx_text_c(&f_tiny, SAFE_W / 2, 270, "Listening now. Any key: back", C_DIM, C_BG);
+		gfx_text_c(&f_tiny, SAFE_W / 2, 270, ui_tr(TXT_WX_ALERT_BACK), C_DIM, C_BG);
 		return;
 	}
 	gfx_clear(C_BG);
 	gfx_round(CARD_X, 40, CARD_W, 210, 18, C_ORANGE, C_BG);
 	gfx_icon(SAFE_W / 2 - 15, 56, icons[IC_WEATHER], ICON_SIZE, C_WHITE, C_ORANGE);
-	gfx_text_c(&f_big, SAFE_W / 2, 100, "WEATHER", C_WHITE, C_ORANGE);
-	gfx_text_c(&f_big, SAFE_W / 2, 134, "ALERT", C_WHITE, C_ORANGE);
+	gfx_text_c(&f_big, SAFE_W / 2, 100, ui_tr(TXT_WX_BIG_WEATHER), C_WHITE, C_ORANGE);
+	gfx_text_c(&f_big, SAFE_W / 2, 134, ui_tr(TXT_WX_BIG_ALERT), C_WHITE, C_ORANGE);
 	char t[80], *p = put_s(t, "NOAA "); p = put_freq(p, radio_wx_alert_hz(), 3);
 	gfx_text_c(&f_small, SAFE_W / 2, 178, t, C_WHITE, C_ORANGE);
-	gfx_text_c(&f_small, SAFE_W / 2, 204, "1050 Hz alert tone heard", C_WHITE, C_ORANGE);
-	gfx_text_c(&f_tiny, SAFE_W / 2, 270, "Listening now. Any key: back", C_DIM, C_BG);
+	gfx_text_c(&f_small, SAFE_W / 2, 204, ui_tr(TXT_WX_ALERT_TONE), C_WHITE, C_ORANGE);
+	gfx_text_c(&f_tiny, SAFE_W / 2, 270, ui_tr(TXT_WX_ALERT_BACK), C_DIM, C_BG);
 }
 void weather_alert_tick(uint32_t ms)
 {

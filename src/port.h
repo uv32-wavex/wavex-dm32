@@ -9,7 +9,6 @@
 #pragma once
 #include <stdint.h>
 enum { PORT_PC, PORT_HOTSPOT, PORT_KISS, PORT_CAT, PORT_NMEA, PORT_NET, PORT_N };	// NET: PPP, the radio at 10.73.0.1 (net.h)	// NMEA: the GPS sentences out (maps, APRS programs)	// CAT: Kenwood TS-2000 style commands (hamlib, flrig)
-extern const char *const port_names[PORT_N];
 void port_init(void);
 void port_poll(void);			// every main loop pass
 int port_mode(void);

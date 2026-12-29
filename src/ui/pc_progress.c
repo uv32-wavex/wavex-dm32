@@ -7,6 +7,8 @@
 #include "icons.h"
 #include "mini.h"
 #include "ui.h"
+#include "draw.h"
+#include "language.h"
 
 // 1.3.1: what the PC is doing over the cable (the Channel Manager, the website's pages), on the whole screen: what it
 // is, a bar and "n of m", "Keep the cable in"; then a page that says it is done, for a few seconds or until a key.
@@ -35,31 +37,69 @@ static void pc_text_c(int y, const char *t, int big, color_t fg)	// centred, the
 }
 static void pc_bar(uint32_t done, uint32_t total)
 {
-	char t[24], *p;
+	char t[32], *p;
 	gfx_fill(0, 196, SAFE_W, 44, C_BG);
 	if (!total) return;
 	uint32_t w = done >= total ? 196u : 196u * done / total;
 	gfx_round(22, 198, 196, 14, 7, C_CARD, C_BG);
 	if (w >= 14) gfx_round(22, 198, (int)w, 14, 7, C_TEAL, C_CARD);
-	p = put_u(t, done, 1, ' '); p = put_s(p, " of "); put_u(p, total, 1, ' ');
+	p = put_u(t, done, 1, ' '); p = put_s(p, ui_tr(TXT_PC_COUNT_SEPARATOR)); put_u(p, total, 1, ' ');
 	gfx_text_c(&f_small, SAFE_W / 2, 218, t, C_DIM, C_BG);
+}
+// The original English status still controls icons, errors and expiry.
+static const char *pc_title_text(const char *title)
+{
+	static const ui_text_id_t ids[] = {
+		TXT_PC_READ_SETTINGS,
+		TXT_PC_WRITE_SETTINGS,
+		TXT_PC_SETTINGS_SAVED,
+		TXT_PC_SETTINGS_FAILED,
+		TXT_PC_WRITE_BOOT,
+		TXT_PC_BOOT_WRITTEN,
+		TXT_PC_WRITE_IDS,
+		TXT_PC_IDS_WRITTEN,
+		TXT_PC_WRITE_REPEATERS,
+		TXT_PC_REPEATERS_WRITTEN,
+		TXT_PC_WRITE_CHANNELS,
+		TXT_PC_CHANNELS_WRITTEN,
+		TXT_PC_READ_CHANNELS,
+		TXT_PC_CONTACTS_WRITTEN,
+		TXT_PC_READ_CONTACTS,
+		TXT_PC_WAYPOINTS_WRITTEN,
+		TXT_PC_READ_WAYPOINTS,
+		TXT_PC_READ_GPS_TRACK,
+		TXT_PC_SATELLITES_WRITTEN,
+		TXT_PC_WRITE_SATELLITES,
+		TXT_PC_READ_BOOT,
+		TXT_PC_READ_IDS,
+		TXT_PC_READ_REPEATERS,
+		TXT_PC_READ_SATELLITES,
+		TXT_PC_READ_ZONES,
+	};
+	for (unsigned i = 0; i < sizeof ids / sizeof ids[0]; i++)
+		if (!strcmp(title, ui_tr_english(ids[i]))) return ui_tr(ids[i]);
+	return title;
 }
 static void pc_progress_draw(uint32_t done, uint32_t total)
 {
 	color_t c = pc.finished ? (pc_has(pc.title, "failed") ? C_RED : C_GREEN) : C_TEAL;
-	char l1[48], *nl = 0; strcpy(l1, pc.title); for (char *q = l1; *q; q++) if (*q == '\n') { nl = q; *q = 0; break; }
+	char l1[80], *nl = 0;
+	const char *title = pc_title_text(pc.title);
+	int n = utf8_prefix_len(title, (int)sizeof l1 - 1);
+	memcpy(l1, title, n); l1[n] = 0;
+	for (char *q = l1; *q; q++) if (*q == '\n') { nl = q; *q = 0; break; }
 	gfx_fill(0, 0, SAFE_W, SAFE_H, C_BG);
 	status_bar();
-	gfx_text_c(&f_med, SAFE_W / 2, 34, pc.finished ? "PC link: done" : "PC link", C_DIM, C_BG);
+	gfx_text_c(&f_med, SAFE_W / 2, 34, pc.finished ? ui_tr(TXT_PC_DONE) : ui_tr(TXT_VAL_PC_LINK), C_DIM, C_BG);
 	gfx_round(83, 70, 54, 54, 14, c, C_BG);
 	gfx_icon(95, 82, icons[pc_icon(pc.title)], ICON_SIZE, C_WHITE, c);
 	pc_text_c(136, l1, 1, C_TEXT);
 	if (nl) pc_text_c(170, nl + 1, 0, pc.finished ? C_GREEN : C_TEXT);
 	if (!pc.finished) {
 		pc_bar(done, total);
-		gfx_text_c(&f_small, SAFE_W / 2, 262, "Keep the cable in", C_TEXT, C_BG);
-		gfx_text_c(&f_tiny, SAFE_W / 2, 284, "and the radio on until it is done", C_DIM, C_BG);
-	} else gfx_text_c(&f_tiny, SAFE_W / 2, 290, "Any key: back", C_DIM, C_BG);
+		gfx_text_c(&f_small, SAFE_W / 2, 262, ui_tr(TXT_PC_KEEP_CABLE), C_TEXT, C_BG);
+		gfx_text_c(&f_tiny, SAFE_W / 2, 284, ui_tr(TXT_PC_RADIO_ON), C_DIM, C_BG);
+	} else gfx_text_c(&f_tiny, SAFE_W / 2, 290, ui_tr(TXT_PC_BACK_HINT), C_DIM, C_BG);
 }
 static void pc_progress_leave(ui_screen_t *screen)
 {

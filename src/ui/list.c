@@ -35,7 +35,7 @@ void list_row(ui_list_t *list, int i)
 		*nl = 0;
 		wrap2(&f_small, tx, 188, l1, l2);
 		int wt = gfx_text_w(&f_tiny, b), dim = i < 32 && (list->dimmed >> i & 1);
-		a[60] = 0; fit_dots(&f_small, a, 188 - wt - 8);
+		a[utf8_prefix_len(a, 60)] = 0; fit_dots(&f_small, a, 188 - wt - 8);
 		color_t hc = SEL_TX(dim ? C_DIM : C_CYAN, sel), tc = SEL_TX(dim ? C_DIM : C_TEXT, sel), rc = sel ? C_SELTX : C_DIM;
 		gfx_item_t it[4] = { { &f_small, 16, 6, hc, a }, { &f_tiny, 204 - wt, 9, rc, b }, { &f_small, 16, 29, tc, l1 }, { &f_small, 16, 50, tc, l2 } };
 		color_t row[208];
@@ -90,8 +90,11 @@ void list_hint(ui_list_t *list, const char *hint)
 	int y = LIST_Y + list_visible(list) * list_row_height(list) + 8;
 	list->hint_y = y;			// (PR #162: when a toast goes, the lines round the keys are cleared, not the keys)
 	char l1[80], *l2 = 0;
-	strncpy(l1, hint, 79); l1[79] = 0;
-	if (gfx_text_w(&f_tiny, l1) > SAFE_W - 8) {
+	int bytes = utf8_prefix_len(hint, (int)sizeof l1 - 1);
+	memcpy(l1, hint, bytes); l1[bytes] = 0;
+	char *nl = l1; while (*nl && *nl != '\n') nl++;
+	if (*nl) { *nl = 0; l2 = nl + 1; }
+	else if (gfx_text_w(&f_tiny, l1) > SAFE_W - 8) {
 		int n = (int)strlen(l1), best = -1, bd = 999;
 		for (int pass = 0; pass < 2 && best < 0; pass++)
 			for (int i = 1; i < n - 1; i++)

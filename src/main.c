@@ -18,6 +18,8 @@
 #include "settings.h"
 #include "codec.h"
 #include "ui.h"
+#include "ui/language.h"
+#include "ui/format.h"
 #include "track.h"
 #include "boot.h"
 
@@ -55,7 +57,7 @@ static void stack_watch(void)
 	uint32_t f = board_stack_free();
 	if (f >= STACK_WARN || f >= crash_log.stack_low) return;
 	crash_log.stack_low = (uint16_t)f;
-	if (!told) { told = 1; ui_toast("Stack nearly full: Tools > Radio check"); }
+	if (!told) { told = 1; ui_toast(ui_tr(TXT_BOOT_STACK_WARN)); }
 }
 static void read_battery(void)
 {
@@ -188,17 +190,13 @@ int main(void)
 	ui_redraw();
 	backlight(1);
 	// 1.1: a restart after a crash says so; the watchdog (Settings > Watchdog) unless SK2 is held at power-on
-	if (crash_log.magic == CRASH_MAGIC && crash_log.fresh) { crash_log.fresh = 0; ui_toast("Restarted after a crash: Tools > Radio check"); }
-	{ const char *n = radio_boot_note(); if (n) ui_toast(n); }
+	if (crash_log.magic == CRASH_MAGIC && crash_log.fresh) { crash_log.fresh = 0; ui_toast(ui_tr(TXT_BOOT_CRASH_WARN)); }
+	{ const char *n = radio_boot_note(); if (n) ui_toast(ui_tr_radio_notice(n)); }
 #ifdef WAVEX_NORPT
 	{ int n = radio_boot_clean();	// a personal build kept clean: its one-time clean-up ran (radio.c)
 	  if (n >= 0) {
-		static char t[64] = "Repeaters and offsets removed\n";
-		char *q = t + 30, d[6]; int k = 0;
-		do { d[k++] = (char)('0' + n % 10); n /= 10; } while (n && k < 5);
-		while (k) *q++ = d[--k];
-		for (const char *w = " channels taken out"; *w;) *q++ = *w++;
-		*q = 0;
+		char t[96], *q = put_s(t, ui_tr(TXT_BOOT_CLEAN_HEADER));
+		q = put_u(q, (uint32_t)n, 1, ' '); put_s(q, ui_tr(TXT_BOOT_CLEAN_SUFFIX));
 		ui_clean_start(); ui_redraw(); ui_toast(t);
 	  } }
 #endif

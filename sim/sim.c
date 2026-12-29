@@ -9,6 +9,7 @@
 #include <stdlib.h>
 #include "../src/gfx.h"
 #include "../src/ui.h"
+#include "../src/ui/language.h"
 #include "../src/gps.h"
 #include "../src/tonefind.h"
 #include "../src/fmath.h"
@@ -23,6 +24,9 @@
 #include "../src/ysf.h"
 #include "../src/dpmr.h"
 #include "../src/aprs.h"
+#include "../src/rds.h"
+#include "../src/inbox.h"
+#include "../src/pocsag.h"
 void gps_power(int on) { (void)on; }
 void gps_poll(void) {}
 
@@ -354,6 +358,15 @@ int main(int argc, char **argv)
 				ui_tick(1000); radio_tick(10); ui_redraw(); continue;
 			}
 			if (!strncmp(t, "tz:", 3)) { void ui_demo_tz(int); ui_demo_tz(atoi(t + 3)); continue; }	// pictures: a time zone by its number (6 Eastern)
+			// Localization tests: exercise hardware-only statuses without touching a real radio.
+			if (!strcmp(t, "netdemo")) { void sim_net_link(int, uint32_t); sim_net_link(1, 123); ui_redraw(); continue; }
+			if (!strcmp(t, "bootwarn:stack")) { ui_toast(ui_tr(TXT_BOOT_STACK_WARN)); continue; }
+			if (!strcmp(t, "bootwarn:crash")) { ui_toast(ui_tr(TXT_BOOT_CRASH_WARN)); continue; }
+			if (!strcmp(t, "pcstatus")) {
+				const char *status = getenv("SIM_PC_STATUS");
+				if (status) { void ui_pc_note(const char *, uint32_t, uint32_t, int); ui_pc_note(status, 3, 10, 0); }
+				continue;
+			}
 			if (!strcmp(t, "crash")) { void ui_crash_screen(uint32_t, uint32_t); ui_crash_screen(2, 0x0301ABCDu); continue; }	// what a crash shows
 			if (!strcmp(t, "quiet")) { void sim_stations(int n); sim_stations(0); continue; }	// tests: nothing on the air
 			if (!strncmp(t, "scankey:", 8)) { extern int sim_scan_from, sim_scan_n; sim_scan_n = 0; sim_scan_from = atoi(t + 8); continue; }	// 1.5 (sim_hw.c)
@@ -372,6 +385,25 @@ int main(int argc, char **argv)
 			}
 			if (!strcmp(t, "dpmrtx")) { extern uint32_t sim_dpmr_own, sim_gw_dst; extern int sim_dpmr_cc; printf("%06X>%06X cc%d|", sim_dpmr_own, sim_gw_dst, sim_dpmr_cc); continue; }	// 1.7 tests: what dPMR transmit sent (its 24-bit IDs)
 			if (!strcmp(t, "gwtx")) { extern char sim_m17_dst[10]; extern uint32_t sim_gw_dst; extern int sim_gw_grp; printf("%s|%u%s|", sim_m17_dst, sim_gw_dst, sim_gw_grp ? "" : "p"); continue; }	// tests: the last M17 / TG destination	// tests: the last D-STAR header sent (EA7JRS)
+			if (!strncmp(t, "page:", 5)) { // tests: ric,numeric,baud,text (baud in hundreds; _ for space)
+                unsigned ric = 0, numeric = 0, baud = 0; char msg[PAGER_TXT] = {0};
+                if (sscanf(t + 5, "%u,%u,%u,%240s", &ric, &numeric, &baud, msg) == 4 &&
+                    ric <= 0x1fffffu && numeric <= 1 && (baud == 5 || baud == 12 || baud == 24 || baud == 16)) {
+                    for (char *q = msg; *q; q++) if (*q == '_') *q = ' ';
+                    pager_add(ric, 0, (uint8_t)numeric, (uint8_t)baud, msg);
+                }
+                continue;
+            }
+            if (!strcmp(t, "pages")) {
+                printf("pages=%d filter=%u/%u|", npages, pager_pfx, pager_pfxn);
+                for (int i = 0; i < npages; i++) printf("%u,%u,%u:%s;", pages[i].ric, pages[i].numeric, pages[i].baud, pages[i].text);
+                continue;
+            }
+            if (!strcmp(t, "inboxstate")) {
+                printf("inbox=%d/%d|", ninbox, inbox_unread());
+                for (int i = 0; i < ninbox; i++) printf("%u,%u,%s:%s;", inbox[i].type, inbox[i].unread, inbox[i].from, inbox[i].text);
+                continue;
+            }
 			if (!strcmp(t, "pagedemo")) {	// pictures: made-up FLEX pages in the Pager list (not real traffic)
 				void pager_add(uint32_t, uint8_t, uint8_t, uint8_t, const char *);
 				pager_add(1234567, 3, 0, 16, "A1 Brandweer Voorbeeldstraat 12 Teststad 12345");
@@ -411,6 +443,39 @@ int main(int argc, char **argv)
 				for (int ms = atoi(t + 2); ms > 0; ms -= 10) { fl_begin(); radio_tick(10); ui_tick(10); fl_end(); }
 				continue;
 			}
+            // Localization fixtures: display decoded status without requiring on-air traffic.
+            if (!strncmp(t, "wxstatus:", 9)) {
+                ysf.wx_status = (uint8_t)(atoi(t + 9) & 3); ysf.wx_seq++;
+                ysf.wx_node_id = 12345; strcpy(ysf.wx_node, "TESTNODE");
+                ysf.wx_room = 54321; strcpy(ysf.wx_name, "TESTROOM");
+                ui_redraw(); continue;
+            }
+            if (!strncmp(t, "mdcstatus:", 10)) {
+                int state = atoi(t + 10);
+                an_heard.mdc_count++; an_heard.mdc_unit = 0xABCD;
+                an_heard.mdc_op = state == 2 ? 0x02 : 0x01;
+                an_heard.mdc_arg = state == 0 ? 0x80 : 0;
+                ui_redraw(); continue;
+            }
+            if (!strncmp(t, "p25state:", 9)) {
+                int state = atoi(t + 9);
+                p25.nac = 0x293; p25.src = 16777215; p25.dst = 16777215;
+                p25.lc_ok = 1; p25.group = 0; p25.prot = state == 1;
+                p25.es_ok = state == 2; p25.alg = 0x84;
+                if (state >= 3) {
+                    p25t.seen = 1; p25t.sysid = 0x123; p25t.site = 255;
+                    p25t.tsbks = 1234; p25t.grants = 1;
+                    if (state == 4) { p25t.phase2 = 1; p25t.phase2_tg = 65535; }
+                    if (state == 5) { p25t.oob = 1; p25t.oob_hz = 851000000; }
+                }
+                ui_redraw(); continue;
+            }
+            if (!strncmp(t, "dmrcapstatus:", 13)) {
+                int state = atoi(t + 13);
+                dmr_cap.shown = state == 1; dmr_cap.crc_bad = state == 2;
+                if (state == 3) dmr_cap.n = 0;
+                ui_redraw(); continue;
+            }
 			if (!strncmp(t, "wxlist:", 7)) {	// EA7JRS: a node's rooms arrived in the WIRES-X tool: "wxlist:n,total[,cut]"
 				extern ysf_wx_list_t *ysf_wx_list; int n = 0, tot = 0, cut = 0; sscanf(t + 7, "%d,%d,%d", &n, &tot, &cut);
 				if (ysf_wx_list) { ysf_wx_list_t *L = ysf_wx_list; L->n = 0; L->total = (uint16_t)tot;
@@ -419,6 +484,22 @@ int main(int argc, char **argv)
 					for (int i = 0; i < n && i < 20; i++) { snprintf(L->r[i].id, sizeof L->r[i].id, "%d", 10 + i);	/* 1.8 (PR #207): ids are text */ snprintf(L->r[i].name, 17, "%s", nm[i % 7]); snprintf(L->r[i].desc, 15, "%s", ds[i % 7]); L->r[i].users = (uint8_t)(i * 3 % 7); }
 					L->n = (uint8_t)(n > 20 ? 20 : n); L->done = (uint8_t)(cut ? 2 : 1); L->seq++; }
 				continue; }
+			if (!strncmp(t, "rdspty:", 7)) { // tests: PTY 0-31, optional traffic announcement (0/1)
+                unsigned pty = 0, ta = 0;
+                if (sscanf(t + 7, "%u,%u", &pty, &ta) >= 1 && pty <= 31 && ta <= 1) {
+                    int rds_group(uint16_t, uint16_t, uint16_t, uint16_t, uint16_t);
+                    for (int j = 0; j < 4; j++)
+                        rds_group(0, 0xE211, (uint16_t)(0x0400 | pty << 5 | ta << 4 | j), 0, 0x5858);
+                    ui_redraw(); ui_tick(100);
+                }
+                continue;
+            }
+            if (!strcmp(t, "receiverstate")) {
+                printf("fm=%u pty=%d ta=%d scope=%u/%u att=%d rpt=%d tone=%u/%u|",
+                       saved.fm_khz, rds_pty(), rds_ta(), scope_center(), scope_step(), rf_atten_on(),
+                       radio_repeater_mode_get(), tonefind.kind, tonefind.index);
+                continue;
+            }
 			if (!strcmp(t, "rdsdemo")) {	// EA7JRS: pictures: a station's RDS as rds.c takes it (pop, TP, RT+ artist / title)
 				int rds_group(uint16_t, uint16_t, uint16_t, uint16_t, uint16_t);
 				const char *rt = "ADELE - HELLO   \r   ";

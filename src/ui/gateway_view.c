@@ -22,6 +22,7 @@
 #include "route.h"
 #include "settings.h"
 #include "ui.h"
+#include "language.h"
 #include "ysf.h"
 
 // Copyright (C) 2026 Manuel - EA7JRS
@@ -77,7 +78,7 @@ static int gw_chan_target(char *t)	// what the channel in use links to: 1 if it 
 		p = put_s(t, DSREFL_KIND(v) == DSR_XRF ? "XRF" : DSREFL_KIND(v) == DSR_DCS ? "DCS" : "REF"); p = put_u(p, (uint32_t)DSREFL_NUM(v), 3, '0');
 		*p++ = ' '; *p++ = (char)('A' + DSREFL_MOD(v) - 1); *p = 0; return 1;
 	case 7: if (!chm_m17_refl(c, nm, &md)) return 0; p = put_s(t, nm); *p++ = ' '; *p++ = md ? md : 'A'; *p = 0; return 1;
-	case 6: v = chm_room(c); if (!v) return 0; p = put_s(t, "Room "); put_u(p, v, 5, '0'); return 1;
+	case 6: v = chm_room(c); if (!v) return 0; p = put_s(t, ui_tr(TXT_GW_ROOM)); put_u(p, v, 5, '0'); return 1;
 	case 2: case 3: case 4: v = radio_ch_tg(); if (!v || v > 65535) return 0; p = put_s(t, "TG "); put_u(p, v, 1, ' '); return 1;
 	}
 	return 0;
@@ -96,7 +97,7 @@ static int gw_chan_own(int row)		// 1: the channel in use sets what this row sho
 }
 static void gw_build(void)
 {
-	char t1[9], t2[9];
+	char t1[24], t2[9];
 	gw_mode = radio_digital(); gw_nrows = 0;
 	if (gw_chan_target(t1)) gw_rows[gw_nrows++] = GR_CHAN;
 	static const uint8_t ds[] = { GR_ROUTE, GR_GWCALL, GR_MODULE, GR_TALK, GR_LINK, GR_UNLINK, GR_INFO };
@@ -120,36 +121,36 @@ static void gw_row(int i, char *a, char *b)
 	const chan_t *c = radio_dch();
 	int own = gw_chan_own(gw_rows[i]);
 	switch (gw_rows[i]) {
-	case GR_CHAN: put_s(a, "This channel"); gw_chan_target(b); break;
-	case GR_ROUTE: put_s(a, "Route");
-		if (!own) { put_s(b, saved.x[28] ? "Gateway" : "Direct"); break; }
-		if (chm_ds_route(c) == DS_DIRECT) put_s(b, "Direct (ch)"); else { p = put_s(b, "Repeater "); *p++ = (char)('A' + chm_ds_route(c) - 1); put_s(p, " (ch)"); }
+	case GR_CHAN: put_s(a, ui_tr(TXT_MSG_THIS_CHANNEL)); gw_chan_target(b); break;
+	case GR_ROUTE: put_s(a, ui_tr(TXT_CH_ROUTE));
+		if (!own) { put_s(b, saved.x[28] ? ui_tr(TXT_GW_GATEWAY) : ui_tr(TXT_CH_DIRECT)); break; }
+		if (chm_ds_route(c) == DS_DIRECT) put_s(b, ui_tr(TXT_GW_DIRECT_CH)); else { p = put_s(b, ui_tr(TXT_CH_REPEATER_PREFIX)); *p++ = (char)('A' + chm_ds_route(c) - 1); put_s(p, ui_tr(TXT_GW_CH_SUFFIX)); }
 		break;
-	case GR_GWCALL: put_s(a, own ? "Repeater" : "Gateway"); if (radio_ds_route(r1, r2)) { for (int k = 7; k > 0 && r1[k - 1] == ' '; k--) r1[k - 1] = 0; r1[7] = 0; put_s(b, r1); } break;
-	case GR_MODULE: put_s(a, "Module"); if (radio_ds_route(r1, r2)) { b[0] = r1[7]; b[1] = 0; } else { b[0] = saved.x[29] >= 'A' && saved.x[29] <= 'Z' ? (char)saved.x[29] : 'B'; b[1] = 0; } break;
-	case GR_TALK: put_s(a, "Talk to");
-		if (own) put_s(b, chm_ds_ur(c) == DSUR_ECHO ? "Echo test (ch)" : "CQCQCQ (ch)"); else put_s(b, saved.x[38] == 1 ? "Echo test" : "CQCQCQ");
+	case GR_GWCALL: put_s(a, own ? ui_tr(TXT_QV_REPEATER) : ui_tr(TXT_GW_GATEWAY)); if (radio_ds_route(r1, r2)) { for (int k = 7; k > 0 && r1[k - 1] == ' '; k--) r1[k - 1] = 0; r1[7] = 0; put_s(b, r1); } break;
+	case GR_MODULE: put_s(a, ui_tr(TXT_CH_MODULE)); if (radio_ds_route(r1, r2)) { b[0] = r1[7]; b[1] = 0; } else { b[0] = saved.x[29] >= 'A' && saved.x[29] <= 'Z' ? (char)saved.x[29] : 'B'; b[1] = 0; } break;
+	case GR_TALK: put_s(a, ui_tr(TXT_GW_TALK));
+		if (own) put_s(b, chm_ds_ur(c) == DSUR_ECHO ? ui_tr(TXT_GW_ECHO_CH) : ui_tr(TXT_GW_CQ_CH)); else put_s(b, saved.x[38] == 1 ? ui_tr(TXT_GW_ECHO) : "CQCQCQ");
 		break;
-	case GR_LINK: case GR_M17LINK: put_s(a, "Link reflector"); put_s(b, ">"); break;
-	case GR_UNLINK: case GR_M17UNLINK: put_s(a, "Unlink"); put_s(b, "Send"); break;
-	case GR_INFO: case GR_M17INFO: put_s(a, "Link status"); put_s(b, "Send"); break;
-	case GR_M17TALK: put_s(a, "Talk to");
-		if (own) put_s(b, chm_m17_to(c) == M17TO_ECHO ? "ECHO (ch)" : "@ALL (ch)"); else put_s(b, (saved.x[39] & 1) ? "ECHO" : "@ALL");
+	case GR_LINK: case GR_M17LINK: put_s(a, ui_tr(TXT_GW_LINK)); put_s(b, ">"); break;
+	case GR_UNLINK: case GR_M17UNLINK: put_s(a, ui_tr(TXT_GW_UNLINK)); put_s(b, ui_tr(TXT_GW_SEND)); break;
+	case GR_INFO: case GR_M17INFO: put_s(a, ui_tr(TXT_GW_STATUS)); put_s(b, ui_tr(TXT_GW_SEND)); break;
+	case GR_M17TALK: put_s(a, ui_tr(TXT_GW_TALK));
+		if (own) put_s(b, chm_m17_to(c) == M17TO_ECHO ? ui_tr(TXT_GW_M17_ECHO_CH) : ui_tr(TXT_GW_M17_ALL_CH)); else put_s(b, (saved.x[39] & 1) ? "ECHO" : "@ALL");
 		break;
-	case GR_TG: put_s(a, "Talk group"); p = put_u(b, gw_tg_now(), 1, ' '); if (own) put_s(p, " (ch)"); break;
-	case GR_TGUNLINK: put_s(a, "Unlink (9999)"); put_s(b, "Send"); break;
-	case GR_PARROT: put_s(a, "Parrot (TG 10)"); put_s(b, gw_tg_now() == 10 ? "On" : "Off"); break;	// 1.7: as DMR's parrot row
-	case GR_DGID: { int f, d = radio_dgid_sent(&f); put_s(a, "DG-ID sent"); if (!f) put_s(b, "As heard"); else { char *p = put_u(b, (uint32_t)d, 2, '0'); if (f == 2) put_s(p, " (channel)"); } break; }
-	case GR_WIRESX: put_s(a, "WIRES-X rooms"); put_s(b, ">"); break;
-	case GR_DMRUNLINK: put_s(a, "Unlink (4000)"); put_s(b, "Send"); break;
-	case GR_DMRPARROT: put_s(a, "Parrot (9990)"); put_s(b, gw_parrot ? "On" : "Off"); break;
-	case GR_DMRSTATUS: put_s(a, "Link status (5000)"); put_s(b, "Send"); break;
-	case GR_DMRPLINK: put_s(a, "DMR+ reflector"); if (gw_dmrp_last) put_u(b, gw_dmrp_last, 1, ' '); else put_s(b, ">"); break;	// (EA7JRS)
-	case GR_DMRPREFIX: put_s(a, "Gateway prefix"); if (DMRP_PFX && DMRP_PFX <= 9) { b[0] = (char)('0' + DMRP_PFX); b[1] = 0; } else put_s(b, "None"); break;
-	case GR_XLXLINK: put_s(a, "XLX reflector"); if (gw_xlx_last <= 999) { b[0] = 'X'; b[1] = 'L'; b[2] = 'X'; put_u(b + 3, gw_xlx_last, 3, '0'); } else put_s(b, ">"); break;
-	case GR_XLXMOD: put_s(a, "XLX module"); if (gw_xlx_mod) { b[0] = gw_xlx_mod; b[1] = 0; } else put_s(b, ">"); break;
-	case GR_XLXSTATUS: put_s(a, "XLX status"); put_s(b, "Send"); break;
-	case GR_XLXUNLINK: put_s(a, "XLX unlink"); put_s(b, "Send"); break;
+	case GR_TG: put_s(a, ui_tr(TXT_PREF_TG)); p = put_u(b, gw_tg_now(), 1, ' '); if (own) put_s(p, ui_tr(TXT_GW_CH_SUFFIX)); break;
+	case GR_TGUNLINK: put_s(a, ui_tr(TXT_GW_UNLINK_9999)); put_s(b, ui_tr(TXT_GW_SEND)); break;
+	case GR_PARROT: put_s(a, ui_tr(TXT_GW_PARROT_10)); put_s(b, gw_tg_now() == 10 ? ui_tr(TXT_VAL_ON) : ui_tr(TXT_VAL_OFF)); break;	// 1.7: as DMR's parrot row
+	case GR_DGID: { int f, d = radio_dgid_sent(&f); put_s(a, ui_tr(TXT_CT_DGID_SENT)); if (!f) put_s(b, ui_tr(TXT_GW_AS_HEARD)); else { char *p = put_u(b, (uint32_t)d, 2, '0'); if (f == 2) put_s(p, ui_tr(TXT_GW_CHANNEL_SUFFIX)); } break; }
+	case GR_WIRESX: put_s(a, ui_tr(TXT_GW_WX_ROOMS)); put_s(b, ">"); break;
+	case GR_DMRUNLINK: put_s(a, ui_tr(TXT_GW_UNLINK_4000)); put_s(b, ui_tr(TXT_GW_SEND)); break;
+	case GR_DMRPARROT: put_s(a, ui_tr(TXT_GW_PARROT_9990)); put_s(b, gw_parrot ? ui_tr(TXT_VAL_ON) : ui_tr(TXT_VAL_OFF)); break;
+	case GR_DMRSTATUS: put_s(a, ui_tr(TXT_GW_STATUS_5000)); put_s(b, ui_tr(TXT_GW_SEND)); break;
+	case GR_DMRPLINK: put_s(a, ui_tr(TXT_GW_DMRP)); if (gw_dmrp_last) put_u(b, gw_dmrp_last, 1, ' '); else put_s(b, ">"); break;	// (EA7JRS)
+	case GR_DMRPREFIX: put_s(a, ui_tr(TXT_GW_PREFIX)); if (DMRP_PFX && DMRP_PFX <= 9) { b[0] = (char)('0' + DMRP_PFX); b[1] = 0; } else put_s(b, ui_tr(TXT_VAL_NONE)); break;
+	case GR_XLXLINK: put_s(a, ui_tr(TXT_GW_XLX)); if (gw_xlx_last <= 999) { b[0] = 'X'; b[1] = 'L'; b[2] = 'X'; put_u(b + 3, gw_xlx_last, 3, '0'); } else put_s(b, ">"); break;
+	case GR_XLXMOD: put_s(a, ui_tr(TXT_GW_XLX_MODULE)); if (gw_xlx_mod) { b[0] = gw_xlx_mod; b[1] = 0; } else put_s(b, ">"); break;
+	case GR_XLXSTATUS: put_s(a, ui_tr(TXT_GW_XLX_STATUS)); put_s(b, ui_tr(TXT_GW_SEND)); break;
+	case GR_XLXUNLINK: put_s(a, ui_tr(TXT_GW_XLX_UNLINK)); put_s(b, ui_tr(TXT_GW_SEND)); break;
 	}
 }
 static int dref_first(int k) { return k == 0 ? 0 : k == 1 ? DREF_N_REF : DREF_N_REF + DREF_N_XRF; }
@@ -191,49 +192,49 @@ static void gw_draw(int full)
 	char t[40], *p;
 	(void)full;
 	if (gw_v == 1) {
-		if (gw_list) { put_s(t, "M17 reflectors"); list_draw(ui_screen_list(), t, "P1 P2: M17- URF VEX   0-9: number   #: type"); return; }
+		if (gw_list) { put_s(t, ui_tr(TXT_GW_M17_TITLE)); list_draw(ui_screen_list(), t, ui_tr(TXT_GW_M17_LIST_HINT)); return; }
 		p = put_s(t, "D-STAR "); put_s(p, dref_kind[gw_kind]);
-		list_draw(ui_screen_list(), t, "P1 P2: REF XRF DCS   0-9: number   OK: link");
+		list_draw(ui_screen_list(), t, ui_tr(TXT_GW_DSTAR_LIST_HINT));
 		return;
 	}
 	if (gw_v == 2) {
-		app_title("Module");
-		if (gw_list == 2) { p = put_s(t, "XLX module "); *p++ = gw_mod; *p = 0; gw_card("LINK TO", t, "Up Dn or 2-9: module letter", "OK: link   Then talk on TG 6"); return; }
+		app_title(ui_tr(TXT_CH_MODULE));
+		if (gw_list == 2) { p = put_s(t, ui_tr(TXT_GW_XLX_MODULE_PREFIX)); *p++ = gw_mod; *p = 0; gw_card(ui_tr(TXT_GW_LINK_TO), t, ui_tr(TXT_GW_MODULE_HINT), ui_tr(TXT_GW_XLX_HINT)); return; }
 		gw_target(t);
-		gw_card("LINK TO", t, "Up Dn or 2-9: module letter", "OK: link   Back: other reflector");
+		gw_card(ui_tr(TXT_GW_LINK_TO), t, ui_tr(TXT_GW_MODULE_HINT), ui_tr(TXT_GW_MODULE_LINK_HINT));
 		return;
 	}
 	if (gw_v == 3) {
-		app_title(gw_txt_what ? "M17 reflector" : "Gateway callsign");
+		app_title(gw_txt_what ? ui_tr(TXT_GW_M17) : ui_tr(TXT_GW_CALLSIGN));
 		p = put_s(t, gw_txt_what ? "M17-" : ""); p = put_s(p, gw_txt); put_s(p, "_");
-		gw_card(gw_txt_what ? "THE 3 LETTERS AFTER M17-" : "EMPTY: YOUR CALLSIGN", t, "0-9: letters   #: delete", "OK: next   Back: leave it");
+		gw_card(gw_txt_what ? ui_tr(TXT_GW_M17_LETTERS) : ui_tr(TXT_GW_CALLSIGN_EMPTY), t, ui_tr(TXT_GW_CALLSIGN_HINT), ui_tr(TXT_GW_CALLSIGN_NEXT));
 		return;
 	}
 	if (gw_v == 4) {
-		app_title(gw_num_what == 3 ? "XLX reflector" : gw_num_what == 2 ? "DMR+ reflector" : gw_num_what ? "DG-ID" : "Talk group");
+		app_title(gw_num_what == 3 ? ui_tr(TXT_GW_XLX) : gw_num_what == 2 ? ui_tr(TXT_GW_DMRP) : gw_num_what ? "DG-ID" : ui_tr(TXT_PREF_TG));
 		if (gw_num_n) put_u(t, gw_num, 1, ' '); else put_s(t, "-");
-		if (gw_num_what == 3) { gw_card("XLX REFLECTOR (000-999)", t, "#: delete   OK: link", "Then the module, talk on TG 6"); return; }
-		if (gw_num_what == 2) { gw_card("DMR+ REFLECTOR (4001-4999)", t, "#: delete   OK: link", "Then talk on TG 9, time slot 2"); return; }	// (EA7JRS)
-		gw_card(gw_num_what ? "DG-ID SENT (0-99)" : "REFLECTOR TALK GROUP", t, gw_num_what ? "*: as heard   #: delete" : "#: delete",
-			gw_num_what ? "OK: save" : "OK: link to it");
+		if (gw_num_what == 3) { gw_card(ui_tr(TXT_GW_XLX_NUM), t, ui_tr(TXT_GW_NUM_LINK), ui_tr(TXT_GW_XLX_NUM_HINT)); return; }
+		if (gw_num_what == 2) { gw_card(ui_tr(TXT_GW_DMRP_NUM), t, ui_tr(TXT_GW_NUM_LINK), ui_tr(TXT_GW_DMRP_NUM_HINT)); return; }	// (EA7JRS)
+		gw_card(gw_num_what ? ui_tr(TXT_GW_DGID_NUM) : ui_tr(TXT_GW_TG_NUM), t, gw_num_what ? ui_tr(TXT_GW_DGID_HINT) : ui_tr(TXT_GW_DELETE),
+			gw_num_what ? ui_tr(TXT_GW_SAVE) : ui_tr(TXT_GW_LINK_CONFIRM));
 		return;
 	}
 	gw_build();
 	if (!gw_nrows) {
-		app_title("Reflectors");
-		empty_card_at(LIST_Y, IC_REPEAT, C_BLUE, "Pick a digital channel", "D-STAR, M17, YSF, P25,", "NXDN or DMR");
+		app_title(ui_tr(TXT_TOOLS_REFLECTORS));
+		empty_card_at(LIST_Y, IC_REPEAT, C_BLUE, ui_tr(TXT_GW_NEED_DIGITAL), "D-STAR, M17, YSF, P25,", ui_tr(TXT_GW_NXDN_DMR));
 		return;
 	}
 	if (ui_screen_list()->count != gw_nrows || ui_screen_list()->row != gw_row) list_set(ui_screen_list(), gw_nrows, ui_screen_list()->selected, gw_row);
-	const char *hint = "OK: choose   PTT: talk";
+	const char *hint = ui_tr(TXT_GW_HINT);
 	if (gw_mode == 8 && dstar.text[0]) hint = dstar.text;		// the gateway's reply ("LINKED TO REF030 C")
 	if (gw_mode == 7 && m17.dst[0]) { p = put_s(t, m17.src); p = put_s(p, " > "); put_s(p, m17.dst); hint = t; }
-	static const char *const name[9] = { "Reflectors", "DMR reflectors", "NXDN reflectors", "P25 reflectors", "NXDN reflectors", "", "YSF reflectors", "M17 reflectors", "D-STAR reflectors" };
-	list_draw(ui_screen_list(), name[gw_mode], hint);
+	static const ui_text_id_t name[9] = { TXT_TOOLS_REFLECTORS, TXT_GW_DMR_TITLE, TXT_GW_NXDN_TITLE, TXT_GW_P25_TITLE, TXT_GW_NXDN_TITLE, TXT_TOOLS_REFLECTORS, TXT_GW_YSF_TITLE, TXT_GW_M17_TITLE, TXT_GW_DSTAR_TITLE };
+	list_draw(ui_screen_list(), ui_tr(name[gw_mode]), hint);
 }
 static void gw_send(const char *s, uint32_t n, const char *what)
 {
-	if (!radio_gw_send(s, n)) { ui_toast(radio_tx_why()); return; }
+	if (!radio_gw_send(s, n)) { ui_toast(ui_tr_radio_notice(radio_tx_why())); return; }
 	gw_burst_ms = 1;
 	ui_toast(what);
 }
@@ -249,20 +250,20 @@ static void gw_link_chan(void)		// 1.7: "This channel": link what the channel na
 {
 	const chan_t *c = radio_dch(); char t[12], s[12], nm[8], md, r1[9], r2[9];
 	if (!c) return;
-	if (c->digital == 6) { if (!radio_ysf_wx(2, chm_room(c), 0)) ui_toast(radio_tx_why()); else ui_toast("Connecting to the room..."); return; }
+	if (c->digital == 6) { if (!radio_ysf_wx(2, chm_room(c), 0)) ui_toast(ui_tr_radio_notice(radio_tx_why())); else ui_toast(ui_tr(TXT_CT_CONNECTING)); return; }
 	if (c->digital == 8) {			// "REF030CL"
 		uint32_t v = chm_ds_refl(c);
-		if (!radio_ds_route(r1, r2)) { ui_toast("Direct: no gateway to link"); return; }
+		if (!radio_ds_route(r1, r2)) { ui_toast(ui_tr(TXT_GW_NO_GATEWAY)); return; }
 		gw_chan_target(t); memcpy(s, t, 6); s[6] = (char)('A' + DSREFL_MOD(v) - 1); s[7] = 'L'; s[8] = 0;
-		gw_send(s, 0, "Linking..."); return;
+		gw_send(s, 0, ui_tr(TXT_GW_LINKING)); return;
 	}
 	if (c->digital == 7) {			// "M17-USA C": the reflector padded to 8, the module 9th
 		chm_m17_refl(c, nm, &md);
 		memset(s, ' ', 8); for (int i = 0; i < 8 && nm[i]; i++) s[i] = nm[i];
 		s[8] = md ? md : 'A'; s[9] = 0;
-		gw_send(s, 0, "Linking..."); return;
+		gw_send(s, 0, ui_tr(TXT_GW_LINKING)); return;
 	}
-	gw_send(0, radio_ch_tg(), "Linking...");	// P25 / NXDN: the talk group is the reflector
+	gw_send(0, radio_ch_tg(), ui_tr(TXT_GW_LINKING));	// P25 / NXDN: the talk group is the reflector
 }
 static void gw_choose_row(void);
 static void gw_choose(void)	// 1.7: a message from the choice is drawn again after the list (the list was drawn over it)
@@ -275,7 +276,7 @@ static void gw_choose_row(void)
 {
 	char r1[9], r2[9];
 	int row = gw_rows[ui_screen_list()->selected];
-	if (gw_chan_own(row) && row != GR_TG && row != GR_PARROT) { ui_toast("This channel sets it\n(Edit channel)"); return; }
+	if (gw_chan_own(row) && row != GR_TG && row != GR_PARROT) { ui_toast(ui_tr(TXT_GW_SET_BY_CH)); return; }
 	switch (row) {
 	case GR_CHAN: gw_link_chan(); return;
 	case GR_ROUTE: saved.x[28] = !saved.x[28]; settings_dirty(); gw_build(); list_set(ui_screen_list(), gw_nrows, 0, gw_row); break;
@@ -284,32 +285,32 @@ static void gw_choose_row(void)
 	case GR_MODULE: { int m = saved.x[29] >= 'A' && saved.x[29] <= 'Z' ? saved.x[29] : 'B'; saved.x[29] = (uint8_t)(m >= 'E' ? 'A' : m + 1); settings_dirty(); break; }
 	case GR_TALK: saved.x[38] = saved.x[38] == 1 ? 0 : 1; settings_dirty(); break;
 	case GR_LINK: if (gw_list != 0) gw_pick = 0; refl_open(0); break;
-	case GR_UNLINK: if (!radio_ds_route(r1, r2)) { ui_toast("Route: Gateway first"); return; } gw_send("       U", 0, "Unlinking..."); return;
-	case GR_INFO: if (!radio_ds_route(r1, r2)) { ui_toast("Route: Gateway first"); return; } gw_send("       I", 0, "Asking the gateway..."); return;
+	case GR_UNLINK: if (!radio_ds_route(r1, r2)) { ui_toast(ui_tr(TXT_GW_NEED_GATEWAY)); return; } gw_send("       U", 0, ui_tr(TXT_GW_UNLINKING)); return;
+	case GR_INFO: if (!radio_ds_route(r1, r2)) { ui_toast(ui_tr(TXT_GW_NEED_GATEWAY)); return; } gw_send("       I", 0, ui_tr(TXT_GW_ASK_GATEWAY)); return;
 	case GR_M17TALK: saved.x[39] ^= 1; settings_dirty(); break;	// (bit 0; bits 4-7: the DMR+ gateway prefix)
 	case GR_M17LINK: if (gw_list != 1) gw_pick = 0; gw_typed = 0; refl_open(1); break;
-	case GR_M17UNLINK: gw_send("UNLINK", 0, "Unlinking..."); return;
-	case GR_M17INFO: gw_send("INFO", 0, "Asking the gateway..."); return;
+	case GR_M17UNLINK: gw_send("UNLINK", 0, ui_tr(TXT_GW_UNLINKING)); return;
+	case GR_M17INFO: gw_send("INFO", 0, ui_tr(TXT_GW_ASK_GATEWAY)); return;
 	case GR_TG: gw_num_what = 0; gw_num = 0; gw_num_n = 0; gw_v = 4; break;
-	case GR_TGUNLINK: gw_send(0, 9999, "Unlinking..."); return;
+	case GR_TGUNLINK: gw_send(0, 9999, ui_tr(TXT_GW_UNLINKING)); return;
 	case GR_PARROT: {		// 1.7: OK again goes back to the talk group from before (as DMR's parrot row turns off)
 		static uint32_t was;
 		uint32_t now = gw_tg_now(), to = 10;
-		if (now == 10) { if (!was || was == 10) { ui_toast("Pick a talk group (Talk group row)"); return; } to = was; } else was = now;
+		if (now == 10) { if (!was || was == 10) { ui_toast(ui_tr(TXT_GW_PICK_TG)); return; } to = was; } else was = now;
 		if (gw_chan_own(GR_PARROT)) radio_chan_tg(to);	// 1.7: on the channel, until you change channel
 		else { if (gw_mode == 3) { radio_set_p25(radio_p25_nac(), to); p25_save_tx(); } else saved.nxdn_tg = to; settings_dirty(); }
-		ui_toast(to == 10 ? "PTT: talk to the parrot" : "Parrot off"); break; }
+		ui_toast(to == 10 ? ui_tr(TXT_GW_PARROT_TALK) : ui_tr(TXT_GW_PARROT_OFF)); break; }
 	case GR_DGID: gw_num_what = 1; gw_num = 0; gw_num_n = 0; gw_v = 4; break;
 	case GR_WIRESX: open_app(A_WIRESX); return;
-	case GR_DMRUNLINK: gw_send(0, dmrp_id(4000), "Unlinking..."); gw_dmrp_last = 0; return;	// (EA7JRS: with the gateway prefix)
-	case GR_DMRSTATUS: gw_send(0, dmrp_id(5000), "Asking the network..."); return;
+	case GR_DMRUNLINK: gw_send(0, dmrp_id(4000), ui_tr(TXT_GW_UNLINKING)); gw_dmrp_last = 0; return;	// (EA7JRS: with the gateway prefix)
+	case GR_DMRSTATUS: gw_send(0, dmrp_id(5000), ui_tr(TXT_GW_ASK_NETWORK)); return;
 	case GR_DMRPLINK: gw_num_what = 2; gw_num = 0; gw_num_n = 0; gw_v = 4; break;	// (EA7JRS)
 	case GR_DMRPREFIX: saved.x[39] = (uint8_t)((saved.x[39] & 0x0F) | (DMRP_PFX >= 9 ? 0 : DMRP_PFX + 1) << 4); settings_dirty(); break;
 	case GR_XLXLINK: gw_num_what = 3; gw_num = 0; gw_num_n = 0; gw_v = 4; break;
 	case GR_XLXMOD: gw_list = 2; gw_mod = gw_xlx_mod ? gw_xlx_mod : 'A'; gw_v = 2; ui_name_multitap_reset(); break;
-	case GR_XLXSTATUS: gw_send(0, XLX_BASE + 1000u, "Asking the gateway..."); return;
-	case GR_XLXUNLINK: gw_send(0, XLX_BASE, "Unlinking XLX..."); gw_xlx_mod = 0; return;
-	case GR_DMRPARROT: gw_parrot = !gw_parrot; radio_call_target(gw_parrot ? 9990 : 0); ui_toast(gw_parrot ? "PTT: talk to the parrot" : "Parrot off"); break;
+	case GR_XLXSTATUS: gw_send(0, XLX_BASE + 1000u, ui_tr(TXT_GW_ASK_GATEWAY)); return;
+	case GR_XLXUNLINK: gw_send(0, XLX_BASE, ui_tr(TXT_GW_XLX_UNLINKING)); gw_xlx_mod = 0; return;
+	case GR_DMRPARROT: gw_parrot = !gw_parrot; radio_call_target(gw_parrot ? 9990 : 0); ui_toast(gw_parrot ? ui_tr(TXT_GW_PARROT_TALK) : ui_tr(TXT_GW_PARROT_OFF)); break;
 	}
 	gw_draw(1);
 }
@@ -351,19 +352,19 @@ void gw_key(int k)
 			gw_v = 0;
 			if (gw_list == 2) {		// XLX module: a private call to Base + 1..26
 				gw_xlx_mod = gw_mod; gw_list = 0; gw_build(); list_set(ui_screen_list(), gw_nrows, 0, gw_row); gw_draw(1);
-				gw_send(0, XLX_BASE + (uint32_t)(gw_mod - 'A' + 1), "Linking: talk on TG 6"); return;
+				gw_send(0, XLX_BASE + (uint32_t)(gw_mod - 'A' + 1), ui_tr(TXT_GW_XLX_LINKING)); return;
 			}
 			gw_target(t);
 			if (gw_list) {			// M17: "M17-USA C", "URF097  B": the reflector padded to 8, the module 9th
 				char n[8]; if (gw_typed) { put_s(n, "M17-"); for (int i = 0; i < 3; i++) n[4 + i] = gw_txt[i]; n[7] = 0; } else refl_name(gw_pick, n);
 				memset(c, ' ', 8); for (int i = 0; i < 8 && n[i]; i++) c[i] = n[i];
 				c[8] = gw_mod; c[9] = 0;
-				gw_send(c, 0, "Linking...");
+				gw_send(c, 0, ui_tr(TXT_GW_LINKING));
 			} else {			// D-STAR: "REF030CL"
 				char r1[9], r2[9];
-				if (!radio_ds_route(r1, r2)) { ui_toast("Route: Gateway first"); gw_draw(1); return; }
+				if (!radio_ds_route(r1, r2)) { ui_toast(ui_tr(TXT_GW_NEED_GATEWAY)); gw_draw(1); return; }
 				dref_name(gw_kind, gw_pick, c); c[6] = gw_mod; c[7] = 'L'; c[8] = 0;
-				gw_send(c, 0, "Linking...");
+				gw_send(c, 0, ui_tr(TXT_GW_LINKING));
 			}
 			gw_build(); list_set(ui_screen_list(), gw_nrows, 0, gw_row);
 			gw_draw(1);
@@ -376,7 +377,7 @@ void gw_key(int k)
 		if (k >= K_0 && k <= K_9) { ui_name_multitap(gw_txt, max, k); gw_draw(1); return; }
 		if (k == K_HASH) { if (n) gw_txt[n - 1] = 0; ui_name_multitap_reset(); gw_draw(1); return; }
 		if (k != K_OK) return;
-		if (gw_txt_what) { if (!n) { ui_toast("Type the reflector"); return; } gw_typed = 1; gw_v = 2; ui_name_multitap_reset(); gw_draw(1); return; }
+		if (gw_txt_what) { if (!n) { ui_toast(ui_tr(TXT_GW_TYPE_REFLECTOR)); return; } gw_typed = 1; gw_v = 2; ui_name_multitap_reset(); gw_draw(1); return; }
 		memset(&saved.x[30], 0, 8); for (int i = 0; i < 8 && gw_txt[i]; i++) saved.x[30 + i] = (uint8_t)gw_txt[i];
 		settings_dirty(); gw_v = 0; gw_draw(1); return;
 	}
@@ -387,22 +388,22 @@ void gw_key(int k)
 		if (k != K_OK || !gw_num_n) return;
 		gw_v = 0;
 		if (gw_num_what == 2) {		// EA7JRS: DMR+ reflector: a short private call to it
-			if (gw_num < 4001 || gw_num > 4999) { ui_toast("Reflector 4001-4999"); gw_v = 4; gw_draw(1); return; }
+			if (gw_num < 4001 || gw_num > 4999) { ui_toast(ui_tr(TXT_GW_REFLECTOR_RANGE)); gw_v = 4; gw_draw(1); return; }
 			gw_dmrp_last = (uint16_t)gw_num; gw_build(); list_set(ui_screen_list(), gw_nrows, 0, gw_row); gw_draw(1);
-			gw_send(0, dmrp_id(gw_num), "Linking: then TG 9 TS2");
+			gw_send(0, dmrp_id(gw_num), ui_tr(TXT_GW_DMRP_LINKING));
 			return;
 		}
 		if (gw_num_what == 3) {		// XLX reflector: a private call to Base + 4000 + nnn
 			gw_xlx_last = (uint16_t)gw_num; gw_xlx_mod = 0; gw_build(); list_set(ui_screen_list(), gw_nrows, 0, gw_row); gw_draw(1);
-			gw_send(0, XLX_BASE + 4000u + gw_num, "Linking: then the module");
+			gw_send(0, XLX_BASE + 4000u + gw_num, ui_tr(TXT_GW_LINK_MODULE));
 			return;
 		}
 		if (gw_num_what) { saved.x[40] = (uint8_t)((gw_num > 99 ? 99 : gw_num) + 1); radio_dgid_typed(gw_num > 99 ? 99 : (int)gw_num); settings_dirty(); gw_draw(1); return; }
-		if (!gw_num || gw_num > 65535) { ui_toast("Talk group 1-65535"); gw_draw(1); return; }
+		if (!gw_num || gw_num > 65535) { ui_toast(ui_tr(TXT_GW_TG_RANGE)); gw_draw(1); return; }
 		if (gw_chan_own(GR_TG)) radio_chan_tg(gw_num);	// 1.7: on the channel, until you change channel
 		else { if (gw_mode == 3) { radio_set_p25(radio_p25_nac(), (uint16_t)gw_num); p25_save_tx(); } else saved.nxdn_tg = (uint16_t)gw_num; settings_dirty(); }
 		gw_draw(1);
-		gw_send(0, gw_num, "Linking...");
+		gw_send(0, gw_num, ui_tr(TXT_GW_LINKING));
 		return;
 	}
 	if (!gw_nrows) return;

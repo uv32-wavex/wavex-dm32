@@ -45,7 +45,7 @@ void gfx_theme(int t);			// 0 WaveX, 1 Night red, 2 Black/orange, 3 Light
 #define SAFE_W		220
 #define SAFE_H		310
 
-typedef struct { uint8_t ch; uint32_t off; uint8_t w; int8_t x0; uint8_t adv; } glyph_t;
+typedef struct { uint16_t ch; uint32_t off; uint8_t w; int8_t x0; uint8_t adv; } glyph_t;
 typedef struct { uint8_t h, asc; uint16_t n; const glyph_t *g; const uint8_t *bits; } font_t;
 
 // The display below this layer: a window, then that many pixels in order
