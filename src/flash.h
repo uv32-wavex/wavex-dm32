@@ -25,6 +25,7 @@ uint32_t flash_id(void);
 #define FLASH_PAGES    0xFBF000u	// 1.8: the pager's pages (pocsag.h), kept over power-off: one sector
 #define FLASH_RPT      0xFC0000u	// repeaters from the website: "WXRP" header sector, then 32-byte records
 #define FLASH_RPT_END  0xFF0000u
+#define FLASH_CANNED   0xFF0000u	// your canned APRS messages (canned.h, #280): one sector (unused before)
 int flash_save(uint32_t addr, const void *buf, uint32_t len);
 int flash_erase(uint32_t addr);			// a sector to FF
 int flash_program(uint32_t addr, const void *buf, uint32_t len);	// into erased bytes (within one sector)	// erase that sector, write it					// JEDEC ID, 0 if it doesn't answer

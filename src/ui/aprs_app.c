@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Manuel - EA7JRS (the map: WaveX 1.1.3)
 #include "aprs_app.h"
+#include "canned.h"
 #include "aprs.h"
 #include "aprs_fmt.h"
 #include "afsk.h"
@@ -50,8 +51,10 @@ void aprs_ui_init(ui_list_t *list) { aprs_ui.list = list; }
 static int aprs_map_team;		// the map with only the group's stations: the GM radar
 static int aprs_map, aprs_range;	// 1.1.3: the map (0); aprs_range: index into map_km (0: automatic)
 static int aprs_info_i;			// the station on the card
-static char aprs_to[10], aprs_comp[68];
+#define APRS_COMP 67			// a message's longest text
+static char aprs_to[10], aprs_comp[APRS_COMP + 1];
 static int aprs_clen;
+void aprs_sim_comp(char *o) { char *p = put_s(o, aprs_to); *p++ = ':'; strcpy(p, aprs_comp); }	// (tests: sim.c)
 static char *aed_buf; static int aed_max, aed_kind;	// AV_EDIT: 0 a text (comment, status), 1 a callsign
 static const char *aed_title;
 static int aed_tapkey = -1, aed_tapi;
@@ -319,6 +322,7 @@ static const char *aprs_msg_cap(const aprs_msg_t *m, char *t)
 	char *p = t;
 	if (m->state == MS_BULLETIN) { p = put_s(p, m->call); p = put_s(p, " "); put_s(p, m->id); return t; }
 	if (m->state == MS_GOT) { p = put_s(p, "From "); p = put_s(p, m->call); p = put_s(p, " "); aprs_put_hm(p, m->hour, m->minute); return t; }
+	if (m->state == MS_BEACON) { p = put_s(p, "Sent "); aprs_put_hm(p, m->hour, m->minute); return t; }
 	p = put_s(p, "To "); p = put_s(p, m->call); p = put_s(p, " ");
 	if (m->state == MS_SENDING) { p = put_s(p, "sending "); p = put_u(p, m->tries, 1, ' '); put_s(p, "/5"); }
 	else put_s(p, m->state == MS_ACKED ? "delivered" : m->state == MS_REJECTED ? "rejected" : m->state == MS_GROUP ? "sent (group)" : "not delivered");
@@ -329,18 +333,20 @@ static void aprs_msgs_draw(int full)
 	char t[80];
 	if (full) {
 		app_title("APRS messages");
+		gfx_text_c(&f_tiny, SAFE_W / 2, 279, "P1 P2: canned  Hold: * beacon # clear", C_DIM, C_BG);
 		gfx_text_c(&f_tiny, SAFE_W / 2, 294, "OK: send  #: delete  *: to  Up Dn: who", C_DIM, C_BG);
 	}
-	gfx_fill(0, 50, SAFE_W, 204, C_BG);
+	gfx_fill(0, 50, SAFE_W, 190, C_BG);
 	if (!aprs_nmsgs) empty_card_at(60, IC_CHAT, C_GREEN, "No messages yet", "Messages to you and bulletins", "show here; acks go by themselves");
-	int y = 246;
+	int y = 232;
 	for (int i = aprs_nmsgs - 1; i >= 0 && y > 60; i--) {
 		const aprs_msg_t *m = &aprs_msgs[i];
 		int mine = m->state != MS_GOT && m->state != MS_BULLETIN;
 		char ln[3][52];
 		int lines = text_wrap(m->text, ln), w = 0;
 		for (int l = 0; l < lines; l++) { int lw = gfx_text_w(&f_tiny, ln[l]); if (lw > w) w = lw; }
-		w += 16;
+		int pin = m->state == MS_BEACON ? ICON_SMALL + 2 : 0;	// a map pin before the text
+		w += 16 + pin;
 		int h = lines * 16 + 8;
 		color_t cc = m->state == MS_FAILED || m->state == MS_REJECTED ? C_RED : C_DIM;
 		if (mine) gfx_text_r(&f_tiny, 214, y - 12, aprs_msg_cap(m, t), cc, C_BG); else gfx_text(&f_tiny, 10, y - 12, aprs_msg_cap(m, t), C_DIM, C_BG);
@@ -349,24 +355,25 @@ static void aprs_msgs_draw(int full)
 		int x = mine ? 214 - w : 6;
 		color_t bg = mine ? C_BLUE : m->state == MS_BULLETIN ? C_SEP : C_GROUP;
 		gfx_round(x, y, w, h, 10, bg, C_BG);
-		for (int l = 0; l < lines; l++) gfx_text(&f_tiny, x + 8, y + 4 + l * 16, ln[l], mine ? C_WHITE : C_TEXT, bg);
+		if (pin) gfx_icon(x + 6, y + (h - ICON_SMALL) / 2, icons_small[IC_GPS], ICON_SMALL, C_WHITE, bg);
+		for (int l = 0; l < lines; l++) gfx_text(&f_tiny, x + 8 + pin, y + 4 + l * 16, ln[l], mine ? C_WHITE : C_TEXT, bg);
 		y -= 6;
 	}
-	gfx_round(CARD_X, 256, CARD_W, 32, 12, C_CARD, C_BG);
+	gfx_round(CARD_X, 242, CARD_W, 32, 12, C_CARD, C_BG);
 	char *p = put_s(t, aprs_to[0] ? aprs_to : "(to?)"); put_s(p, ":");
 	int x = 12 + gfx_text_w(&f_tiny, t);
-	gfx_text(&f_tiny, 10, 266, t, C_CYAN, C_CARD);
+	gfx_text(&f_tiny, 10, 252, t, C_CYAN, C_CARD);
 	if (aprs_clen) {
 		const char *s = aprs_comp;
 		while (*s && gfx_text_w(&f_small, s) > 200 - x) s++;
-		gfx_text(&f_small, x + 2, 262, s, C_TEXT, C_CARD);
-		gfx_fill(x + 3 + gfx_text_w(&f_small, s), 263, 2, 17, C_BLUE);
-	} else gfx_text(&f_small, x + 2, 262, "Type a message", C_DIM, C_CARD);
+		gfx_text(&f_small, x + 2, 248, s, C_TEXT, C_CARD);
+		gfx_fill(x + 3 + gfx_text_w(&f_small, s), 249, 2, 17, C_BLUE);
+	} else gfx_text(&f_small, x + 2, 248, "Type a message", C_DIM, C_CARD);
 }
 static void aprs_next_to(int dir)	// the next call that takes messages: the ones written with, then stations heard
 {
 	const char *c[NMSGS + NSTATIONS]; int n = 0;
-	for (int i = aprs_nmsgs - 1; i >= 0; i--) if (aprs_msgs[i].state != MS_BULLETIN) {
+	for (int i = aprs_nmsgs - 1; i >= 0; i--) if (aprs_msgs[i].state != MS_BULLETIN && aprs_msgs[i].state != MS_BEACON) {
 		int dup = 0; for (int k = 0; k < n; k++) if (!strcmp(c[k], aprs_msgs[i].call)) dup = 1;
 		if (!dup) c[n++] = aprs_msgs[i].call;
 	}
@@ -803,8 +810,57 @@ int aprs_back_key(void)		// Back inside the app: 1 if it stayed in the app
 	if (aprs_ui.view != AV_LIST || aprs_map) { aprs_ui.view = AV_LIST; aprs_map = 0; aprs_list_set(); aprs_draw(); return 1; }
 	return 0;
 }
+// #280: * in Messages: pressed (it acts when let go), who to write to; held 0.8 s, a position beacon. What is typed stays
+// # there: pressed, the last character goes (at once); held 0.8 s, all of the message. Who it goes to stays
+static int star_wait, star_fired, hash_wait;
+static int can_at = -1;			// (aprs_canned) where the one being stepped through starts in aprs_comp (-1: none, the next is added at the end)
+static void star_up(void)
+{
+	star_wait = 0;
+	if (!star_fired) aprs_edit_open("Message to", aprs_to, 9, 1, AV_MSGS);
+}
+void aprs_star_tick(uint32_t ms, int held_key)
+{
+	static uint32_t t, ht;
+	if (!hash_wait || held_key != K_HASH || !ui_is_app(A_APRS) || aprs_ui.view != AV_MSGS) hash_wait = 0, ht = 0;
+	else if ((ht += ms) >= 800) { hash_wait = 0; aprs_clen = 0; aprs_comp[0] = 0; can_at = -1; aprs_msgs_draw(0); }
+	if (!star_wait) { t = 0; return; }
+	if (!ui_is_app(A_APRS) || aprs_ui.view != AV_MSGS) { star_wait = 0; return; }
+	if (held_key != K_STAR) { star_up(); return; }
+	if (!star_fired && (t += ms) >= 800) { star_fired = 1; const char *w = radio_beacon(); if (w[0] == 'B' || w[0] == 'P') aprs_msg_beacon(w[0] == 'P'); aprs_msgs_draw(0); ui_toast(w); }	// "Beacon sent", "Position sent over DMR" (radio_beacon)
+}
+// #280: P1 / P2 under Messages: your own messages from the PC, or WaveX's (canned.c), after what is typed: press again
+// and the next one takes its place, until a key types or deletes; from there P2 starts at
+// the first again and P1 at the last, so each is always as many presses away. One that would be cut short is passed over
+static void aprs_canned(int dir)
+{
+	static int qi = -1; static char to_was[10], to_can[10], to_add[10]; int nq = canned_count(), at = can_at < 0 ? aprs_clen : can_at, i = qi, n; canned_t c;
+	if (i >= nq || can_at < 0) i = -1;
+	for (n = 0; n < nq; n++) {
+		i = dir > 0 ? (i + 1) % nq : i <= 0 ? nq - 1 : i - 1;
+		if (!canned_get(i, &c)) return;
+		if (at + (int)strlen(c.text) <= APRS_COMP) break;
+	}
+	if (n == nq) { ui_toast("No room for a canned message"); return; }
+	qi = i;
+	if (!at) {
+		// one with a recipient fills that in too; the next one without puts back who was chosen before, so it doesn't
+		// go to the last one's
+		int by_can = to_can[0] && !strcmp(aprs_to, to_can);
+		if (c.to[0]) { if (!by_can) strcpy(to_was, aprs_to); strcpy(aprs_to, c.to); }
+		else if (by_can) strcpy(aprs_to, to_was);
+		strcpy(to_can, c.to);
+	} else {
+		// added to a message: that goes where it was going; its recipient is taken only if nobody is chosen
+		if (can_at < 0) to_add[0] = 0;
+		if (!strcmp(aprs_to, to_add)) { strcpy(aprs_to, c.to); strcpy(to_add, c.to); strcpy(to_can, c.to); to_was[0] = 0; }
+	}
+	can_at = at;
+	strcpy(aprs_comp + at, c.text); aprs_clen = at + (int)strlen(c.text);
+}
 void aprs_key(int k)
 {
+	if (star_wait && k != K_STAR) star_up();	// the next key pressed before the tick saw * let go
 	if (aprs_ui.call_edit) {
 		if (k >= K_0 && k <= K_9) call_type(k);
 		else if (k == K_P1 || k == K_P2) saved.ssid = (uint8_t)((saved.ssid + (k == K_P2 ? 1 : 15)) % 16);
@@ -870,23 +926,20 @@ void aprs_key(int k)
 		return;
 	}
 	if (aprs_ui.view == AV_MSGS) {
-		if (aprs_type(k, aprs_comp, &aprs_clen, 67, 0)) { aprs_msgs_draw(0); return; }
+		if (aprs_type(k, aprs_comp, &aprs_clen, APRS_COMP, 0)) { can_at = -1; aprs_msgs_draw(0); return; }
 		aed_tapkey = -1;
-		if (k == K_HASH && aprs_clen) { aprs_comp[--aprs_clen] = 0; aprs_msgs_draw(0); return; }
-		if (k == K_STAR) { aprs_edit_open("Message to", aprs_to, 9, 1, AV_MSGS); return; }
+		if (k == K_HASH && aprs_clen) { aprs_comp[--aprs_clen] = 0; can_at = -1; hash_wait = 1; aprs_msgs_draw(0); return; }	// (held: aprs_star_tick)
+		if (k == K_STAR) { if (!star_wait) { star_wait = 1; star_fired = 0; } return; }		// aprs_star_tick
 		if (k == K_UP || k == K_DOWN) { aprs_next_to(k == K_DOWN ? 1 : -1); aprs_msgs_draw(0); return; }
 		if (k == K_P1 || k == K_P2) {
-			static const char *const quick[] = { "QSL", "73", "OK", "YES", "NO", "QRV?", "ON MY WAY", "CALL ME", "WHERE ARE YOU?", "ALL GOOD" };
-			static int qi = -1; int nq = (int)(sizeof quick / sizeof quick[0]);
-			qi = k == K_P2 ? (qi + 1) % nq : (qi + nq - 1) % nq;
-			strcpy(aprs_comp, quick[qi]); aprs_clen = (int)strlen(aprs_comp);
+			aprs_canned(k == K_P2 ? 1 : -1);
 			aprs_msgs_draw(0); return;
 		}
 		if (k == K_OK) {
 			if (!aprs_to[0]) { ui_toast("Who to? Press *"); return; }
 			if (!aprs_clen) return;
 			if (!saved.call[0]) { ui_toast("Set your callsign first (9: Setup)"); return; }
-			if (aprs_msg_send(aprs_to, aprs_comp)) { aprs_clen = 0; aprs_comp[0] = 0; aprs_msgs_draw(0); }
+			if (aprs_msg_send(aprs_to, aprs_comp)) { aprs_clen = 0; aprs_comp[0] = 0; can_at = -1; aprs_msgs_draw(0); }
 			else ui_toast("Not a callsign: press *");
 		}
 		return;

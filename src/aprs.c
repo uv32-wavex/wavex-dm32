@@ -348,6 +348,16 @@ static aprs_msg_t *msg_add(void)
 	hhmm(&m->hour, &m->minute);
 	return m;
 }
+void aprs_msg_beacon(int dmr)
+{
+	int n = 0, old = -1;			// the last three at most: the list is short, messages stay
+	for (int i = 0; i < aprs_nmsgs; i++) if (aprs_msgs[i].state == MS_BEACON) { if (old < 0) old = i; n++; }
+	if (n >= 3) { memmove(&aprs_msgs[old], &aprs_msgs[old + 1], sizeof aprs_msgs[0] * (size_t)(aprs_nmsgs - 1 - old)); aprs_nmsgs--; }
+	aprs_msg_t *m = msg_add();
+	strcpy(m->text, dmr ? "Position over DMR" : "Position beacon");
+	m->state = MS_BEACON;
+	msgs_changed();
+}
 int aprs_msg_send(const char *to, const char *text)
 {
 	char call[8]; int ssid;

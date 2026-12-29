@@ -90,9 +90,10 @@ static int wren(void) { select(1); int ok = xfer(0x06, 0); select(0); return ok;
 static int ok_area(uint32_t addr)
 {
 	// only WaveX's own areas: the settings, the boot picture (40 sectors at 0x720000), the DMR ID database
-	// (0x800000-0xFEFFFF); never the stock codeplug, calibration or contacts below 0x700000
+	// (0x800000-0xFEFFFF), the canned messages (0xFF0000); never the stock codeplug, calibration or contacts below 0x700000
 	return addr == FLASH_SETTINGS || addr == FLASH_SETTINGS2 || (addr >= 0x720000u && addr < 0x748000u) ||
-	       (addr >= FLASH_IDDB && addr < FLASH_RPT_END);	// the ID database, track, channels, satellites, repeaters
+	       (addr >= FLASH_IDDB && addr < FLASH_RPT_END) ||	// the ID database, track, channels, satellites, repeaters
+	       addr == FLASH_CANNED;		// (#280: this one sector, only through canned_store, which looks at what is there first)
 }
 int flash_erase(uint32_t addr)		// one 4 KB sector to FF
 {

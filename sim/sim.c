@@ -266,6 +266,7 @@ int main(int argc, char **argv)
 				continue;
 			}
 			if (!strcmp(t, "aprsemerg")) { void aprs_inject(const char *, int); aprs_inject("EA7SOS-9>APZWVX:=4046.00N/07358.00W>EMERGENCY accident", 0); for (int ms = 0; ms < 300; ms += 10) { radio_tick(10); ui_tick(10); } continue; }
+			if (!strcmp(t, "aprslist")) { for (int i = 0; i < aprs_nmsgs; i++) printf("%s%s", i ? "," : "", aprs_msgs[i].state == MS_BEACON ? "@" : aprs_msgs[i].text); printf("|"); continue; }	// tests: the APRS messages kept, a beacon as @
 			if (!strcmp(t, "banner")) { void ui_demo_banner(void); ui_demo_banner(); continue; }
 			if (!strcmp(t, "holdback")) { ui_key_raw(K_BACK); for (int ms = 0; ms < 1600; ms += 10) ui_tick(10); ui_key_raw(0); continue; }
 			if (!strncmp(t, "hold:", 5)) {	// a key held for 0.9 s, then let go: hold:sk1
@@ -386,6 +387,7 @@ int main(int argc, char **argv)
 				char cl[12] = { 0 }, tx[40] = { 0 }; double la = 0, lo = 0; int ty = 2; sscanf(t + 7, "%11[^,],%lf,%lf,%d,%39[^\n]", cl, &la, &lo, &ty, tx);
 				void aprs_heard_m17(const char *, int32_t, int32_t, int, int, int, int, const char *); aprs_heard_m17(cl, (int32_t)(la * 1e5), (int32_t)(lo * 1e5), ty, ty == 1 ? 90 : -1, ty == 1 ? 50 : -1, 120, tx); ui_tick(400); ui_redraw(); continue;
 			}
+			if (!strcmp(t, "aprscomp")) { void aprs_sim_comp(char *); char o[96]; aprs_sim_comp(o); printf("%s|", o); continue; }	// tests: the APRS message being written, "to:text"
 			if (!strcmp(t, "who")) { printf("%s|", rv.name); continue; }	// tests: the channel the radio is on
 			if (!strcmp(t, "lock")) { int ui_key_locked(void); printf("%d|", ui_key_locked()); continue; }	// tests: the keys locked
 			if (!strcmp(t, "tg")) { printf("%u/%u|", (unsigned)rv.tg, (unsigned)rv.ts); continue; }	// EA7JRS: tests: the talk group and slot in use

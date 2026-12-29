@@ -25,6 +25,7 @@
 #include "sats.h"
 #include "pcread.h"
 #include "contacts.h"
+#include "canned.h"
 void net_out(const uint8_t *p, int n) { if (port_mode() == PORT_NET) port_write(p, n); }
 
 #define IRQ_UART0 12
@@ -303,6 +304,20 @@ static void pc_frame(uint8_t cmd, const uint8_t *p, int n)
 		reply(cmd, a, 1);
 		return;
 	}
+	case 'q': {					// #280: your canned APRS messages (canned.h, one sector): part 0-3, 1024 bytes; written after part 3
+		if (n != 1 + 1024 || p[0] > 3) break;
+		memcpy(sect + 1024 * p[0], p + 1, 1024);
+		a[0] = 1;
+		if (p[0] == 3) { a[0] = (uint8_t)canned_store(sect); ui_pc_note(a[0] ? "APRS messages written" : "APRS messages not written", 0, 0, 1); }
+		reply(cmd, a, 1);
+		return;
+	}
+	case 't': {					// #280: read them: part 0-3 -> 1024 bytes
+		if (n != 1 || p[0] > 3 || !flash_read(FLASH_CANNED + 1024u * p[0], sect, 1024)) break;
+		reply(cmd, sect, 1024);
+		if (p[0] == 0) ui_pc_note("reading APRS messages", 1, 1, 0);
+		return;
+	}
 	case 'p': {					// 1.7: read your waypoints: part 0-3 -> 1024 bytes
 		if (n != 1 || p[0] > 3 || !flash_read(FLASH_WAYPT + 1024u * p[0], sect, 1024)) break;
 		reply(cmd, sect, 1024);
@@ -350,7 +365,7 @@ static void pc_frame(uint8_t cmd, const uint8_t *p, int n)
 		uint32_t ids = iddb_count(); int rp = radio_repeaters_web();
 		memcpy(o, &ids, 4); memcpy(o + 4, &rp, 4); o[8] = (uint8_t)nsats; o[9] = (uint8_t)sats_from_web(); { uint8_t h[4]; o[10] = flash_read(BOOT_IMG_ADDR, h, 4) && !memcmp(h, "WXBI", 4); }
 		{ extern int chans_zones(void); o[11] = (uint8_t)chans_zones(); o[12] = 1; }	// your channel zones; o[12]: knows 'H'/'L'/'Y' (1.1)
-		o[13] = 31;			// 1.4.1: bit 0 knows 'r' (read back), bit 1 'k' / 'c' (every zone), bit 2 'h' (sector checksums); bit 3 'e' / 'f' (your DMR contacts); 1.7: bit 4 'w' / 'p' (your waypoints)
+		o[13] = 63;			// 1.4.1: bit 0 knows 'r' (read back), bit 1 'k' / 'c' (every zone), bit 2 'h' (sector checksums); bit 3 'e' / 'f' (your DMR contacts); 1.7: bit 4 'w' / 'p' (your waypoints); bit 5 'q' / 't' (your canned APRS messages)
 		reply(cmd, o, 16);
 		return;
 	}

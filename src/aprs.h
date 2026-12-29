@@ -48,7 +48,7 @@ int aprs_new(void);			// stations changed since the last call
 
 // ---- messages ----
 #define NMSGS 10
-enum { MS_GOT, MS_SENDING, MS_ACKED, MS_FAILED, MS_REJECTED, MS_BULLETIN, MS_GROUP };	// MS_GROUP: yours to a group, sent once, no ack
+enum { MS_GOT, MS_SENDING, MS_ACKED, MS_FAILED, MS_REJECTED, MS_BULLETIN, MS_GROUP, MS_BEACON };	// MS_GROUP: yours to a group, sent once, no ack; MS_BEACON: a position beacon sent from Messages (#280), no call
 typedef struct {
 	char call[10];		// from (MS_GOT, MS_BULLETIN) or to (ours)
 	char text[68];
@@ -61,6 +61,7 @@ typedef struct { uint32_t magic, seq; uint8_t n, msg_seq, spare[2]; aprs_msg_t m
 extern aprs_store_t aprs_store;
 #define aprs_msgs (aprs_store.m)	// oldest first
 #define aprs_nmsgs (aprs_store.n)
+void aprs_msg_beacon(int dmr);	// a position beacon went out: a line in the list (dmr: over DMR)
 int aprs_msg_send(const char *to, const char *text);	// queued (sent, then again until acknowledged); 0 if it can't
 int aprs_msg_new(void);			// messages to you since the last call
 int aprs_emerg_new(char call[10]);	// an emergency just heard (Mic-E Emergency, or EMERGENCY in the text): 1 and who

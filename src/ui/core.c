@@ -893,6 +893,7 @@ void ui_tick_input_and_inbox(uint32_t ms)
 void ui_tick_activity(uint32_t ms)
 {
 	dmrchk_tick(ms, ui_is_app(A_DMRCHK) && !active_toast.remaining_ms);
+	aprs_star_tick(ms, raw_key);		// * and # in APRS messages: pressed or held
 	if (ui_is_app(A_FCOUNT)) fcount_tick(ms);
 	if (ui_is_app(A_VOR)) vor_tick(&active_list, ms);
 	if (ui_is_app(A_TRACKAPP)) trackapp_refresh(ms);

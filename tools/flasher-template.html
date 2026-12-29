@@ -174,6 +174,12 @@
       <p class="small" id="ctInfo">Read them from the radio, or add some.</p>
       <div class="row"><button id="ctRead" class="alt">Read contacts</button><button id="ctAdd" class="alt">Add a contact</button><button id="ctWrite" class="alt">Write contacts</button><button id="ctCsv" class="alt">Import CSV</button><button id="ctExport" class="alt">Export CSV</button><input type="file" id="ctFile" accept=".csv,text/csv" style="display:none"></div>
 
+      <h2 style="margin-top:18px">Canned APRS messages</h2>
+      <p class="small">What P1 and P2 step through under APRS &gt; Messages (up to 20). To: a callsign that is filled in with the message, for services like EMAIL-2; leave it blank to send to whoever is chosen on the radio. A message is up to 67 plain characters, without { | ~ (APRS can't carry them). Spaces at its start and end are kept.</p>
+      <div style="overflow:auto;max-height:420px"><table id="cnT"><thead><tr><th>#</th><th>To</th><th>Message</th><th></th></tr></thead><tbody></tbody></table></div>
+      <p class="small" id="cnInfo">Read them from the radio first.</p>
+      <div class="row"><button id="cnRead" class="alt">Read messages</button><button id="cnAdd" class="alt">Add a message</button><button id="cnWrite" class="alt">Write messages</button><button id="cnOwn" class="alt">Back to WaveX's own</button></div>
+
       <h2 style="margin-top:18px">Boot screen</h2>
       <p class="small">A picture shown for 1.5 s at power-on, 240 x 320. Any image: it is fitted and cropped.</p>
       <div class="row"><input type="file" id="bootFile" accept="image/*"><canvas id="bootC" width="240" height="320" style="border-radius:10px;background:#111;width:120px;height:160px"></canvas></div>
@@ -1171,6 +1177,76 @@ $("idWrite").onclick = () => guard(async () => {
   const h = new Uint8Array(4096).fill(0xFF); h.set([0x57, 0x58, 0x49, 0x44, n & 255, (n >> 8) & 255, (n >> 16) & 255, (n >>> 24) & 255, 24]);
   await send(0, h);
   pcSt(n.toLocaleString() + " IDs written. The radio shows callsigns and names now.", "ok");
+});
+// your canned APRS messages (canned.h, #280): one 4 KB sector, "WXQT", count, version (1), record size (80), 9 zero; then
+// 80-byte records: recipient (10, zero padded), text (68, zero padded), 2 zero. 't' reads part 0-3, 'q' writes them (saved
+// after part 3). A count of 0: the radio uses its own, CN_OWN (canned.c)
+const CN_MAX = 20, CN_TEXT = 67, CN_HDR = 16, CN_REC = 80;
+const CN_OWN = ["QSL", "73", "OK", "YES", "NO", "QRV?", "ON MY WAY", "CALL ME", "WHERE ARE YOU?", "ALL GOOD"];
+const cnAscii = s => String(s).replace(/[\u2018\u2019]/g, "'").replace(/[\u201C\u201D]/g, '"').replace(/[\u2013\u2014]/g, "-").normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+function cnClean(list) {	// checked, as it is written; throws what is wrong, by its number
+  if (list.length > CN_MAX) throw new Error(`the radio keeps ${CN_MAX} messages at most (there are ${list.length})`);
+  return list.map((m, i) => {
+    const to = cnAscii(m.to || "").trim().toUpperCase(), text = cnAscii(m.text || ""), no = `message ${i + 1}: `;
+    if (to && !/^[A-Z0-9]{1,6}(-([0-9]|1[0-5]))?$/.test(to)) throw new Error(no + `"${to}" isn't a callsign (up to 6 letters and digits, then -0 to -15 if it has an SSID)`);
+    if (!text.trim()) throw new Error(no + "it is empty: type a text or delete it");
+    if (/[^\x20-\x7E]|[{|~]/.test(text)) throw new Error(no + "APRS can't carry " + [...new Set(text.match(/[^\x20-\x7E]|[{|~]/gu))].join(" "));
+    if (text.length > CN_TEXT) throw new Error(no + `${text.length} characters, ${CN_TEXT} at most`);
+    return { to, text };
+  });
+}
+function cnEncode(list) {
+  const l = cnClean(list), b = new Uint8Array(4096).fill(0xFF);
+  b.fill(0, 0, CN_HDR); b.set([0x57, 0x58, 0x51, 0x54, l.length, 1, CN_REC]);
+  l.forEach((m, i) => { const o = CN_HDR + CN_REC * i; b.fill(0, o, o + CN_REC);
+    for (let k = 0; k < m.to.length; k++) b[o + k] = m.to.charCodeAt(k);
+    for (let k = 0; k < m.text.length; k++) b[o + 10 + k] = m.text.charCodeAt(k); });
+  return b;
+}
+function cnDecode(b) {	// [] none of yours (the radio uses its own)
+  if (b[0] !== 0x57 || b[1] !== 0x58 || b[2] !== 0x51 || b[3] !== 0x54 || b[4] > CN_MAX || b[5] !== 1 || b[6] !== CN_REC) return [];
+  const str = (o, n) => { let t = ""; for (let k = 0; k < n && b[o + k] && b[o + k] !== 0xFF; k++) t += String.fromCharCode(b[o + k]); return t; };
+  return Array.from({ length: b[4] }, (_, i) => ({ to: str(CN_HDR + CN_REC * i, 9), text: str(CN_HDR + CN_REC * i + 10, CN_TEXT) }));
+}
+function cnRow(m) {
+  const tr = $("cnT").tBodies[0].insertRow();
+  tr.innerHTML = `<td></td><td><input maxlength="9" style="width:95px" placeholder="(chosen)" aria-label="To"></td><td><input maxlength="${CN_TEXT}" style="width:300px" aria-label="Message"></td><td style="white-space:nowrap"><button class="alt" title="Move up">&#8593;</button> <button class="alt" title="Move down">&#8595;</button> <button class="alt" title="Delete">&#10005;</button></td>`;
+  const [to, tx] = tr.querySelectorAll("input"), [up, dn, del] = tr.querySelectorAll("button");
+  to.value = m.to || ""; tx.value = m.text || "";
+  up.onclick = () => { const p = tr.previousElementSibling; if (p) p.before(tr); cnNumber(); };
+  dn.onclick = () => { const p = tr.nextElementSibling; if (p) p.after(tr); cnNumber(); };
+  del.onclick = () => { tr.remove(); cnNumber(); };
+}
+function cnNumber(note) { const rows = [...$("cnT").tBodies[0].rows]; rows.forEach((r, i) => r.cells[0].textContent = i + 1); $("cnAdd").disabled = rows.length >= CN_MAX; $("cnInfo").textContent = rows.length + " of " + CN_MAX + " messages. " + (note || "Write messages puts them in the radio."); }
+function cnShow(list, note) { $("cnT").tBodies[0].innerHTML = ""; list.forEach(cnRow); cnNumber(note); }
+const cnList = () => [...$("cnT").tBodies[0].rows].map(r => { const [to, tx] = r.querySelectorAll("input"); return { to: to.value, text: tx.value }; });
+async function cnKnown() { const r = await pcCmd("N", [], 2000); if (!(r[13] & 32)) throw new Error("this WaveX can't change its canned messages: install a newer one first"); }
+async function cnSend(b) {
+  for (let part = 0; part < 4; part++) { const r = await pcCmd("q", [part, ...b.slice(part * 1024, part * 1024 + 1024)], 4000); if (!r[0]) throw new Error("the radio didn't save the messages: try again"); }
+}
+$("cnRead").onclick = () => guard(async () => {
+  if (!pc) throw new Error("connect first");
+  await cnKnown();
+  const b = new Uint8Array(4096);
+  for (let part = 0; part < 4; part++) b.set(await pcCmd("t", [part], 2000, 0, 1024), part * 1024);
+  const list = cnDecode(b);
+  if (list.length) { cnShow(list, "Read from the radio."); pcSt(list.length + " canned messages read from the radio.", "ok"); }
+  else { cnShow(CN_OWN.map(text => ({ to: "", text })), "These are WaveX's own: change them as you like, then write them."); pcSt("The radio uses WaveX's own canned messages.", "ok"); }
+});
+$("cnAdd").onclick = () => { if ($("cnT").tBodies[0].rows.length >= CN_MAX) return; cnRow({}); cnNumber(); const rows = $("cnT").tBodies[0].rows; rows[rows.length - 1].querySelectorAll("input")[1].focus(); };
+$("cnWrite").onclick = () => guard(async () => {
+  if (!pc) throw new Error("connect first");
+  const list = cnList(); if (!list.length) throw new Error("no messages to write: read or add some first (or go back to WaveX's own)");
+  const b = cnEncode(list);
+  await cnKnown(); await cnSend(b);
+  cnShow(cnDecode(b), "Written."); pcSt(list.length + " canned messages written: P1 / P2 under APRS > Messages.", "ok");
+});
+$("cnOwn").onclick = () => guard(async () => {
+  if (!pc) throw new Error("connect first");
+  await cnKnown();
+  if (!confirm("Take your canned messages out of the radio and use WaveX's own again?")) return;
+  await cnSend(cnEncode([]));
+  cnShow(CN_OWN.map(text => ({ to: "", text })), "These are WaveX's own."); pcSt("The radio uses WaveX's own canned messages again.", "ok");
 });
 // your DMR contacts (contacts.h): one 4 KB sector, "WXCT", count (u16), record size (u16, 16), 8 spare; then 16-byte
 // records sorted by name: ID (u24), flags (bit 0 private), name (12, zero padded). 'f' reads part 0-3, 'e' writes them

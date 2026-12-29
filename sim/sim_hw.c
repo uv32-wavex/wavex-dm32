@@ -64,6 +64,7 @@ int flash_read(uint32_t addr, void *buf, uint32_t len)
 	{ int sim_ssdv_read(uint32_t, void *, uint32_t); if (sim_ssdv_read(addr, buf, len)) return 1; }	// APRS+ (EA7JRS)
 	{ int sim_ct_read(uint32_t, void *, uint32_t); if (sim_ct_read(addr, buf, len)) return 1; }	// your DMR contacts (contacts.c)
 	{ int sim_wp_read(uint32_t, void *, uint32_t); if (sim_wp_read(addr, buf, len)) return 1; }	// 1.7: your waypoints (waypts.c)
+	{ int sim_can_read(uint32_t, void *, uint32_t); if (sim_can_read(addr, buf, len)) return 1; }	// #280: canned APRS messages (canned.c)
 #ifndef WASM
 	{	// EA7JRS: pictures and tests: a repeater list (SIM_RPT, a file as the website or tools/repeaters.html writes it)
 		static unsigned char *rp; static long rn = -1;
@@ -164,6 +165,19 @@ int sim_ct_read(uint32_t a, void *b, uint32_t n) { if (!sim_ct_hit(a, n)) return
 static unsigned char sim_wp[4096]; static int sim_wp_init;	// 1.7: the waypoints' sector (waypts.c)
 static int sim_wp_hit(uint32_t a, uint32_t n) { if (!sim_wp_init) { memset(sim_wp, 0xFF, sizeof sim_wp); sim_wp_init = 1; } return a >= 0xFBD000u && a + n <= 0xFBE000u; }
 int sim_wp_read(uint32_t a, void *b, uint32_t n) { if (!sim_wp_hit(a, n)) return 0; memcpy(b, sim_wp + (a - 0xFBD000u), n); return 1; }
+static unsigned char sim_can[4096]; static int sim_can_init;	// #280: canned APRS messages (canned.c); tests: SIM_CANNED, a sector as the PC writes it
+int sim_can_read(uint32_t a, void *b, uint32_t n)
+{
+	if (a < 0xFF0000u || a + n > 0xFF1000u) return 0;
+	if (!sim_can_init) {
+		sim_can_init = 1; memset(sim_can, 0xFF, sizeof sim_can);
+#ifndef WASM
+		extern void *sim_load(const char *, long *); long k = 0; void *f = getenv("SIM_CANNED") ? sim_load(getenv("SIM_CANNED"), &k) : 0;
+		if (f) memcpy(sim_can, f, k > 4096 ? 4096 : (size_t)k);
+#endif
+	}
+	memcpy(b, sim_can + (a - 0xFF0000u), n); return 1;
+}
 int flash_save(uint32_t a, const void *b, uint32_t n) { if (sim_ch_hit(a, n)) memcpy(sim_ch + (a - 0xF80000u), b, n); if (sim_ct_hit(a, n)) memcpy(sim_ct + (a - 0xFBC000u), b, n);
 	if (sim_wp_hit(a, n)) { memset(sim_wp, 0xFF, sizeof sim_wp); memcpy(sim_wp, b, n); } return 1; }
 int sim_route; void rf_decode(int on) { sim_route = on; }	// 1.5: tests ("route")
