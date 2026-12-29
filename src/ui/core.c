@@ -273,7 +273,11 @@ static void key_action(int a)
 		if (screen == S_HOME) home_draw();
 		return; }
 	case 9: ui_setting(SET_POWER)->v = (uint8_t)((ui_setting(SET_POWER)->v + 1) % 3); settings_apply(SET_POWER);
-		{ char t[80], *p = put_s(t, "TX power "); put_s(p, v_pow[ui_setting(SET_POWER)->v]); toast(t); } return;
+		{ char t[80], *p = put_s(t, "TX power "); p = put_s(p, v_pow[ui_setting(SET_POWER)->v]);
+		  int cp = radio_power_now(); if (cp != ui_setting(SET_POWER)->v) { p = put_s(p, " (this channel: "); p = put_s(p, v_pow[cp]); put_s(p, ")"); }	// issue #260: a channel with its own power keeps it
+		  toast(t); }
+		if (screen == S_HOME) home_info();	// (issue #260: the L / M / H on the home card)
+		return;
 	case 10: key_lock = !key_lock; status_bar(); toast(key_lock ? "Keys locked: hold Back or this key to unlock" : "Keys unlocked"); return;	// 1.5: the same key unlocks
 	case 11: dual_set(!radio_dual_on()); toast(radio_dual_on() ? "Dual watch on" : "Dual watch off"); if (screen == S_HOME) home_draw(); return;
 	case 12: open_app(A_TEXT); return;

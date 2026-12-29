@@ -216,7 +216,7 @@ static int mic_seg_now(void)
 }
 void home_meter(void)
 {
-	int lv = rv.tx ? (mic_seg >= 0 ? mic_seg : 5 + 5 * ui_setting(SET_POWER)->v) : rv.level;	// transmitting: the power level in red (FM: the mic, EA7JRS #76)
+	int lv = rv.tx ? (mic_seg >= 0 ? mic_seg : 5 + 5 * radio_power_now()) : rv.level;	// transmitting: the power level in red (FM: the mic, EA7JRS #76); the channel's own power (issue #260)
 	// the peak held: the highest segment of the last 2 s stays lit after the signal drops (home_update_mic lets it go)
 	if (rv.tx) pk_lv = 0; else if (lv >= pk_lv) { pk_lv = (int8_t)lv; pk_ms = 0; }
 	if (home_full) gfx_fill(10, METER_Y - 2, 204, 21, C_CARD);	// the segments are drawn over what they were
@@ -238,7 +238,7 @@ void home_info(void)
 	char t[80], l[24], *p;		// 1.3: room for the longest line (24 was 2 short for "FM W  RX only  tx  T103.5": the radio crashed)
 	int s = rv.level > 9 ? 9 : rv.level;
 	if (rv.tx) {
-		p = put_s(t, "TX "); p = put_s(p, v_pow[ui_setting(SET_POWER)->v]); p = put_s(p, "  "); p = put_u(p, radio_tx_seconds(), 1, ' '); p = put_s(p, " s");
+		p = put_s(t, "TX "); p = put_s(p, v_pow[radio_power_now()]); p = put_s(p, "  "); p = put_u(p, radio_tx_seconds(), 1, ' '); p = put_s(p, " s");	// (issue #260: the channel's own power, as sent)
 		int rs = radio_rpt_state(); if (rs) put_s(p, rs == 2 ? "  RPT OK" : "  RPT ...");	// 1.7 (#168): the repeater answered (or not yet)
 	}
 	else {
@@ -272,12 +272,21 @@ void home_info(void)
 		if (tn & 0x8000) { p = put_s(p, "  D"); *p++ = (char)('0' + ((tn >> 6) & 7)); *p++ = (char)('0' + ((tn >> 3) & 7)); *p++ = (char)('0' + (tn & 7)); *p++ = tn & 0x4000 ? 'I' : 'N'; *p = 0; }
 		else if (tn) { p = put_s(p, "  T"); p = put_fix(p, tn, 1); }
 	}
+	// issue #260 (2awestand): the TX power this channel uses (its own Power, else Settings > TX power) as L / M / H after
+	// the S reading, at one place for S0 to S9 (only a reading above S9 moves it on, so the details keep their room).
+	// Not while transmitting: the line then says "TX High" itself
+	static const char *const pw_l[3] = { "L", "M", "H" };
+	static const color_t pw_c[3] = { C_GREEN, C_YELLOW, C_RED };
+	int pw = radio_power_now(); if (pw < 0 || pw > 2) pw = 2;
+	int lw = gfx_text_w(&f_small, l), sw = gfx_text_w(&f_small, "S9"), px = 14 + (lw > sw ? lw : sw) + 8;
+	int left = rv.tx ? 14 + lw : px + gfx_text_w(&f_small, pw_l[pw]);
 	// 1.8 (Discord: "TX High 12 s RPT ..." ran into the details on the right): when the two don't fit side by side,
 	// the details go to the tiny type, and if they still don't fit they are cut with ".."
-	const font_t *rf_ = &f_small; int lw = gfx_text_w(&f_small, l), room = 206 - 14 - lw - 8;
+	const font_t *rf_ = &f_small; int room = 206 - left - 8;
 	if (gfx_text_w(rf_, t) > room) { rf_ = &f_tiny; if (gfx_text_w(rf_, t) > room) fit_dots(rf_, t, room > 20 ? room : 20); }
-	gfx_item_t it[2] = { { &f_small, 14, INFO_Y, lc, l }, { rf_, (int16_t)(206 - gfx_text_w(rf_, t)), (int16_t)(INFO_Y + (rf_ == &f_tiny ? 3 : 0)), C_DIM, t } };
-	gfx_text_panel(10, INFO_Y, 204, 18, C_CARD, it, 2);	// both in one go (issue #74)
+	gfx_item_t it[3] = { { &f_small, 14, INFO_Y, lc, l }, { rf_, (int16_t)(206 - gfx_text_w(rf_, t)), (int16_t)(INFO_Y + (rf_ == &f_tiny ? 3 : 0)), C_DIM, t },
+		{ &f_small, (int16_t)px, INFO_Y, pw_c[pw], pw_l[pw] } };
+	gfx_text_panel(10, INFO_Y, 204, 18, C_CARD, it, rv.tx ? 2 : 3);	// all in one go (issue #74)
 }
 
 static char *put_dpmr(char *p, uint32_t id)	// 1.7: a dPMR ID as a dPMR radio shows it ("1234567"), and your name for it

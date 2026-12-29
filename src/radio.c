@@ -1135,6 +1135,7 @@ static void tune(void)
 static int sq_now(void) { if (!vfo) { const chan_t *c = zone_chan(zone, idx); if (c->sq) return c->sq - 1; } return rv.sq; }
 static int power_now(void) { if (!vfo) { const chan_t *c = zone_chan(zone, idx); if (c->power) return c->power - 1; } return power; }
 int radio_sq_now(void) { return sq_now(); }
+int radio_power_now(void) { return power_now(); }
 void radio_set_dmr(int on, int cc, int ts, uint32_t tg)
 {
 	vfo_ssb = on == 9; vfo_am = on == 10; if (on >= 9) on = 0;	// Mode SSB, AM (1.3): analog receive modes of the VFO
