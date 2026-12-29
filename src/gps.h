@@ -46,6 +46,7 @@ typedef struct {
 	uint16_t avg_n;			// fixes averaged while standing still (0 moving)
 	int32_t avg_la, avg_lo;		// their mean (1e-5 degrees)
 	uint16_t jumps;			// fixes left out since power on (a jump the speed can't explain)
+	uint32_t lost, bad;		// #282: since power on: times bytes were lost (none read them in time), and lines that came damaged
 } gps_t;
 
 extern gps_t gps;
@@ -53,6 +54,11 @@ extern gps_t gps;
 void gps_byte(char c);		// feed one received character
 void gps_power(int on);
 void gps_poll(void);		// read whatever the module has sent
+// #282: the UART holds only a few bytes (16 ms of them, if 16): gps_sample, called every 2 ms from an interrupt and from
+// inside the slow work, puts them in a queue (gps_rx), and gps_poll reads the queue from the main loop
+void gps_sample(void);
+void gps_rx(char c);
+int gps_rx_get(void);		// the next one, -1 none
 enum { GPS_TIME_NONE, GPS_TIME_GPS, GPS_TIME_APRS, GPS_TIME_HAND, GPS_TIME_RTC, GPS_TIME_RDS };	// (RTC: only at power-on, before any other, Eric, PR #157; RDS: the FM radio's clock time, EA7JRS, PR #122)
 // A time from somewhere else, UTC. year 0: no date (the time of day only). From APRS it is only taken while the GPS has
 // given none (and a typed one stays until the GPS speaks). 1 taken.

@@ -119,7 +119,7 @@ static void parse(void)
 	char *star = 0;
 	uint8_t x = 0;
 	for (char *p = line + 1; *p; p++) { if (*p == '*') { star = p; break; } x ^= (uint8_t)*p; }
-	if (!star || hexv(star[1]) < 0 || hexv(star[2]) < 0 || x != (hexv(star[1]) << 4 | hexv(star[2]))) return;
+	if (!star || hexv(star[1]) < 0 || hexv(star[2]) < 0 || x != (hexv(star[1]) << 4 | hexv(star[2]))) { gps.bad++; return; }
 	gps.sentences++;
 	quiet_ms = 0;
 	const char *type = line + 3;	// after "$GP"
@@ -328,9 +328,15 @@ int gps_error_m(void)	// HDOP x 5 m (a usual user range error), less with the av
 }
 int gps_good(void) { return gps.fix && gps.mode != 1 && (!gps.hdop10 || gps.hdop10 <= 50); }
 
+#define RXN 512			// half a second at 9600 baud: longer than a flash sector takes to erase
+static char rxq[RXN];
+static volatile uint32_t rx_h, rx_t;	// (rx_h moved by gps_sample, also from an interrupt; rx_t by the main loop only)
+void gps_rx(char c) { if (rx_h - rx_t < RXN) { rxq[rx_h & (RXN - 1)] = c; WX_SYNC(); rx_h++; } else gps.lost++; }
+int gps_rx_get(void) { if (rx_t == rx_h) return -1; int c = (uint8_t)rxq[rx_t & (RXN - 1)]; WX_SYNC(); rx_t++; return c; }
+
 void gps_byte(char c)
 {
-	if (c == '$') { len = 0; }
+	if (c == '$') { if (len) gps.bad++; len = 0; }	// (a line whose end was lost)
 	if (c == '\r' || c == '\n') {
 		if (len > 6 && line[0] == '$') { line[len] = 0; parse(); }
 		len = 0;

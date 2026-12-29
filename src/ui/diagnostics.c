@@ -101,14 +101,18 @@ void radiochk_draw(int full)
 	if (board_uart_div != 45) { p = put_s(p, " "); p = put_u(p, board_sys_mhz, 1, ' '); p = put_s(p, "/"); p = put_u(p, board_uart_div, 1, ' '); }	// the clock / divisor, when odd
 	*p = 0;
 	RC_FIT(&f_small, 16, y, t, fm_chip_status() == 0 ? C_RED : board_uart_div != 45 || port_errors() ? C_ORANGE : C_TEXT, 206); y += 24;
+	p = t;
+	if (gps.lost || gps.bad) {		// #282: GPS bytes lost (times) / damaged lines, since power on: first, as the line's end may not fit
+		p = put_s(p, "GPS err "); p = put_u(p, gps.lost, 1, ' '); *p++ = '/'; p = put_u(p, gps.bad, 1, ' '); p = put_s(p, "  ");
+	}
 	if (rv.mode == 2 && dsp_load) {		// EA7JRS: P25: the DSP time by part (demodulator, codes, vocoder)
-		p = put_s(t, "DSP "); p = put_u(p, dsp_load, 1, ' '); p = put_s(p, "%  dem "); p = put_u(p, p25_load[0], 1, ' ');
+		p = put_s(p, "DSP "); p = put_u(p, dsp_load, 1, ' '); p = put_s(p, "%  dem "); p = put_u(p, p25_load[0], 1, ' ');
 		p = put_s(p, " fec "); p = put_u(p, p25_load[1], 1, ' '); p = put_s(p, " voc "); put_u(p, p25_load[2], 1, ' ');
 	} else {
-		p = put_s(t, "Battery ADC "); p = put_u(p, (uint32_t)(rv.battery_raw < 0 ? 0 : rv.battery_raw), 1, ' ');
+		p = put_s(p, "Battery ADC "); p = put_u(p, (uint32_t)(rv.battery_raw < 0 ? 0 : rv.battery_raw), 1, ' ');
 		p = put_s(p, "  DSP "); p = put_u(p, dsp_load, 1, ' '); put_s(p, "%  ");
 	}
-	RC_ADD(&f_small, 16, y, t, C_TEXT); y += 24;
+	RC_FIT(gfx_text_w(&f_small, t) <= 190 ? &f_small : &f_tiny, 16, y, t, gps.lost ? C_ORANGE : C_TEXT, 210); y += 24;
 	p = put_s(t, "Freq "); p = put_freq(p, rf.hz, 4); p = put_s(p, "  no-lock "); p = put_u(p, rf.pll_fail, 1, ' ');
 	// 1.7 test2 (GitHub #175, D-STAR heard broken live but clean in a repeater's echo): the last digital transmission's
 	// slots the modem found nothing queued for (it sent idle bytes there: a break in the stream), of those it sent

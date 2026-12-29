@@ -2379,6 +2379,7 @@ void radio_tick(uint32_t ms)
 			else if (tap_mode == 8) m17_samples(buf, n); else if (tap_mode == 9) dstar_samples(buf, n); else if (tap_mode == 10) pager_feed(buf, n);
 			else if (tap_mode == 11) { if (tone_sig) tonefind_samples(buf, n); } else if (tap_mode == 12) ssdvrx_samples(buf, n);
 			else if (tap_mode == 7) wxtext_samples(buf, n); else nxdn_samples(buf, n);
+			gps_sample();		// (#282: up to four halves a pass take longer than the GPS's UART can hold)
 			n = c7_audio_half(buf);
 		}
 		uint8_t on;

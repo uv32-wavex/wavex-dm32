@@ -85,6 +85,7 @@ int flash_read(uint32_t addr, void *buf, uint32_t len)
 	return 1;
 }
 void delay_ms(uint32_t ms) {}
+void gps_sample(void) {}
 // (K_NONE: no key held.) 1.5: tests: "scankey:n" makes the n-th call from then on, and the 19 after it, find OK held: a key
 // pressed in the middle of something that reads the keys itself (an SSTV picture being sent), then let go
 #include "../src/ui.h"

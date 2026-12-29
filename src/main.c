@@ -8,6 +8,7 @@
 #include "board.h"
 #include "gfx.h"
 #include "gps.h"
+#include "voice.h"
 #include "rf.h"
 #include "radio.h"
 #include "led.h"
@@ -87,13 +88,15 @@ static int panel_wake(front_panel_t *panel)
 // The channel knob, read on every pass (not by interrupt), its steps told from the two contacts by knob.h (#214, queztor;
 // PR #245, wvunderground). 1.8 test6 (PR #245): also read from inside the slow work (lcd.c's pixel loops, flash.c's erase
 // wait), so the clicks that come while a step is handled (a retune and a redraw, or the settings save) wait instead of
-// being lost; they are handed over together (ui_knob_n: on the VFO, one retune and one redraw)
+// being lost; they are handed over together (ui_knob_n: on the VFO, one retune and one redraw). The GPS is read there
+// too (#282): its bytes were lost the same way
 static knob_t kn = { -1, -1, 0, 0 };
 static volatile int knob_pend;
 void knob_sample(void)
 {
 	int d = knob_feed(&kn, pin_get(PIN_ENC_A) ? 1 : 0, pin_get(PIN_ENC_B) ? 1 : 0);
 	if (d) knob_pend += d;
+	gps_sample();
 }
 static void panel_poll_knob(front_panel_t *panel)
 {
@@ -185,6 +188,7 @@ int main(void)
 	port_init();		// the cable: PC link, hotspot or KISS
 	read_battery();
 	gps_power(ui_gps_on());
+	voice_tick = gps_sample; voice_init();	// #282: the GPS read every 2 ms, whatever the main loop is at
 	ui_redraw();
 	backlight(1);
 	// 1.1: a restart after a crash says so; the watchdog (Settings > Watchdog) unless SK2 is held at power-on

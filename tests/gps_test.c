@@ -31,6 +31,44 @@ static void rmc_at(int32_t la, int32_t lo, int kmh10, int course)
 	snprintf(b, sizeof b, "GPRMC,120000.000,A,%02d%07.4f,%c,%03d%07.4f,%c,%.2f,%d.0,141226,,,A", (int)(a / 100000), lm, ns, (int)(o / 100000), om, ew, kmh10 / 18.52, course);
 	feed(b);
 }
+// #282: the module on the UART (9600 baud, a cycle of lines a second, a 16-byte FIFO that drops what doesn't fit) and a
+// main loop whose passes take pass_ms, for secs seconds. inside: the UART read every that many ms of the pass too
+// (gps_sample from the slow work, or the 2 ms timer), 0 only once a pass, as before. dv_ms: as D-STAR, a pass that long
+// every 140 ms (seven voice frames decoded at once). Returns the ms spent without a fix, after the first one
+static char fifo[16]; static int fifo_n;
+static void uart_read(void) { for (int i = 0; i < fifo_n; i++) gps_rx(fifo[i]); fifo_n = 0; }
+static int dv_ms;
+static int busy_loop(int pass_ms, int secs, int inside)
+{
+	static const char *const body[] = { "GNGGA,%02d%02d%02d.000,3631.8000,N,00617.0000,W,1,17,0.9,12.5,M,45.0,M,,", "GPGSA,A,3,02,05,13,18,,,,,,,,,1.6,0.9,1.3",
+		"GPGSV,2,1,06,02,65,045,42,05,40,120,38,07,22,200,31,09,12,300,", "GPGSV,2,2,06,13,70,250,44,18,55,160,40",
+		"GNRMC,%02d%02d%02d.000,A,3631.8000,N,00617.0000,W,0.30,123.4,111226,,,A" };
+	static char cyc[1024]; int len = 0, sent = 0, nofix = 0, had = 0, from = 0, end = pass_ms, dv = 0;
+	memset(&gps, 0, sizeof gps); fifo_n = 0; while (gps_rx_get() >= 0) {}
+	gps_byte('\n'); gps.bad = 0;
+	for (int ms = 0; ms < secs * 1000; ms++) {
+		if (ms % 1000 == 0) {
+			len = sent = 0;
+			for (int i = 0; i < 5; i++) {
+				char b[128]; unsigned char x = 0;
+				snprintf(b, sizeof b, body[i], 8, ms / 60000, ms / 1000 % 60);
+				for (const char *p = b; *p; p++) x ^= (unsigned char)*p;
+				len += snprintf(cyc + len, sizeof cyc - (size_t)len, "$%s*%02X\r\n", b, x);
+			}
+		}
+		if (sent < len && sent < (ms % 1000 + 1) * 96 / 100) { if (fifo_n < 16) fifo[fifo_n++] = cyc[sent]; else gps.lost++; sent++; }
+		if (inside && ms % inside == 0) uart_read();
+		if (ms == end - 1) {	// the end of a pass: gps_poll, gps_tick
+			uart_read();
+			for (int c; (c = gps_rx_get()) >= 0;) gps_byte((char)c);
+			gps_tick((uint32_t)(end - from));
+			if (gps.fix) had = 1; else if (had || ms > 3000) nofix += end - from;
+			from = end;
+			if (dv_ms && end / 140 != dv) { dv = end / 140; end += dv_ms; } else end += pass_ms;
+		}
+	}
+	return nofix;
+}
 static unsigned rs = 12345; static int noise(int n) { rs = rs * 1103515245u + 12345u; return (int)((rs >> 16) % (unsigned)(2 * n + 1)) - n; }
 int main(void)
 {
@@ -164,6 +202,33 @@ int main(void)
 	  CHECK(gps.avg_n <= 2, "a new place: the average starts again");
 	  gps_tick(70000); j0 = gps.jumps; rmc_at(sla + 90000, slo, 0, 0);
 	  CHECK(gps.jumps == j0 && gps.lat_e5 == sla + 90000, "after a minute without a fix: a far one taken at once");
+	}
+	{ // #282: a busy radio (long passes of the main loop) keeps the fix
+	  int nf = busy_loop(10, 20, 0);
+	  CHECK(!nf && !gps.lost && !gps.bad, "short passes, read once a pass: fine (no fix %d ms, lost %u, bad %u)", nf, (unsigned)gps.lost, (unsigned)gps.bad);
+	  nf = busy_loop(40, 20, 0);
+	  CHECK(nf > 5000 && gps.lost && gps.bad, "40 ms passes, read once a pass: the fault is seen and counted (no fix %d ms, lost %u, bad %u)", nf, (unsigned)gps.lost, (unsigned)gps.bad);
+	  static const int pass[] = { 20, 40, 100, 400 };
+	  for (int i = 0; i < 4; i++) {
+		nf = busy_loop(pass[i], 20, 1);
+		CHECK(!nf && !gps.lost && !gps.bad && gps.used == 17, "%d ms passes, read inside: no fix %d ms, lost %u, bad %u, used %d", pass[i], nf, (unsigned)gps.lost, (unsigned)gps.bad, gps.used);
+	  }
+	  // D-STAR: 4 ms a voice frame is enough to lose bytes when they are read between the passes only
+	  dv_ms = 28; nf = busy_loop(10, 20, 0);
+	  CHECK(gps.lost && gps.bad, "D-STAR, 28 ms every 140 ms, read once a pass: the fault is seen (no fix %d ms, lost %u, bad %u)", nf, (unsigned)gps.lost, (unsigned)gps.bad);
+	  static const int dvs[] = { 28, 56, 126 };
+	  for (int i = 0; i < 3; i++) {
+		dv_ms = dvs[i]; nf = busy_loop(10, 20, 2);
+		CHECK(!nf && !gps.lost && !gps.bad && gps.used == 17, "D-STAR, %d ms every 140 ms, read by the 2 ms timer: no fix %d ms, lost %u, bad %u", dv_ms, nf, (unsigned)gps.lost, (unsigned)gps.bad);
+	  }
+	  dv_ms = 0;
+	  // the queue full (nothing takes it for longer than it holds): counted, and what was queued stays in order
+	  memset(&gps, 0, sizeof gps); for (int i = 0; i < 600; i++) gps_rx((char)('A' + i % 26));
+	  int n = 0, ok = 1; for (int c; (c = gps_rx_get()) >= 0; n++) if (c != 'A' + n % 26) ok = 0;
+	  CHECK(n == 512 && ok && gps.lost == 88, "queue: %d kept, %u lost, in order %d", n, (unsigned)gps.lost, ok);
+	  memset(&gps, 0, sizeof gps); gps_byte('\n'); gps.bad = 0;
+	  for (const char *q = "$GNRMC,0830$GNRMC,083023.000,A,3631.9000,N,00617.0000,W,0.0,,111226,,,A*00\r\n"; *q; q++) gps_byte(*q);
+	  CHECK(gps.bad == 2 && !gps.fix, "a line cut short and one with a wrong checksum: %u damaged", (unsigned)gps.bad);
 	}
 	gps.hdop10 = 12; gps.fix = 1; gps.avg_n = 0;
 	CHECK(gps_error_m() == 6, "HDOP 1.2: about 6 m");
