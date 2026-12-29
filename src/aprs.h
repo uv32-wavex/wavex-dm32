@@ -94,7 +94,9 @@ typedef struct {
 	uint8_t eai_local;	// the signal on the channel while your emergency is on: 0 none, 1 beeps, 2 open microphone
 	uint8_t mandown;	// index into aprs_mandown_min: no key for this long starts the emergency (0: off)
 	uint8_t quiet;		// 1.5 (Discord: "is there no APRS mute?"): 1 = packets kept off the speaker (Setup: Packet
-				// sound Off); 0, as before (and a 1.4 record's spare byte), they are heard
+				// sound Off); 0, as before (and a 1.4 record's spare byte), they are heard; 2 = kept off
+				// only while the APRS app is open (Off in app): with nothing saved yet
+#define N_QUIET 3
 	char comment[44];
 	char status[44];
 	char team[APRS_TEAM][10];	// 1.5: the group: callsigns ("EA7ABC-9"; with no SSID, any SSID); "" free. After 1.4's

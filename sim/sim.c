@@ -23,6 +23,7 @@
 #include "../src/ysf.h"
 #include "../src/dpmr.h"
 #include "../src/aprs.h"
+#include "../src/afsk.h"
 void gps_power(int on) { (void)on; }
 void gps_poll(void) {}
 
@@ -67,6 +68,7 @@ static int key_of(const char *s)
 	return 0;
 }
 
+static int air_open;
 int main(int argc, char **argv)
 {
 	disp_init();
@@ -298,6 +300,45 @@ int main(int argc, char **argv)
 			}
 			if (!strcmp(t, "fmtx")) { extern int sim_fm_keys; printf("%d|", sim_fm_keys); sim_fm_keys = 0; continue; }
 			if (!strcmp(t, "autotx")) { extern int sim_dmr_keys, sim_dmr_pos; printf("%d/%d|", sim_dmr_keys, sim_dmr_pos); sim_dmr_keys = sim_dmr_pos = 0; continue; }
+			// tests: a signal on the APRS frequency, "air:p,v400,p": packets (p; z zeros and n nearly nothing for a preamble),
+			// voice (v<ms>), an unmodulated carrier (c<ms>), static with the squelch still open (s<ms>) and gaps (g<ms>), prints "<ms heard>/<ms on the air>" for each,
+			// then the packets read
+			if (!strncmp(t, "air:", 4)) {
+				extern int16_t sim_air[]; extern int sim_air_now, sim_air_got, sim_static; int sim_speaker(void); void sim_station(int, uint32_t, int); void sim_stations(int);
+				uint32_t rd = afsk_stats.frames[0];
+				static uint8_t f[200], bits[600]; double ph = 0, bt = 0; int n = 0, k = 0, seg[16], end[16];
+				for (char *q = t + 4; q && *q && k < 16; q = strchr(q, ',') ? strchr(q, ',') + 1 : 0, k++) {
+					seg[k] = *q; int ms = atoi(q + 1);
+					if (strchr("pzn", *q)) {
+						int fl = ax25_from_tnc2("N0CALL-7>APZWVX,WIDE1-1::KB0ABC-9 :Hello from the hill, how do you copy?{12", f, sizeof f), pre = *q == 'z' ? 40 * 8 : 0;
+						ax25_normalize(f, fl); int nb = ax25_tx_bits(f, fl, FEC_AX25, *q == 'p' ? 40 : 2, bits, sizeof bits);
+						for (int i = -pre, tone = 0; i < nb && n < 8000 * 12; i++) {	// (zeros: the tone changes at every bit)
+							tone = i < 0 ? !tone : bits[i >> 3] >> (7 - (i & 7)) & 1;
+							for (bt += 8000 / 1200.0; bt >= 1 && n < 8000 * 12; bt--) { ph += (tone ? 1200 : 2200) * 6.2831853 / 8000; sim_air[n++] = (int16_t)(6000 * __builtin_sin(ph)); }
+						}
+					} else for (int i = 0; i < ms * 8 && n < 8000 * 12; i++) {	// (voice: a pitch that glides, with its harmonics)
+						ph += (130 + 40 * __builtin_sin(i / 2500.0)) * 6.2831853 / 8000; double v = 0;
+						if (*q == 'v') for (int h = 1; h < 20; h++) v += __builtin_sin(ph * h) * (h % 5 == (i / 1600) % 5 ? 900 : 200);
+						if (*q == 's') v = rand() % 16000 - 8000;
+						sim_air[n++] = (int16_t)v;
+					}
+					end[k] = n;
+				}
+				sim_air_now = sim_air_got = 0; air_open = 0;
+				for (int j = 0, a = 0; j < k; a = end[j++]) {
+					if (seg[j] == 'g') sim_stations(0); else { sim_station(0, radio_aprs_hz(), -60); sim_stations(1); }
+					int heard = 0; sim_static = seg[j] == 's';
+					while (sim_air_now + 80 <= end[j]) { sim_air_now += 80; radio_tick(10); ui_tick(10); heard += sim_speaker() ? 10 : 0; air_open += rf.open && rf.hz == radio_aprs_hz() ? 10 : 0; }
+					if (seg[j] != 'g') printf("%d/%d ", heard, (end[j] - a) / 80 * 10);
+				}
+				sim_static = 0; sim_stations(0); for (int i = 0; i < 60; i++) { sim_air_now += 80; radio_tick(10); ui_tick(10); }
+				printf("%u read|", (unsigned)(afsk_stats.frames[0] - rd));
+				continue;
+			}
+			if (!strncmp(t, "dual:", 5)) { radio_dual(atoi(t + 5)); continue; }	// tests: dual watch on / off
+			if (!strcmp(t, "airopen")) { printf("%d|", air_open / 100); continue; }	// tests: how long the squelch read open in the last air: (0.1 s)
+			if (!strncmp(t, "pktsound:", 9)) { aprs_cfg.quiet = (uint8_t)atoi(t + 9); continue; }	// tests: 0 On, 1 Off, 2 Off in app
+			if (!strcmp(t, "pktsnd")) { printf("%d|", aprs_cfg.quiet); continue; }
 			if (!strcmp(t, "txst")) { printf("%d|", rv.tx); continue; }	// 1.5: tests: transmitting (1) or not
 			if (!strncmp(t, "vox:", 4)) {	// 1.5: tests: the mic level VOX reads (ADC channel 1), vox:<level>:<ms>, 10 ms ticks
 				extern int sim_mic_adc; sim_mic_adc = atoi(t + 4); const char *c = strchr(t + 4, ':');

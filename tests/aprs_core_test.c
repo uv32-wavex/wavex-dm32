@@ -31,7 +31,8 @@ uint32_t board_ticks(void) { return 0; }
 void wd_feed(void) {}
 #include "../src/flash.h"
 uint8_t fl_a[4096], fl_b[4096]; static int fl_init;
-static uint8_t *fl(uint32_t a) { if (!fl_init) { memset(fl_a, 0xFF, 4096); memset(fl_b, 0xFF, 4096); fl_init = 1; } return a == FLASH_APMSG ? fl_a : a == FLASH_APMSG2 ? fl_b : 0; }
+static uint8_t fl_c[4096], fl_d[4096]; static int cfg_kept;	// the settings' two sectors, once cfg_kept is set
+static uint8_t *fl(uint32_t a) { if (!fl_init) { memset(fl_a, 0xFF, 4096); memset(fl_b, 0xFF, 4096); fl_init = 1; } return a == FLASH_APMSG ? fl_a : a == FLASH_APMSG2 ? fl_b : cfg_kept && a == FLASH_APRS ? fl_c : cfg_kept && a == FLASH_APRS2 ? fl_d : 0; }
 int flash_read(uint32_t a, void *b, uint32_t n) { uint8_t *p = fl(a); if (p) memcpy(b, p, n); else memset(b, 0xFF, n); return 1; }
 int flash_save(uint32_t a, const void *b, uint32_t n) { uint8_t *p = fl(a); if (p) { memset(p, 0xFF, 4096); memcpy(p, b, n); } return 1; }
 
@@ -262,6 +263,25 @@ int main(void)
 	CHECK(aprs_emergency_on() && aprs_emergency_left_s() == 60, "a timed emergency (man down)");
 	for (int i = 0; i < 61; i++) aprs_tick(1000);
 	CHECK(!aprs_emergency_on(), "a timed emergency ends by itself");
+	// Packet sound: Off in app on a radio with no APRS settings saved; saved ones, 1.4's too, stay as they are
+	memset(fl_c, 0xFF, 4096); memset(fl_d, 0xFF, 4096); cfg_kept = 1;
+	aprs_init();
+	CHECK(aprs_cfg.quiet == 2, "nothing saved: Packet sound %d", aprs_cfg.quiet);
+	for (int q = 0; q < N_QUIET; q++) {
+		aprs_cfg.quiet = (uint8_t)q; aprs_cfg_dirty(); run(3100);
+		aprs_cfg.quiet = 9; aprs_init();
+		CHECK(aprs_cfg.quiet == q, "saved %d: %d after power on", q, aprs_cfg.quiet);
+	}
+	{
+		aprs_cfg_t old = aprs_cfg; uint32_t head = __builtin_offsetof(aprs_cfg_t, team), h = 2166136261u;
+		old.quiet = 0; memset(fl_c, 0xFF, 4096); memset(fl_d, 0xFF, 4096);
+		memcpy(fl_c, &old, head); memcpy(fl_c + head, &old.seq, 4);
+		for (uint32_t i = 0; i < head + 4; i++) h = (h ^ fl_c[i]) * 16777619u;
+		memcpy(fl_c + head + 4, &h, 4);
+		aprs_cfg.quiet = 9; aprs_init();
+		CHECK(aprs_cfg.quiet == 0 && !strcmp(aprs_cfg.comment, old.comment), "a 1.4 record: Packet sound %d", aprs_cfg.quiet);
+	}
+	cfg_kept = 0;
 	printf("%d checks, %d failed\n", checks, fails);
 	return fails != 0;
 }

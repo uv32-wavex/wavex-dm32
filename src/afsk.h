@@ -21,3 +21,4 @@ void afsk_samples(const int16_t *x, int n);	// 8 kHz receive audio
 typedef struct { uint32_t frames[3], fixed, dupes; } afsk_stats_t;	// by kind (RXK_*), corrected, found twice
 extern afsk_stats_t afsk_stats;
 int afsk_busy(void);		// 1.5: a packet is coming in now (its flags, then its bits; until 150 ms of audio after)
+int afsk_tones(void);		// the audio changes tone as a packet does, flags seen or not (speech can, now and then)

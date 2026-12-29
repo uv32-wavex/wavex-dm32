@@ -188,9 +188,20 @@ static void test_busy(void)
 		printf("  busy, unreadable packet: %d frames, on at %d ms, off %d ms later\n", af_n, first / 8, first >= 0 ? (off - first) / 8 : -1);
 		CHECK(first >= 0 && off > first && off - first < 8000 * 33 / 10, "an unreadable packet: busy from %d, %d ms", first, (off - first) / 8);
 	}
+	for (int s = 0; s < 6; s++) {			// afsk_tones: known for a packet within 0.2 s whatever comes before the frame
+		static uint8_t b2[2400]; int lead = s % 3 == 0 ? 0 : 360, nb = ax25_tx_bits(f, n, FEC_AX25, 2, bits, sizeof bits), first = -1;
+		memset(b2, 0, sizeof b2);		// (360 bits first: zeros, a change at every bit, or 0x55, in tones as sent)
+		int tone = 0, ones = 0;
+		for (int i = 0; i < lead; i++) { ones ^= 1; if (s % 3 == 1 || ones) tone ^= 1; if (tone) b2[i >> 3] |= (uint8_t)(0x80 >> (i & 7)); }
+		for (int i = 0; i < nb; i++) if (bit_at(bits, i)) b2[(lead + i) >> 3] |= (uint8_t)(0x80 >> ((lead + i) & 7));
+		synth(b2, lead + nb, s < 3 ? 0.0 : 0.3, 1, 600 + s);
+		afsk_init(on_afsk); af_n = 0;
+		for (int i = 0; i < nau; i++) { afsk_samples(audio + i, 1); if (first < 0 && (afsk_tones() || afsk_busy())) first = i; }
+		CHECK(af_n == 1 && first > 800 && first < 800 + 1600, "tones %d: read %d, known for a packet at %d ms", s, af_n, (first - 800) / 8);
+	}
 	for (int s = 0; s < 4; s++) {			// noise alone, 4 x 10 s: never a packet
 		afsk_init(on_afsk); int on = 0;
-		for (int k = 0; k < 10; k++) { noise_fill(0.4 + 0.2 * s, 400 + 10 * s + k); for (int i = 0; i < 8000; i++) { afsk_samples(nz_buf + i, 1); on += afsk_busy(); } }
+		for (int k = 0; k < 10; k++) { noise_fill(0.4 + 0.2 * s, 400 + 10 * s + k); for (int i = 0; i < 8000; i++) { afsk_samples(nz_buf + i, 1); on += afsk_busy() || afsk_tones(); } }
 		CHECK(on == 0, "busy in noise alone (%.1f): %d samples", 0.4 + 0.2 * s, on);
 	}
 }

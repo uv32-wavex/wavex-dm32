@@ -126,6 +126,7 @@ static const struct { uint16_t w; int8_t db; } am_gain[] = {
 static char section = '-';	// 'A', 'B' or '-' (no lock)
 static uint32_t cur_hz;
 static int cur_am, cur_wide, open_now, forced_mute;
+static uint8_t peek_mute, hushed;	// the squelch open, the speaker off (rf_peek_mute, rf_hush)
 static uint16_t cur_tone;
 static uint8_t sq_over;	// polls the noise has been over the threshold while open (the squelch tail)
 static int16_t sq_pk;		// 1.7: the level while open, its peak falling 3 dB a poll (the squelch tail: a carrier that went)
@@ -238,7 +239,7 @@ static void speaker(int on)	// the receiver's audio to the speaker, amplifier on
 		pin_out(PIN_AUDIO_SEL, !on && !vox_route);
 		if (section == 'B') fd_wr(0x28, on ? 0x0B40 : 0x0A40);	// section B's receive gate
 	}
-	if (on) pin_out(PIN_AMP, 1);
+	if (on && !hushed) pin_out(PIN_AMP, 1);
 }
 void rf_decode(int on)
 {
@@ -247,7 +248,7 @@ void rf_decode(int on)
 	if (was) speaker(0);
 	decode_route = on;
 	if (on) c7_fm_rx(cur_wide); else c7_play(0);
-	if (was) speaker(1); else speaker(0);
+	speaker(was && !peek_mute);
 }
 
 void rf_init(void)
@@ -395,15 +396,25 @@ void rf_tune(uint32_t hz, int wide, uint16_t ctcss_x10) { rf_tune_tone(hz, wide,
 static int atten;
 void rf_atten(int on) { atten = on != 0; }
 int rf_atten_on(void) { return atten; }
+// Only the speaker's amplifier off, for as long as it lasts: the squelch, the audio's route and what the decoders get
+// stay as they are with the packet heard (muted with rf_mute, the squelch read shut and lost its hold: packets were missed)
+void rf_hush(int on)
+{
+	if (hushed == (on != 0)) return;
+	hushed = (uint8_t)(on != 0);
+	if (open_now && !peek_mute) pin_out(PIN_AMP, !hushed);
+}
+// A chime turns the amplifier on: while hushed, the receiver's audio is kept out of it. (The decoders wait for the main
+// loop meanwhile in any case)
+void rf_chime(int on) { if (hushed && open_now && !peek_mute && decode_route) c7_play(!on); }
 // 1.7 (Discord: popping while scanning DMR; GitHub #168: dual watch played a DMR side B as FM): the scan and dual
 // watch look at a digital channel on plain FM, for its carrier. The squelch still opens there, but the speaker stays
 // off: it played the 4FSK as a pop or buzz until the channel's decoder took over. Every tune ends the look
-static uint8_t peek_mute;
 void rf_peek_mute(int on) { peek_mute = (uint8_t)(on != 0); if (peek_mute && open_now) speaker(0); }
 void rf_tune_tone(uint32_t hz, int wide, uint16_t ctcss_x10, uint16_t dcs)
 {
 	int am = rf_is_am(hz) || want_am;
-	peek_mute = 0;
+	peek_mute = hushed = 0;
 	if (open_now) { speaker(0); open_now = 0; }
 	pa_safe();
 	pin_out(PIN_UHF_LNA, !atten && hz >= UHF_FROM);
@@ -781,7 +792,7 @@ static uint16_t dmr_drive;
 
 void rf_dmr(int on, uint32_t rx_hz)	// DMR receive on rx_hz (on), or back to FM (the caller retunes)
 {
-	peek_mute = 0;
+	peek_mute = hushed = 0;
 	if (open_now) { speaker(0); open_now = 0; rf.open = 0; }
 	pa_safe();
 	if (on) {

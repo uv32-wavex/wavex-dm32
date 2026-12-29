@@ -27,6 +27,8 @@ void rf_tune(uint32_t hz, int wide, uint16_t ctcss_x10);	// receive; 108-136 MHz
 void rf_tune_tone(uint32_t hz, int wide, uint16_t ctcss_x10, uint16_t dcs);	// dcs: octal code, bit 15 inverted
 void rf_poll(int sq);			// the signal, the squelch, the speaker (every 20 ms)
 void rf_mute(int m);
+void rf_chime(int on);	// around a chime: with rf_hush on, only the chime is heard
+void rf_hush(int on);	// the speaker stays off while the squelch works as usual (rf.open), until 0: APRS waits for what a signal is
 void rf_dcs_probe(uint16_t code);	// 1.8: the Tone finder: the chip's DCS decoder on this code (0 off)
 void rf_sub_scan(int on);		// 1.8 test7: the chip's own tone / code scan (Tone finder)
 int rf_sub_scan_read(uint16_t *v);	// 1 CTCSS (0.1 Hz), 2 DCS (low 12 bits of the word), 0 nothing

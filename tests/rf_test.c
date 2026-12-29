@@ -53,7 +53,7 @@ void c7_tx_tone(int type, uint16_t value) { (void)value; c7_tone_type = type; }
 void c7_fm_tx(int wide) { (void)wide; c7_tx = 1; }
 void c7_fm_idle(void) { c7_tx = 0; }
 void c7_fm_rx(int wide) { (void)wide; }
-void c7_play(int on) { (void)on; }
+static int c7_playing; void c7_play(int on) { c7_playing = on; }
 void c7_mod_bias(uint8_t c, uint16_t m) { (void)c; (void)m; }
 int cal_valid(void) { return 1; }
 uint8_t cal_tx_center(void) { return 0x80; }
@@ -88,6 +88,28 @@ static void start(uint16_t id)
 }
 // a write to register 0 must not change the chip's ID in the model
 static uint16_t id_keep;
+
+// a packet as the decoders' route takes it, heard or with rf_hush: a strong carrier, then one under the opening threshold
+// that only an open squelch holds, then gone. Everything but the amplifier into b: the chip's writes, the pins, the modem's
+// playback and what the squelch says at each poll. Returns the times the amplifier was found on
+static int packet(int hush, char *b)
+{
+	int amp = 0;
+	rf_tune(144390000, 1, 0); rf_decode(1); quiet(); polls(60);
+	int from = nlog; b += sprintf(b, "%s|", "");
+	if (hush) rf_hush(1);
+	for (int i = 0; i < 80; i++) {
+		if (i == 0) carrier();
+		if (i == 10) { regs[0x65] = 40; regs[0x67] = 170; }
+		if (i == 60) quiet();
+		polls(1);
+		amp += pins[PIN_AMP & 127] != 0;
+		b += sprintf(b, "%d%d%d%d%d ", rf.open, rf.carrier, c7_playing, pins[PIN_SPK_SRC & 127], pins[PIN_AUDIO_SEL & 127]);
+	}
+	b += sprintf(b, "%s", logstr(from));
+	rf_hush(0); rf_decode(0);
+	return amp;
+}
 
 int main(void)
 {
@@ -195,6 +217,24 @@ int main(void)
 		int pk = rf.open && !pins[PIN_AMP & 127];
 		rf_tune(146550000, 1, 0); polls(3);
 		check(N("1.7: a scan's look at a digital channel: squelch open, amplifier off; after a tune, on"), pk && rf.open && pins[PIN_AMP & 127], "");
+		quiet(); polls(40);
+		// rf_hush: APRS waits for what a signal is
+		rf_hush(1); carrier(); polls(3); int hu = rf.open && !pins[PIN_AMP & 127]; rf_hush(0);
+		check(N("rf_hush: the squelch opens, the amplifier stays off; on as it ends"), hu && rf.open && pins[PIN_AMP & 127], "");
+		rf_hush(1); rf_decode(1); hu = !pins[PIN_AMP & 127]; rf_decode(0); hu &= !pins[PIN_AMP & 127];
+		check(N("rf_hush: still off when the decoders' audio route changes"), hu && rf.open, "");
+		{	// the receiver can't tell: a packet was missed when its mute reached further than the speaker
+			static char h0[9000], h1[9000]; int a0 = packet(0, h0), a1 = packet(1, h1);
+			check(N("rf_hush: a packet heard or not: the same squelch, audio route and chip writes; only the amplifier off"), a0 == 60 && !a1 && !strcmp(h0, h1), h1);
+			// a chime while hushed: the receiver's audio out of it, then back for the decoders; heard, nothing changes
+			quiet(); polls(40); rf_tune(144390000, 1, 0); rf_decode(1); rf_hush(1); carrier(); polls(5);
+			int c0 = c7_playing; rf_chime(1); int c1 = c7_playing; rf_chime(0); int c2 = c7_playing;
+			rf_hush(0); rf_chime(1); int c3 = c7_playing; rf_chime(0);
+			check(N("rf_chime: hushed, the receiver's audio is off for the chime and back after it; heard, left alone"), c0 && !c1 && c2 && c3 && c7_playing && pins[PIN_AMP & 127], "");
+			rf_decode(0);
+		}
+		rf_tune(146550000, 1, 0); polls(3);
+		check(N("rf_hush: a tune ends it"), rf.open && pins[PIN_AMP & 127], "");
 		quiet(); polls(40);
 		carrier(); polls(3); regs[0x65] = 50; regs[0x67] = 150; polls(1);
 		check(N("1.7: a carrier still well over the floor with a noisy reading: held open"), rf.open, "");

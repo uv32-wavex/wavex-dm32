@@ -73,8 +73,27 @@ static void pk_bit(int sym, const ax25_hdlc_t *h)
 	if (!pk_done && afsk_busy() && h->synced && h->nbits && now - pk_at < 24000) pk_until = now + 1200;
 }
 
+// A packet by its tones: some senders' preambles aren't flags (zeros, 0x55 or hardly any), and a packet joined late has
+// none either. In 1200 baud AFSK the changes of tone come a whole number of bits apart, so nearly all of them land near
+// the middle of the bit clock's turn: 30 of the last 32 within a fifth of a bit, on any slicer. In the tests every packet
+// that could be read did that or had its flags seen within 0.2 s; speech did it about once a minute, so it is only for
+// telling what a signal is as it starts (radio.c aprs_wait), not for cutting into a voice
+static struct { uint32_t good, at; } tn[AFSK_SLICERS];
+static uint32_t tn_until;
+int afsk_tones(void) { return (int32_t)(tn_until - now) > 0; }
+static void tone_change(int j, int32_t err)
+{
+	uint32_t e = err < 0 ? 0u - (uint32_t)err : (uint32_t)err, b; int c = 0;
+	if (now - tn[j].at > 120) tn[j].good = 0;	// (no change for 18 bits: not a packet's)
+	tn[j].at = now;
+	tn[j].good = tn[j].good << 1 | (e < 858993459u);	// a fifth of 2^32
+	for (b = tn[j].good; b; b &= b - 1) c++;
+	if (c >= 30) tn_until = now + 1200;
+}
+
 void afsk_init(afsk_frame_fn cb)
 {
+	memset(tn, 0, sizeof tn); tn_until = now;
 	user_cb = cb;
 	pk_until = pk_at = now; pk_gap = 999; pk_sh = pk_run = pk_prev = 0; pk_done = 1;
 	memset(mi, 0, sizeof mi); memset(mq, 0, sizeof mq); memset(si, 0, sizeof si); memset(sq, 0, sizeof sq);
@@ -141,7 +160,7 @@ void afsk_samples(const int16_t *x, int n)
 			// each one pulls the clock a quarter of the way there
 			uint32_t before = z->clk;
 			z->clk += 644245094u;
-			if (sym != z->last) { int32_t e = (int32_t)(z->clk - 0x80000000u); z->clk -= (uint32_t)(e / 4); z->last = sym; }
+			if (sym != z->last) { int32_t e = (int32_t)(z->clk - 0x80000000u); z->clk -= (uint32_t)(e / 4); z->last = sym; tone_change(j, e); }
 			if (z->clk < before) { ax25_rx_bit(&z->rx, sym); if (!j) pk_bit(sym, &z->rx.h); }
 		}
 	}

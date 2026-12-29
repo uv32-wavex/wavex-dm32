@@ -29,15 +29,21 @@ static int fake(uint32_t hz)	// signals: by default 146.52 strong, 162.55 (NOAA 
 void rf_init(void) {}
 static uint16_t sim_rtone;	// the tone or code listened for: the made-up stations send none, so it keeps the squelch shut
 void rf_tune(uint32_t hz, int wide, uint16_t t) { at = hz; rf.hz = hz; rf.am = hz >= 108000000 && hz < 136000000; sim_rtone = t; }
+static int sim_mute, sim_hush;
+int sim_static;	// tests: the squelch held open on an empty channel (rf.c's hold after a strong signal)
 void rf_poll(int sq)
 {
 	int monitor = sq < 0; if (monitor) sq = 0;
 	rf.dbm = (int16_t)fake(at); rf.noise = (uint8_t)(rf.dbm > -100 ? 10 : 55);
-	int want = sq == 0 || rf.noise < 39 - 3 * (sq - 1);
-	rf.carrier = (uint8_t)want; rf.open = (uint8_t)(want && (!sim_rtone || rf.am || monitor));
+	if (sim_static) rf.noise = (uint8_t)(48 + rand() % 12);
+	int want = sq == 0 || sim_static || rf.noise < 39 - 3 * (sq - 1);
+	rf.carrier = (uint8_t)want; rf.open = (uint8_t)(want && (!sim_rtone || rf.am || monitor) && !sim_mute);
 	rf.rssi_raw = (uint16_t)((rf.dbm + 160) * 2);
 }
-void rf_mute(int m) {}
+void rf_mute(int m) { sim_mute = m; if (m) rf.open = 0; }	// (as rf.c: the squelch reads shut)
+void rf_hush(int on) { sim_hush = on; }
+void rf_chime(int on) { (void)on; }
+int sim_speaker(void) { return rf.open && !sim_mute && !sim_hush; }	// tests: the audio is on the speaker
 void rf_peek_mute(int on) { (void)on; }
 int rf_level(void) { return fake(at); }
 void rf_quick_tune(uint32_t hz) { at = hz; }
@@ -171,7 +177,13 @@ int sim_mic_adc = 90;	// 1.5: the mic level on ADC channel 1 (tests: "vox:<level
 int adc_poll(int ch) { return ch == 1 ? sim_mic_adc : -1; }
 void c7_fm_rx(int w) {}
 void c7_play(int on) {}
-int c7_audio_half(int16_t *o) { return 0; }
+// tests ("air:" in sim.c): received audio, 8 kHz, handed over in halves of 256 samples as the radio's interrupt does
+int16_t sim_air[8000 * 14]; int sim_air_now, sim_air_got;
+int c7_audio_half(int16_t *o)
+{
+	if (sim_air_now - sim_air_got < 256) return 0;
+	memcpy(o, sim_air + sim_air_got, 512); sim_air_got += 256; return 256;
+}
 uint32_t board_ticks(void) { return 0; }
 uint32_t millis(void) { return 0; }	// 1.3.1 (ui_pc_note: the PC notes are drawn on the radio only)
 int sim_codec; int codec_ready(void) { return sim_codec; }

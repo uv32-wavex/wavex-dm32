@@ -167,6 +167,7 @@ test: sim
 	./build/dig_air_test -c
 	sh tests/rows_test.sh
 	sh tests/aprsf_test.sh
+	sh tests/pktmute_test.sh
 	sh tests/dmrroute_test.sh
 	sh tests/beeplvl_test.sh
 	sh tests/notes_test.sh

@@ -443,7 +443,7 @@ static void asu_row(int i, char *a, char *b)
 	case ASU_STATUS: { static const char *const n[N_STATUS_EVERY] = { "Off", "Each one", "1 in 3", "1 in 6" }; strcpy(b, n[aprs_cfg.status_n]); break; }
 	case ASU_QUERY: strcpy(b, aprs_cfg.queries ? "On" : "Off"); break;
 	case ASU_CHIME: strcpy(b, aprs_cfg.alert ? "On" : "Off"); break;
-	case ASU_QUIET: strcpy(b, aprs_cfg.quiet ? "Off" : "On"); break;	// 1.5: packets on the speaker (Off: muted)
+	case ASU_QUIET: strcpy(b, aprs_cfg.quiet == 2 ? "Off in app" : aprs_cfg.quiet ? "Off" : "On"); break;	// 1.5: packets on the speaker (Off: muted)
 	case ASU_TXD: p = put_u(b, aprs_txd_ms[aprs_cfg.txd], 1, ' '); put_s(p, " ms"); break;
 	case ASU_COMMENT: case ASU_STATTXT: {
 		const char *s = i == ASU_COMMENT ? aprs_cfg.comment : aprs_cfg.status;
@@ -518,7 +518,7 @@ static void asu_change(int dir)
 	case ASU_STATUS: CYC(aprs_cfg.status_n, N_STATUS_EVERY); break;
 	case ASU_QUERY: aprs_cfg.queries = !aprs_cfg.queries; break;
 	case ASU_CHIME: aprs_cfg.alert = !aprs_cfg.alert; break;
-	case ASU_QUIET: aprs_cfg.quiet = !aprs_cfg.quiet; break;
+	case ASU_QUIET: aprs_cfg.quiet = (uint8_t)((aprs_cfg.quiet + (dir > 0 ? 2 : 1)) % N_QUIET); break;	// On, Off in app (2), Off (1)
 	case ASU_TXD: CYC(aprs_cfg.txd, N_TXD); break;
 	case ASU_EAISIG: CYC(aprs_cfg.eai_local, 3); break;
 	case ASU_MANDOWN: CYC(aprs_cfg.mandown, N_MANDOWN); break;
@@ -919,7 +919,7 @@ void aprs_key(int k)
 			if (aprs_ui.list->selected == ASU_CALL) { aprs_ui.call_edit = 1; aprs_ui.call_len = (int)strlen(saved.call); aprs_ui.tap_key = 0; aprs_draw(); return; }
 			asu_change(k == K_P1 ? -1 : 1);
 			list_row(aprs_ui.list, aprs_ui.list->selected);
-			if (aprs_ui.list->selected == ASU_QUIET) ui_toast(aprs_cfg.quiet ? "APRS packets: muted" : "APRS packets: heard");
+			if (aprs_ui.list->selected == ASU_QUIET) ui_toast(aprs_cfg.quiet == 2 ? "APRS packets: muted\nonly in the APRS app" : aprs_cfg.quiet ? "APRS packets: muted" : "APRS packets: heard");
 			if (aprs_ui.list->selected == ASU_FEC) { ui_toast(aprs_cfg.fec == FEC_AX25 ? "Plain AX.25: every APRS radio reads it" : aprs_cfg.fec == FEC_IL2P ? "IL2P: only IL2P stations read it" : "FX.25: AX.25 radios still read it"); }
 			return;
 		}

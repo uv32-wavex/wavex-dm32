@@ -5,6 +5,7 @@
 #include "boot.h"
 #include "gfx.h"
 #include "voice.h"
+#include "rf.h"
 #include "board.h"
 #include "fonts.h"
 #include "version.h"
@@ -99,8 +100,10 @@ void chime(void)			// a new message: two quick rising notes, twice
 {
 	static const uint16_t nt[6][2] = { { 1319, 90 }, { 0, 30 }, { 1760, 140 }, { 0, 120 }, { 1319, 90 }, { 1760, 140 } };
 	voice_init();
+	rf_chime(1);
 	for (int i = 0; i < 6; i++) note(nt[i][0], nt[i][1], 80);
 	finish();
+	rf_chime(0);
 }
 #ifdef WASM
 void boot_demo(int s)	// the web build: the start-up screen step by step (0 the logo, 1-3 the waves going out)
