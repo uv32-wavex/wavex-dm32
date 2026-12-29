@@ -321,6 +321,16 @@ void trackapp_key(int k)
 }
 
 
+void mark_here(void)		// SK2 key set to Mark here: a waypoint where you are, with no menu
+{
+	if (!gps.fix) { ui_toast("No GPS fix yet"); return; }
+	if (waypts_count() >= WP_MAX) { ui_toast("20 waypoints: delete one first"); return; }
+	waypt_t w; memset(&w, 0, sizeof w); gps_best(&w.lat, &w.lon);
+	char *p = put_s(w.name, "Mark "); put_u(p, (uint32_t)waypts_count() + 1, 1, ' ');
+	if (waypts_add(&w) < 0) { ui_toast("Not saved: flash busy"); return; }
+	ui_toast(gps.avg_n >= 10 ? "Marked here (averaged)" : "Marked here");
+}
+
 void trackapp_elapsed(uint32_t ms) { tr_clear_ms += ms; }
 
 void trackapp_refresh(uint32_t ms)

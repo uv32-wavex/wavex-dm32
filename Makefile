@@ -78,6 +78,7 @@ test: sim
 	sh tests/selftx_test.sh
 	gcc -O2 -Wall -Wextra -Isrc -o build/waypts_test tests/waypts_test.c src/waypts.c
 	./build/waypts_test
+	sh tests/mark_here_test.sh
 	gcc -O2 -Wall -Wextra -Isrc -o build/msgkeep_test tests/msgkeep_test.c src/msgkeep.c src/inbox.c
 	./build/msgkeep_test
 	gcc -O2 -Wall -Wextra -Wno-unused-parameter -Isrc -o build/net_regression tests/net_regression_test.c

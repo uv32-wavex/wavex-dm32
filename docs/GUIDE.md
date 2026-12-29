@@ -33,6 +33,7 @@ Where to find what is new. The rest of this guide has the details.
 - **Quick settings**: put it on a key in Settings \> Keys (a new install has it on SK2 held). On a DMR channel: its talk group, slot and color code first, then more settings.
 - **DIGITAL \> Reflectors**: This channel links the channel's own reflector or room. On DMR: DMR+ reflectors and the Gateway prefix.
 - **MESSAGES \> Chats**: DMR texts as conversations, one for each person or talk group. **TOOLS \> Waypoints**: up to 20 named places, with distance, bearing and GO TO. **IMAGES** (apps, page 3, where SSTV was): SSTV and SSDV.
+- **Mark here**: Settings \> Keys \> SK2 key \> Mark here. Press SK2 to save a waypoint where you are, with no menu. It needs a GPS fix, and does nothing while the keys are locked.
 - **CLOCK**: the radio's own clock keeps the time while it is off. <kbd>Up</kbd> shows the GPS time beside the radio's clock; <kbd>OK</kbd> sets the radio's clock from the GPS.
 - **CALL**: with an ID typed, <kbd>P1</kbd> calls it as a talk group and <kbd>P2</kbd> as a private call, on the channel you were on (not the Call freq). In Region 1 the Call freq is 433.450 MHz unless you set one inside 430-440 MHz.
 - **Home**: on the VFO the name line says VFO-A or VFO-B; at its right, the shift (+ or -) and the tone (T, TSQ, SQL, DCS). <kbd>Back</kbd> stops a scan where it is.
@@ -66,6 +67,8 @@ The numbers on the photo match the table. "Press" is a short press on the home s
 While you transmit: <kbd>SK1</kbd> sends a 1750 Hz burst (repeater access), and on FM <kbd>0</kbd>-<kbd>9</kbd>, <kbd>&#42;</kbd> and <kbd>&#35;</kbd> send DTMF tones.
 
 **Settings \> Keys** can change what a press of SK1 and SK2 does, and give SK1, SK2, P1 and P2 a job when held (0.7 s): FM radio, Flashlight, Monitor, Scan, Call app, S-meter, VFO / channel, Next zone, TX power, Key lock, Dual watch, Text app, GPS, Weather, Find channel or Quick settings; SK1 hold and SK2 hold also have PTT B (talk on side B). P1 and P2 holds work on the home screen only.
+
+SK2 press can also be set to Mark here.
 
 <a id="home"></a>
 
@@ -507,7 +510,7 @@ A few small games.
 - **Reverse**, **Talkaround**: <kbd>OK</kbd> turns them on or off on a repeater channel ("No repeater split here" otherwise).
 - **Morse**: type a message; <kbd>OK</kbd> plays it here, <kbd>&#35;</kbd> sends it on the air (FM). <kbd>Down</kbd>: the CW beacon, the fox and ARTS (all Off until you set them). All of it is for FM channels in the amateur bands.
 - **S-meter**: a needle. <kbd>OK</kbd>: reset the peak. <kbd>&#35;</kbd>: antenna check (save antenna A, then swap).
-- **Waypoints**: up to 20 named places, each with its distance and bearing: add one where you are (with a GPS fix) or type its position. <kbd>OK</kbd> opens one, <kbd>&#35;</kbd> starts GO TO with the compass, <kbd>0</kbd> renames, <kbd>&#42;</kbd> twice deletes. 1.6's three places come over as Point 1 to 3.
+- **Waypoints**: up to 20 named places, each with its distance and bearing: add one where you are (with a GPS fix) or type its position. <kbd>OK</kbd> opens one, <kbd>&#35;</kbd> starts GO TO with the compass, <kbd>0</kbd> renames, <kbd>&#42;</kbd> twice deletes. 1.6's three places come over as Point 1 to 3. SK2 set to Mark here saves one where you are, with no menu.
 - **DTMF dialer**: type digits, <kbd>OK</kbd> sends them on the air (FM).
 - **Network**: the radio on your computer's network over the cable ([Network](https://wavexradio.com/dm32/network)).
 - **GPS track**: the track as a GPX file over the cable (Settings \> Scan & more \> GPS track sets how often).

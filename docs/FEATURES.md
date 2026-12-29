@@ -14,6 +14,7 @@
 - [x] dPMR no longer slows or locks the radio (#213, #237). The channel knob counts every click, both ways (#214, wvunderground, #245).
 - [x] Zone name over a large channel name on the home screen (#212, wvunderground, #246): Settings > Display & sound > Zone name. New fonts with digits of the same width, and number entry that shows what you type (Eric, #205). The S-meter holds its peak (EA7JRS, #218) and follows the signal in digital calls (#242).
 - [x] PTT B (thiccnugget, #204): give it to SK1 or SK2 held in Settings > Keys, and talk on side B without leaving A.
+- [b] Mark here (SK2 press): saves a waypoint at the GPS position. With no fix it says so and saves nothing.
 - [x] Tone scan and Hunt: Tone scan finds CTCSS and names DCS codes the right way up, and puts your channel back. Hunt finds the frequency within about 0.01 MHz (#201).
 - [x] APRS (#188): packets decoded with dual watch or the battery saver on. More beacon times, from 2 to 60 minutes (#220), key 9 deletes a station (#221), wind gust and rain on weather stations (#222), long station types shown whole (#230); all by EA7JRS.
 - [x] WIRES-X: the room list works on repeaters, openSPOT and WPSD (#207), and rooms can be searched by name (#243); both by W4PFI.

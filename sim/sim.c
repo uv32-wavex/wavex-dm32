@@ -23,6 +23,7 @@
 #include "../src/ysf.h"
 #include "../src/dpmr.h"
 #include "../src/aprs.h"
+#include "../src/waypts.h"
 void gps_power(int on) { (void)on; }
 void gps_poll(void) {}
 
@@ -387,6 +388,7 @@ int main(int argc, char **argv)
 				void aprs_heard_m17(const char *, int32_t, int32_t, int, int, int, int, const char *); aprs_heard_m17(cl, (int32_t)(la * 1e5), (int32_t)(lo * 1e5), ty, ty == 1 ? 90 : -1, ty == 1 ? 50 : -1, 120, tx); ui_tick(400); ui_redraw(); continue;
 			}
 			if (!strcmp(t, "who")) { printf("%s|", rv.name); continue; }	// tests: the channel the radio is on
+			if (!strcmp(t, "wpn")) { printf("%d|", waypts_count()); if (waypts_count()) printf("%s|", waypts_get(0)->name); continue; }	// tests: your waypoints
 			if (!strcmp(t, "lock")) { int ui_key_locked(void); printf("%d|", ui_key_locked()); continue; }	// tests: the keys locked
 			if (!strcmp(t, "tg")) { printf("%u/%u|", (unsigned)rv.tg, (unsigned)rv.ts); continue; }	// EA7JRS: tests: the talk group and slot in use
 			if (!strcmp(t, "cc")) { printf("%u|", (unsigned)rv.cc); continue; }	// 1.7: tests: the colour code in use (Quick settings)

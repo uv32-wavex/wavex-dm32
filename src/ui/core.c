@@ -400,6 +400,7 @@ static void sk2_action(void)		// Settings > SK2 key
 	case 4: open_app(A_CALL); return;
 	case 5: open_app(A_SMETER); return;
 	case 6: toast(radio_roam_now() ? "Looking for a repeater" : "Roaming: on a DMR repeater channel"); return;	// EA7JRS (#66)
+	case SK2_MARK: mark_here(); return;
 	default: fm_button(); return;
 	}
 }
@@ -742,7 +743,7 @@ static void home_key(int k)
 		dual_star_arm(); return;		// * : A/B on release, monitor when held (star_tick)
 	case K_SK1: mode_button(); return;
 	case K_SK2:			// DMR, after a group call: talk back to that talk group (else the FM radio)
-		if (rv.mode == 1 && dmr_call.dst && dmr_call.group && radio_is_vfo()) {
+		if (rv.mode == 1 && dmr_call.dst && dmr_call.group && radio_is_vfo() && ui_setting(SET_SK2)->v != SK2_MARK) {	// (Mark here always marks)
 			int ts = dmr_call.ts ? dmr_call.ts : ui_setting(SET_TS)->v + 1;
 			radio_set_dmr(1, ui_setting(SET_CC)->v, ts, dmr_call.dst);
 			char t[80], *p = put_s(t, "Talking to TG "); put_u(p, dmr_call.dst, 1, ' '); toast(t); home_live(); return;

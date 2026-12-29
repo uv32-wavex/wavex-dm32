@@ -45,6 +45,7 @@ void wiresx_key(int key);
 int wiresx_back(void);
 void wiresx_tick(int ms);
 
+void mark_here(void);			// save a waypoint at the GPS fix, no menu
 void waypt_open(void);
 void waypt_draw(int full);
 void waypt_key(int key);
