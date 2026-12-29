@@ -3,6 +3,7 @@
 #include <stdint.h>
 void c7_init(uint8_t tx_center);
 void c7_mic_gain(uint8_t db);			// 0..42 dB
+void c7_voice_gain(int on);			// the speaker DAC at 0 dB for our own samples (voice.c), else as the FM audio has it
 void c7_mod_bias(uint8_t tx_center, uint16_t modcal);
 void c7_tx_tone(int type, uint16_t value);	// 0 none, 1 CTCSS (0.1 Hz), 2 DCS, 3 DCS inverted (octal code)
 void c7_fm_tx(int wide);			// FM PTT on: the mic (or a tone) on the carrier

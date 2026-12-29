@@ -7,13 +7,18 @@
 #include "board.h"
 #include "c7000.h"
 #include "mini.h"
+#include "mbe/miclimit.h"
 
 #define C7(o)	REG(0x11000000u + (o))
+#ifndef FIFO				// (tests/voice_test.c has its own)
 #define FIFO	((volatile uint8_t *)0x16000980u)
+#endif
 #define T2(o)	REG(0x14000014u + (o))
 #define N 2048
 static int16_t q[N];
 static volatile uint32_t head, tail, last_t;
+static uint32_t first_t;			// decoded voice queued with nothing playing: since when
+static miclimit_t lim;			// the output limiter
 static volatile int playing, ready;
 
 static void t2_isr(void)
@@ -51,8 +56,22 @@ static void on(int o)
 {
 	if (o == playing) return;
 	playing = o;
-	if (o) { C7(0x080) |= 1u << 7; pin_out(PIN_AMP, 1); }
-	else { pin_out(PIN_AMP, 0); C7(0x080) &= ~(1u << 7); head = tail = 0; }
+	if (o) { c7_voice_gain(1); C7(0x080) |= 1u << 7; pin_out(PIN_AMP, 1); }
+	else { pin_out(PIN_AMP, 0); C7(0x080) &= ~(1u << 7); c7_voice_gain(0); }
+}
+static int waited(void) { return !playing && head != tail && board_ticks() - first_t >= VOICE_LEAD_MS * TICK_MS; }
+// The gain up to the speaker: +12 dB (Q8), through a peak limiter (miclimit.h) so nothing passes full scale. With the
+// AGC on its steady level needs +6 dB
+#define OUT_GAIN 1019
+#define OUT_GAIN_AGC 511
+static void queue(const int16_t *pcm, uint32_t gain)
+{
+	static int16_t o[160];
+	if (head == tail && !playing) { first_t = board_ticks(); miclimit_reset(&lim, (uint16_t)gain); }
+	miclimit_block(&lim, (uint16_t)gain, pcm, o, 160);
+	for (int i = 0; i < 160; i++) q[(head + (uint32_t)i) & (N - 1)] = o[i];
+	WX_SYNC(); head += 160;
+	last_t = board_ticks();
 }
 // Digital level (Settings): an automatic gain on the decoded voice, quiet talkers up and loud ones down, within
 // 0.25x .. 4x, toward a steady level; off: as decoded
@@ -76,15 +95,20 @@ void voice_out(const int16_t *pcm)
 			agc_g += want < agc_g ? (want - agc_g) / 2 : (want - agc_g) / 16;	// down fast, up slowly
 		}
 		for (int i = 0; i < 160; i++) { int32_t v = pcm[i] * agc_g / 256; tmp[i] = (int16_t)(v > 32767 ? 32767 : v < -32768 ? -32768 : v); }
-		pcm = tmp;
-	} else if (fix_g != 256) {
-		for (int i = 0; i < 160; i++) { int32_t v = pcm[i] * fix_g / 256; tmp[i] = (int16_t)(v > 32767 ? 32767 : v < -32768 ? -32768 : v); }
-		pcm = tmp;
-	}
-	for (int i = 0; i < 160; i++) q[(head + (uint32_t)i) & (N - 1)] = pcm[i];
-	WX_SYNC(); head += 160;
-	last_t = board_ticks();
+		queue(tmp, OUT_GAIN_AGC);
+	} else queue(pcm, (uint32_t)(OUT_GAIN * fix_g / 256));	// the RX gain setting, inside the limiter
+	if (waited()) on(1);
+}
+void voice_beep(const int16_t *pcm)
+{
+	voice_init();
+	if (!voice_room()) return;
+	queue(pcm, OUT_GAIN);
 	if (head - tail >= 320) on(1);
 }
-void voice_idle_check(void) { if (playing && head - tail < 32 && board_ticks() - last_t > 200u * 84000u) on(0); }
-void voice_stop(void) { on(0); }
+void voice_idle_check(void)
+{
+	if (waited()) on(1);
+	if (playing && head - tail < 32 && board_ticks() - last_t > 200u * 84000u) on(0);
+}
+void voice_stop(void) { on(0); head = tail = 0; }

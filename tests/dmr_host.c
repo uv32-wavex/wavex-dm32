@@ -97,16 +97,26 @@ int rf_dmr_key(int on) { if (on) { key_on++; rf.pa_keys++; } else key_off_n++; r
 int tx_policy_ok(uint32_t hz, int digital) { (void)hz; (void)digital; return 1; }
 uint8_t cal_tx_center(void) { return 115; }
 uint16_t cal_modcal(uint32_t hz) { (void)hz; return 0x4D4D; }
-void codec_decode(const uint8_t bits[49], int16_t pcm[CODEC_FRAME]) { (void)bits; memset(pcm, 0, sizeof(int16_t) * CODEC_FRAME); }
+static int bad_from, bad_n, frame_no, frame_val, stat_dec, last_dec;	// damaged frames under test; what reached the codec
+void codec_decode(const uint8_t bits[49], int16_t pcm[CODEC_FRAME]) { stat_dec++; last_dec = 0; for (int i = 0; i < 8; i++) last_dec = last_dec << 1 | bits[i]; memset(pcm, 0, sizeof(int16_t) * CODEC_FRAME); }
 void codec_encode(const int16_t pcm[CODEC_FRAME], uint8_t bits[49]) { (void)pcm; memset(bits, 0, 49); }
 int ambe_decode(const uint8_t *in9, uint8_t *bits49) { (void)in9; memset(bits49, 0, 49); return 0; }
+int ambe_decode_e0(const uint8_t *in9, uint8_t *bits49, int *e0)	// each frame another value, so a repeat shows
+{
+	(void)in9; memset(bits49, 0, 49);
+	int bad = frame_no >= bad_from && frame_no < bad_from + bad_n;
+	frame_val = bad ? 255 : 1 + frame_no % 200; frame_no++;
+	for (int i = 0; i < 8; i++) bits49[i] = (uint8_t)(frame_val >> (7 - i) & 1);
+	*e0 = bad ? -1 : 0; return bad ? -1 : 0;
+}
 void ambe_encode(const uint8_t *bits49, uint8_t *out9) { (void)bits49; memset(out9, 0, 9); }
 int crypt_tx_on(void) { return 0; }
 void crypt_rx_call(int p) { (void)p; }
 void crypt_rx_new(int p) { (void)p; }
 void crypt_rx_pi(const volatile uint8_t *pi) { (void)pi; }
 void crypt_rx_burst_a(uint32_t ms) { (void)ms; }
-int crypt_rx_frame(uint8_t bits[49], int burst, int f) { (void)bits; (void)burst; (void)f; return 1; }
+static int no_key;
+int crypt_rx_frame(uint8_t bits[49], int burst, int f) { (void)bits; (void)burst; (void)f; return !no_key; }
 uint8_t crypt_tx_begin(uint32_t seed, uint8_t pi[10], uint32_t dst) { (void)seed; (void)pi; (void)dst; return 0; }
 void crypt_tx_frame(uint8_t bits[49], int sf, int fi) { (void)bits; (void)sf; (void)fi; }
 void crypt_tx_late(uint8_t *f27, int sf, int vi) { (void)f27; (void)sf; (void)vi; }
@@ -138,6 +148,7 @@ static void fresh(char section, int cc_mode, uint32_t t0)
 	wn = 0; ts_pending = 0; timing = sender = dead = 0; rftx_due = t5_due = 0; masked = in_isr = 0;
 	key_on = key_off_n = stat_voice_out = 0; rf.pa_keys = 0; dmr_rftx_n = 0;
 	now_t = t0; next_slot = now_t + 30u * TICK_MS;
+	t_tick = t0;				// (the clock goes back here: the last slot tick must not lie ahead of it)
 	rf.section = section; dmr_cc_mode = (uint8_t)cc_mode;
 	repeater = 0;
 	dmr_start(441000000, 1, 1);
@@ -287,6 +298,33 @@ static void test_rx(char section, uint32_t t0)
 	for (int n = 1; n <= 6; n++) { run_ms(60); deframed(INFO_VOICE(n, 1)); }
 	run_ms(20);
 	CHECK(stat_voice_out == 18, "late entry played: %d", stat_voice_out);
+}
+
+// damaged and missing voice: the last good frame again, three in a row at most, then silence; a missing burst's three
+// frames filled in; nothing kept for the next call or from an encrypted one
+static void voice_bursts(int n) { for (int k = 0; k < n; k++) { run_ms(60); deframed(INFO_VOICE(1 + k % 6, 1)); } run_ms(10); }
+static void test_conceal(uint32_t t0)
+{
+	fresh('A', 0, t0);
+	frame_no = stat_dec = no_key = 0; bad_n = 0;
+	sender_on(); lc_to_rxram(9, 444444); deframed(INFO_DATA(1, 1));
+	voice_bursts(2); CHECK(stat_dec == 6 && last_dec == 6, "good frames as they are: %d, %d", stat_dec, last_dec);
+	bad_from = 6; bad_n = 2; voice_bursts(1);
+	CHECK(stat_dec == 9 && last_dec == 9 && dmr_conceal.repeats == 2, "two bad frames repeated: %d %d %u", stat_dec, last_dec, dmr_conceal.repeats);
+	bad_from = 9; bad_n = 5; voice_bursts(2);
+	CHECK(stat_dec == 13 && last_dec == 15 && stat_voice_out == 15, "five bad: three repeats, two silent: %d %d of %d", stat_dec, last_dec, stat_voice_out);
+	bad_n = 0;
+	voice_bursts(20);			// (the error rate back down)
+	int v = stat_voice_out, d = stat_dec, l = last_dec;
+	run_ms(50 + 30); CHECK(stat_voice_out == v + 3 && stat_dec == d + 3 && last_dec == l, "a burst missing: filled in: %d %d", stat_voice_out - v, stat_dec - d);
+	run_ms(400); CHECK(stat_voice_out == v + 6 && stat_dec == d + 3, "the next as silence, then no more: %d %d", stat_voice_out - v, stat_dec - d);
+	deframed(INFO_VOICE(1, 1)); run_ms(10); CHECK(last_dec == 1 + (frame_no - 1) % 200, "and on with the voice");
+	run_ms(30); deframed(INFO_DATA(2, 1)); v = stat_voice_out;
+	run_ms(300); CHECK(stat_voice_out == v && !dmr_conceal.have, "nothing after the terminator: %d", stat_voice_out - v);
+	d = stat_dec; no_key = 1;
+	sender_on(); lc_to_rxram(9, 444444); deframed(INFO_DATA(1, 1)); voice_bursts(3); run_ms(200);
+	CHECK(stat_dec == d && !dmr_conceal.have, "without the key: silence, nothing kept: %d", stat_dec - d);
+	no_key = 0; sender = 0;
 }
 
 // a system request left pending with no handler run: dropped after 50 ms, and counted
@@ -675,7 +713,7 @@ int main(void)
 	test_start();
 	for (unsigned i = 0; i < sizeof starts / sizeof starts[0]; i++) {
 		for (int s = 0; s < 2; s++) { test_tx("AB"[s], starts[i]); test_stall("AB"[s], starts[i]); test_rx("AB"[s], starts[i]); }
-		test_data_hold(starts[i]); test_stuck(starts[i]); test_repeater(starts[i]); test_csbk(starts[i]); test_texts(starts[i]);
+		test_conceal(starts[i]); test_data_hold(starts[i]); test_stuck(starts[i]); test_repeater(starts[i]); test_csbk(starts[i]); test_texts(starts[i]);
 	}
 	if (fails) { printf("dmr_host: %d of %d checks FAILED\n", fails, checks); return 1; }
 	printf("dmr_host: %d checks passed (start-up words on both RF sections, a direct over, a key-up without slot ticks, receive and its restarts, a lost request, the repeater path left alone, the standard CSBKs answered, texts in three formats; with the clock wrapping)\n", checks);

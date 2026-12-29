@@ -17,6 +17,7 @@
 #include "codec.h"
 #include "ambe.h"
 #include "voice.h"
+#include "conceal.h"
 #include "mini.h"
 // EA7JRS: the MESSAGES inbox (inbox.c), weak: host tests link without it
 #include "inbox.h"
@@ -1255,6 +1256,17 @@ static void b_watch(void)
 		irq_restore(p);
 	}
 }
+// Damaged and missing voice frames, as the other digital modes have it (conceal.h): the last good frame again, up to three
+// in a row, then silence. After the decryption, so that a repeat is the voice and not another frame's key stream
+static conceal_t dmr_conceal;
+static uint8_t vfill;			// bursts filled in since the last one that came
+static void play_bits(uint8_t bits[49], int r, int e0)
+{
+	static int16_t pcm[CODEC_FRAME];
+	if (conceal_ambe(&dmr_conceal, bits, r, e0) == CONCEAL_MUTE) memset(pcm, 0, sizeof pcm);
+	else codec_decode(bits, pcm);
+	voice_out(pcm);
+}
 void dmr_poll(void)
 {
 	if (!active) return;
@@ -1283,13 +1295,12 @@ void dmr_poll(void)
 		int burst = vqb[vq_tail % VQ];
 		for (int f = 0; f < 3; f++) {
 			static uint8_t bits[49];
-			static int16_t pcm[CODEC_FRAME];
-			if (ambe_decode(b + 9 * f, bits) < 0) dmr_stats.bad_frames++;
-			if (!crypt_rx_frame(bits, burst, f)) memset(pcm, 0, sizeof pcm);	// encrypted without our key: quiet
-			else codec_decode(bits, pcm);
-			voice_out(pcm);
+			int e0 = 0, r = ambe_decode_e0(b + 9 * f, bits, &e0);
+			if (r < 0) dmr_stats.bad_frames++;
+			if (crypt_rx_frame(bits, burst, f)) play_bits(bits, r, e0);
+			else { static const int16_t quiet[CODEC_FRAME]; conceal_reset(&dmr_conceal); voice_out(quiet); }	// encrypted without our key
 		}
-		WX_SYNC(); vq_tail++;			// (read before it is given back)
+		WX_SYNC(); vq_tail++; vfill = 0;	// (read before it is given back)
 		playing = 1;
 	}
 	voice_idle_check();
@@ -1311,6 +1322,15 @@ void dmr_poll(void)
 	// the count; an empty channel gives no ticks, so no restart either
 	else if (!txing && !following && stale_armed && now - stale_t > 600u * TICK_MS) { dmr_diag.stale++; rx_restart(); }
 	irq_restore(p);
+	if (vq_head == vq_tail && !dmr_call.filtered) {
+		if (dmr_call.active) {		// a burst 20 ms overdue in a call: its three frames filled in, two bursts at most
+			if (vfill < 2 && dmr_conceal.have && now - lv > (80u + 60u * vfill) * TICK_MS && voice_room_frames(3)) {
+				static uint8_t bits[49];
+				vfill++;
+				for (int f = 0; f < 3; f++) play_bits(bits, -1, -1);
+			}
+		} else if (now - lv > 200u * TICK_MS) conceal_reset(&dmr_conceal);	// the next call starts with nothing to repeat
+	}
 	b_watch();
 }
 // Tools > DMR check, key 9: the set-up by hand (0 finds one again). Applied at once when on DMR and not sending

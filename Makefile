@@ -153,10 +153,12 @@ test: sim
 	sh tests/contacts_test.sh
 	sh tests/chats_test.sh
 	sh tests/quick_test.sh
-	gcc -O1 -w -Isrc -o build/dmr_host tests/dmr_host.c tests/dmr_host_c7.c
+	gcc -O1 -w -Isrc -o build/dmr_host tests/dmr_host.c tests/dmr_host_c7.c src/conceal.c
 	./build/dmr_host
 	gcc -O1 -w -Isrc -o build/conceal_test tests/conceal_test.c tests/conceal_stubs.c src/conceal.c src/p25.c src/p25fec.c src/ambe.c src/mini.c
 	./build/conceal_test
+	gcc -O1 -w -Isrc -o build/voice_test tests/voice_test.c
+	./build/voice_test
 	gcc -O1 -w -Isrc -o build/txpace_test tests/txpace_test.c src/p25tx.c src/p25fec.c src/mbe/*.c src/mini.c -lm
 	./build/txpace_test
 	gcc -O2 -Wall -Wextra -Isrc -o build/cat_test tests/cat_test.c

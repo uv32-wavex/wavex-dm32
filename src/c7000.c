@@ -61,6 +61,10 @@ void c7_dmr_init(void);
 static uint32_t subvoice_saved;
 
 static void codec(uint8_t r, uint8_t v) { CODEC(r) = v; }
+// The speaker DAC's gain, bits 5:0: 0..31 = 0..-31 dB, 63..32 = +1..+32 dB (as RadioFoundry's hrc7000.h has it). 0xAB,
+// the stock firmware's start-up value, is +21 dB: decoded voice went past full scale there and clipped, on every
+// digital mode. Our own samples play at 0 dB (voice.c brings them up, with a limiter); FM through the DAC keeps 0xAB
+void c7_voice_gain(int on) { codec(0x1F, on ? 0x80 : 0xAB); }
 
 void c7_init(uint8_t tx_center)
 {
@@ -83,7 +87,7 @@ void c7_init(uint8_t tx_center)
 	codec(0x08, 0xC0);				// DAC interface
 	CODEC(0x0D) &= (uint8_t)~0x10; delay_ms(100);
 	CODEC(0x0D) &= (uint8_t)~0x80; delay_ms(100);	// DAC on
-	codec(0x1F, 0xAB);				// speaker DAC gain
+	c7_voice_gain(0);				// speaker DAC gain
 	codec(0x25, (uint8_t)(0x80 | mic_db));		// mic gain
 	C7(LINEOUT_CTRL) = 0x01;
 	C7(SIG_CENTER) = (uint32_t)tx_center << 24 | (uint32_t)tx_center << 16;
