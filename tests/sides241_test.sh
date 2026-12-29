@@ -37,5 +37,18 @@ check 'saved squelch of the other side' \
 check 'saved squelch 0 is not unset' \
  "$(run 't:100 rvab tap:* t:100 rvab tap:* t:100 rvab' 'v0=0,v1=7,x254=5,x150=2,f=1')" \
  "0 VFO 146520000 0 sq7 / $B t0|0 $B sq0 / VFO 146520000 0 t0|0 VFO 146520000 0 sq7 / $B t0|"
+# the home cards' zones: each goes with its own channel, also while dual watch has the other side on the upper card
+AB='quiet zone:0 up up t:200 tap:* t:200 zone:1 t:200'; ON='st:0,144390000,-60 t:1500'; OFF='st:0,144390000,-130 t:9000'; K='v0=0,v1=4,x254=3,m0=446000000'
+check 'zones: each side its own; a signal on the other side: both change over, then back' \
+ "$(run "$AB $D t:500 abzone $ON abzone $OFF abzone" "$K")" \
+ 'Memories M0 / WaveX APRS|WaveX APRS / Memories M0|Memories M0 / WaveX APRS|'
+check 'zones: this side on the VFO' \
+ "$(run "quiet zone:0 up up t:200 tap:* t:200 vfo:446000000 $D t:500 abzone $ON abzone $OFF abzone" "$K")" \
+ 'VFO VFO / WaveX APRS|WaveX APRS / VFO VFO|VFO VFO / WaveX APRS|'
+check 'zones: the other side on the VFO' \
+ "$(run "quiet vfo:144390000 tap:* t:200 zone:1 $D t:500 abzone $ON abzone $OFF abzone" "$K")" \
+ 'Memories M0 / VFO VFO|VFO VFO / Memories M0|Memories M0 / VFO VFO|'
+check 'zones: * swaps them' "$(run "$AB abzone tap:* t:200 abzone tap:* t:200 abzone" "$K")" \
+ 'Memories M0 / WaveX APRS|WaveX APRS / Memories M0|Memories M0 / WaveX APRS|'
 printf 'sides241_test: %d checks, %d failed\n' "$count" "$fails"
 [ "$fails" -eq 0 ]

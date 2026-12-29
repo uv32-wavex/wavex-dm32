@@ -8,6 +8,7 @@ enum {
 	K_OK, K_BACK, K_UP, K_DOWN, K_P1, K_P2, K_SK1, K_SK2, K_PTT, K_COUNT
 };
 
+#define RV_VFO 0xFF	// (radio_view_t's b_zone)
 // What the radio is doing, as the screens show it. The radio code fills it in
 typedef struct {
 	char name[17];		// channel name
@@ -24,6 +25,7 @@ typedef struct {
 	uint8_t group;
 	char tg_name[17];
 	char b_name[17];	// side B
+	uint8_t b_zone;		// its zone, RV_VFO on the VFO
 	uint32_t b_hz;
 	uint32_t tx_hz;		// transmit frequency (a repeater offset makes it differ)
 	uint8_t b_mode;

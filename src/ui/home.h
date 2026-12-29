@@ -15,6 +15,7 @@ void home_pills(void);
 void home_meter(void);
 void home_info(void);
 void home_side_b(void);
+const char *home_other_zone(void);	// the lower card's zone, "VFO" (or "-": no other side yet)
 void home_gps(void);
 void home_update_mic(int visible);
 void home_digital_refresh(int visible);

@@ -549,7 +549,7 @@ static int side_sq(const side_t *s) { const chan_t *c = side_ch(s); return c && 
 static void side_view(const side_t *s)	// the card of the side not on the receiver
 {
 	const chan_t *c = side_ch(s);
-	strcpy(rv.b_name, c ? (c->name[0] ? c->name : "CHANNEL") : "VFO");
+	strcpy(rv.b_name, c ? (c->name[0] ? c->name : "CHANNEL") : "VFO"); rv.b_zone = c ? s->zone : RV_VFO;
 	rv.b_hz = side_rx(s); rv.b_mode = (uint8_t)side_mode(s); rv.b_tone = side_rtone(s);
 	rv.b_cc = (uint8_t)(c ? c->cc : s->cc); rv.b_ts = (uint8_t)(c ? c->ts : s->ts); rv.b_tg = c ? c->tg : s->tg;
 }
