@@ -742,6 +742,9 @@ static int aprs_moved, aprs_pv, aprs_pz, aprs_pi; static uint32_t aprs_ph;
 // 1.4: APRS is FM. The app put the VFO on the APRS frequency in the VFO's own mode, so a VFO left on DMR heard no
 // packets and P2 sent the position as DMR on 144.390: FM while the app has the VFO there, the VFO's own mode after
 static int aprs_pm = -1;
+// A scan waits while the app has the VFO: it went on from the APRS frequency as a VFO scan, so the app heard nothing, and as
+// it closed the radio wasn't where the app had put it: taken as tuned by hand, and left scanning the VFO
+static int aprs_ps;
 static void aprs_vfo_mode(int m)	// the VFO's mode (a Settings > Mode value) set without moving the radio
 {
 	ui_setting(SET_MODE)->v = (uint8_t)m; *slot(SET_MODE) = (uint8_t)m; settings_dirty();
@@ -755,8 +758,10 @@ void aprs_restore(void)
 	aprs_moved = 0;
 	// 1.8 (GitHub #241: "switches to VFO by itself"): rf.hz is wherever the receiver is this moment, side B or a scan
 	// step included, so leaving APRS then left the radio on the APRS VFO. The radio's own frequency says it
-	if (rv.hz == radio_aprs_hz() && radio_is_vfo()) { if (aprs_pv) radio_vfo(aprs_ph); else radio_select(aprs_pz, aprs_pi); }	// (tuned elsewhere meanwhile: left there)
+	int back = rv.hz == radio_aprs_hz() && radio_is_vfo();
+	if (back) { if (aprs_pv) radio_vfo(aprs_ph); else radio_select(aprs_pz, aprs_pi); }	// (tuned elsewhere meanwhile: left there)
 	if (aprs_pm >= 0) { aprs_vfo_mode(aprs_pm); aprs_pm = -1; }
+	if (back && aprs_ps) radio_scan(1);	// on from the channel it was on
 }
 void aprs_show_card(int i)	// a station's card, from elsewhere (the Weather app)
 {
@@ -767,8 +772,9 @@ void aprs_show_card(int i)	// a station's card, from elsewhere (the Weather app)
 void aprs_open(void)
 {
 	aprs_ui.call_edit = 0; aprs_ui.view = AV_LIST;
-	if (rf.hz != radio_aprs_hz()) {			// the APRS frequency (Settings > APRS frequency)
-		if (!aprs_moved) { aprs_moved = 1; aprs_pv = radio_is_vfo(); aprs_pz = radio_zone(); aprs_pi = radio_index(); aprs_ph = rv.hz; }
+	if (rf.hz != radio_aprs_hz() || radio_scanning()) {	// the APRS frequency (Settings > APRS frequency)
+		if (!aprs_moved) { aprs_moved = 1; aprs_pv = radio_is_vfo(); aprs_pz = radio_zone(); aprs_pi = radio_index(); aprs_ph = rv.hz; aprs_ps = 0; }
+		if (radio_scanning()) { aprs_ps = 1; radio_scan(0); }
 		radio_vfo(radio_aprs_hz());
 		if (ui_setting(SET_MODE)->v != 0 && aprs_pm < 0) { aprs_pm = ui_setting(SET_MODE)->v; aprs_vfo_mode(0); }
 	}
