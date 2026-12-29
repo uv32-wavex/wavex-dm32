@@ -31,6 +31,7 @@ Where to find what is new. The rest of this guide has the details.
 - **CONTACTS**: a page for each mode (<kbd>P1</kbd> <kbd>P2</kbd>): DMR contacts, P25 and NXDN talk groups, dPMR contacts, YSF rooms, FM IDs and **RX lists**. Each starts with that mode's settings (your IDs). DMR contacts: <kbd>OK</kbd> use, <kbd>0</kbd> text, <kbd>&#35;</kbd> edit, <kbd>&#42;</kbd> twice delete; the CPS's **PC talk groups** and **Last heard** are at the top. RX lists: <kbd>OK</kbd> opens one (an empty one starts a new list), then <kbd>&#35;</kbd> adds a talk group, <kbd>&#42;</kbd> twice takes one out, <kbd>0</kbd> names it.
 - **dPMR** and **YSF VW** transmit with PTT. A YSF channel's Voice row picks DN or VW; CONTACTS \> YSF settings \> Voice sent is the radio's own.
 - **Quick settings**: put it on a key in Settings \> Keys (a new install has it on SK2 held). On a DMR channel: its talk group, slot and color code first, then more settings.
+- **Blackout**: Settings \> Keys \> SK2 hold \> Blackout. Hold SK2 on any screen: the radio goes to the home screen, locks its keys, and turns the screen black and red with the light at the minimum. The keypad light and both LEDs go off, and local beeps, the end beep and the roger tone stop. Received voice and PTT still work. Hold SK2 again to end it and unlock the keys, even if they were locked before. Holding <kbd>Back</kbd> unlocks the keys and keeps Blackout on. It does not start while transmitting, and it is not saved: a power cycle ends it.
 - **DIGITAL \> Reflectors**: This channel links the channel's own reflector or room. On DMR: DMR+ reflectors and the Gateway prefix.
 - **MESSAGES \> Chats**: DMR texts as conversations, one for each person or talk group. **TOOLS \> Waypoints**: up to 20 named places, with distance, bearing and GO TO. **IMAGES** (apps, page 3, where SSTV was): SSTV and SSDV.
 - **CLOCK**: the radio's own clock keeps the time while it is off. <kbd>Up</kbd> shows the GPS time beside the radio's clock; <kbd>OK</kbd> sets the radio's clock from the GPS.
@@ -65,7 +66,7 @@ The numbers on the photo match the table. "Press" is a short press on the home s
 
 While you transmit: <kbd>SK1</kbd> sends a 1750 Hz burst (repeater access), and on FM <kbd>0</kbd>-<kbd>9</kbd>, <kbd>&#42;</kbd> and <kbd>&#35;</kbd> send DTMF tones.
 
-**Settings \> Keys** can change what a press of SK1 and SK2 does, and give SK1, SK2, P1 and P2 a job when held (0.7 s): FM radio, Flashlight, Monitor, Scan, Call app, S-meter, VFO / channel, Next zone, TX power, Key lock, Dual watch, Text app, GPS, Weather, Find channel or Quick settings; SK1 hold and SK2 hold also have PTT B (talk on side B). P1 and P2 holds work on the home screen only.
+**Settings \> Keys** can change what a press of SK1 and SK2 does, and give SK1, SK2, P1 and P2 a job when held (0.7 s): FM radio, Flashlight, Monitor, Scan, Call app, S-meter, VFO / channel, Next zone, TX power, Key lock, Dual watch, Text app, GPS, Weather, Find channel or Quick settings; SK1 hold and SK2 hold also have PTT B (talk on side B), and SK2 hold has Blackout. P1 and P2 holds work on the home screen only.
 
 <a id="home"></a>
 
@@ -603,7 +604,7 @@ DMR texts while the radio is in DMR; otherwise texts with WaveX UV-32 and AR-5RM
 | Display & sound | Theme (with Outdoor), Brightness, Beep level (Mid, Low, High), Backlight, When idle (Dim, Dim + signal, Dark), LED (Off, RX / TX, RX/TX + blink, All), Clock (12 h, 24 h), Time zone (<kbd>&#35;</kbd>: the UTC offset), Start-up sound, End beep, Pager mode (POCSAG + FLEX, POCSAG only, FLEX only), Page alert, Zone name. |
 | Lock & power | Auto lock, Power-on PIN (four digits asked at power-on), Auto off, Sleep timer, Battery saver, Watchdog, PTT latch, Battery trim. |
 | Scan & more | Resume (Carrier, 5 s, Stop), Scan (This zone, My zones, All zones), Priority ch., Scan at start, Weather alert, GPS track, Pass alarm, Wide receive (to 1300 MHz, receive only), Freq trim (-5.0 to +5.0 ppm in 0.1 ppm steps), GPS, Text alerts, Cable. |
-| Keys | SK1 key, SK2 key (with Roam now), SK1 hold, SK2 hold, P1 hold, P2 hold (see [The keys](#keys)). |
+| Keys | SK1 key, SK2 key (with Roam now), SK1 hold, SK2 hold (with Blackout), P1 hold, P2 hold (see [The keys](#keys)). |
 | Zones & region | WaveX zone and Old zones (shown or hidden), Time zone, Region (Auto from the GPS, or IARU Region 1, 2, 3: for what the radio sends by itself), APRS (the frequency for your region, or Custom: <kbd>&#35;</kbd> on the row types any 144.000-148.000 MHz), APRS path, CB band. |
 | About | The version and the radio's ID. |
 

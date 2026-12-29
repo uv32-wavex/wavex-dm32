@@ -28,6 +28,7 @@
 #include "dpmrtx.h"
 #include "ysf.h"
 #include "ysftx.h"
+#include "blackout.h"
 #include "wxtext.h"
 #include "repeaters.h"
 #include "crypt.h"
@@ -1311,6 +1312,7 @@ int radio_dtmf(char key)		// while transmitting FM: the key's DTMF pair for 120 
 }
 static void permit_tone(void)		// two short beeps on the speaker before a digital transmission
 {
+	if (blackout_on()) return;
 	static int16_t f[160];
 	for (int k = 0; k < 2; k++) {
 		int hz = k ? 1500 : 1000;
@@ -1356,7 +1358,7 @@ int radio_ptt(int down)
 		// beep first, then the carrier stays a while before it drops: a repeater (and its tone decoder) cuts the last
 		// part of what it hears, which was the beep. On a DCS channel the beep comes before the turn-off code (it was
 		// left out there)
-		if (roger) {			// 1.5 (Discord: quiet on the other radio): Long, Low and Melody besides the short one
+		if (roger && !blackout_on()) {	// blackout: no roger on the other radios; the DCS tail still goes out
 			static const uint16_t pat[4][4][2] = {
 				{ { 1600, 60 }, { 1100, 70 } },				// On: as before
 				{ { 1600, 150 }, { 1100, 200 } },			// Long
@@ -1370,7 +1372,7 @@ int radio_ptt(int down)
 			c7_tone_level(0xFF);
 		}
 		if (rf_tx_tail()) delay_ms(180);		// DCS turn-off code: squelch tails close cleanly (1.2.1: from the FD6818)
-		else if (roger) delay_ms(150);		// 1.7: the beep's end through a repeater
+		else if (roger && !blackout_on()) delay_ms(150);		// 1.7: the beep's end through a repeater
 		rf_tx_off();
 		txing = 0; rv.tx = 0;
 		tune();

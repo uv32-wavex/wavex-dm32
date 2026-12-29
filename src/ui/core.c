@@ -60,6 +60,7 @@
 #include "settings.h"
 #include "p25.h"
 #include "board.h"
+#include "blackout.h"
 #include "p25tx.h"
 #include "nxdn.h"
 #include "ysf.h"
@@ -255,6 +256,7 @@ void ui_reapply(void) { analog_apply(); ui_crypt_apply(); }
 // code the right way up (D023I = D047N): "own", the channel's code, is tried first so the answer is in its terms.
 // Returns the code (octal digits as a number, 0 none), *inv = inverted
 static int light_home;
+void blackout_ui(void);
 
 // ---- key actions (Settings > Keys): what SK1, and SK1 / SK2 / P1 / P2 held, do ----
 static void key_action(int a)
@@ -281,6 +283,27 @@ static void key_action(int a)
 	case 14: open_app(A_WEATHER); return;
 	case 15: open_app(A_FIND); return;
 	case 16: quick_open(); return;	// (PR #153)
+	case ACT_BLACKOUT: blackout_ui(); return;	// (SK2 hold only)
+	}
+}
+// Blackout on: the dark overlay, the home screen and the keys locked, from any screen. Off: the saved theme and light,
+// and the keys unlocked, even if they were locked before it
+static void go_home(void);
+void blackout_ui(void)
+{
+	if (screen == S_PIN || screen == S_PC) return;
+	if (rv.tx) { toast("Not while transmitting"); return; }	// (leaving an app can retune the radio)
+	blackout_toggle();
+	settings_apply(SET_THEME); theme_redraw = 0;
+	backlight(1);
+	if (blackout_on()) {
+		key_lock = 1;
+		go_home();
+		toast("Blackout on, keys locked\nHold SK2 to end it");
+	} else {
+		key_lock = 0;
+		ui_redraw();
+		toast("Blackout off");
 	}
 }
 static int pend_key, pend_fired, k11_bypass;
@@ -403,7 +426,7 @@ static void sk2_action(void)		// Settings > SK2 key
 	default: fm_button(); return;
 	}
 }
-void ui_leave_app(void)
+static void app_put_back(void)	// what an app changed on the radio, back as it was
 {
 	radio_decoders(0);
 	if (app_id == A_SSTV) { sstv_leave(); }	// (EA7JRS)
@@ -413,7 +436,22 @@ void ui_leave_app(void)
 	if (app_id == A_HUNT) hunt_leave();
 	if (app_id == A_SCOPE) scope_stop();
 	if (app_id == A_TEXT) radio_text_listen(0);
-	screen = S_APPS; apps_draw();
+}
+void ui_leave_app(void) { app_put_back(); screen = S_APPS; apps_draw(); }
+static void go_home(void)		// from any screen, without the Back presses that leave an app
+{
+	if (screen == S_APP) {
+		app_put_back();
+		if (app_id == A_TONE) tone_leave(0);
+		if (app_id == A_FCOUNT) fcount_leave();
+		if (app_id == A_GW) gw_leave();
+		if (app_id == A_CALL) call_away();
+		if (app_id == A_WXALERT) radio_wx_alert_dismiss();
+	}
+	home_entry.frequency[0] = home_entry.channel[0] = 0;	// (a half-typed number)
+	light_home = 0;
+	gfx_clear(C_BG);		// (the flashlight's white border too)
+	ui_open_home();
 }
 
 static void app_key(int k)
@@ -837,7 +875,9 @@ static void ui_key2(int k)
 		int ls = long_setting(k);
 		if (ls >= 0 && ui_setting(ls)->v == 10 && keys11_key(k)) return;
 		if (ls >= 0 && (k == K_SK1 || k == K_SK2) && ui_setting(ls)->v == ACT_PTTB && keys11_key(k)) return;	// (PR #204)
-		if (k != K_BACK) toast(ls >= 0 && ui_setting(ls)->v == 10 ? "Hold it to unlock" : "Hold Back to unlock");
+		int bo = k == K_SK2 && ui_setting(SET_SK2L)->v == ACT_BLACKOUT;	// SK2 held turns Blackout on or off with the keys locked too
+		if (bo && keys11_key(k)) return;
+		if (k != K_BACK) toast(ls >= 0 && ui_setting(ls)->v == 10 ? "Hold it to unlock" : bo && blackout_on() ? "Hold it to end Blackout" : "Hold Back to unlock");
 		return;
 	}
 	if (keys11_key(k)) return;

@@ -8,6 +8,7 @@
 #include "board.h"
 #include "fonts.h"
 #include "version.h"
+#include "blackout.h"
 
 static const int8_t sn[64] = { 0,12,25,37,49,60,71,81,90,98,106,112,117,122,125,127,127,127,125,122,117,112,106,98,90,
 	81,71,60,49,37,25,12,0,-12,-25,-37,-49,-60,-71,-81,-90,-98,-106,-112,-117,-122,-125,-127,-127,-127,-125,-122,-117,
@@ -89,14 +90,15 @@ void boot_jingle(int sound, int waves)
 }
 
 // single tones for Morse practice (0 Hz: a rest), then beep_done() lets them play out
-void beep_tone(uint32_t hz, uint32_t ms) { voice_init(); note(hz, ms, 70); }
-void beep_done(void) { finish(); }
+void beep_tone(uint32_t hz, uint32_t ms) { if (blackout_on()) return; voice_init(); note(hz, ms, 70); }
+void beep_done(void) { if (blackout_on()) return; finish(); }
 // a short tone that doesn't wait to play out (beep_done blocks ~0.4 s): for use while transmitting, where the main
 // loop must keep feeding the mic encoder. The speaker goes off again with voice_idle_check
-void beep_quick(uint32_t hz, uint32_t ms) { static const int16_t z[160]; voice_init(); note(hz, ms, 70); voice_out(z); voice_out(z); }
+void beep_quick(uint32_t hz, uint32_t ms) { if (blackout_on()) return; static const int16_t z[160]; voice_init(); note(hz, ms, 70); voice_out(z); voice_out(z); }
 
 void chime(void)			// a new message: two quick rising notes, twice
 {
+	if (blackout_on()) return;
 	static const uint16_t nt[6][2] = { { 1319, 90 }, { 0, 30 }, { 1760, 140 }, { 0, 120 }, { 1319, 90 }, { 1760, 140 } };
 	voice_init();
 	for (int i = 0; i < 6; i++) note(nt[i][0], nt[i][1], 80);

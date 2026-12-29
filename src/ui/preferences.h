@@ -12,6 +12,7 @@ extern uint8_t zone_card;	// 1.8 (#212, PR #246): the zone over the channel's na
 
 #define TZ_CUSTOM (NTZ - 1)
 #define ACT_PTTB 17		// (PR #204) SK1 / SK2 hold: PTT B, talk on side B while held
+#define ACT_BLACKOUT 18		// SK2 hold only: Blackout, after PTT B
 #define APRS_CUSTOM 11
 #define OFFS_CUSTOM 13
 #define TG_CUSTOM 12

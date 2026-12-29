@@ -20,6 +20,7 @@
 #include "ui.h"
 #include "track.h"
 #include "boot.h"
+#include "blackout.h"
 
 extern uint32_t __data_start, __data_end, __data_load, __bss_start, __bss_end, __noinit_end;
 
@@ -141,6 +142,7 @@ static void panel_update_leds(const front_panel_t *panel, uint32_t ms)
 	led_in_t in = { (uint8_t)ui_led_mode(), rv.tx, rv.rx, rv.blocked, (uint8_t)(f & 1), (uint8_t)((f >> 1) & 1), (uint8_t)radio_scanning(),
 		(uint8_t)(rv.battery_mv && rv.battery < 15), (uint8_t)panel->lit };
 	led_step(&in, ms, &g, &r);
+	if (blackout_on()) g = r = 0;		// both LEDs off, including the low-battery blink
 	if (r != r_on) { r_on = r; pin_out(PIN_LED_RED, r); }
 	if (g != g_on) { g_on = g; pin_out(PIN_LED_GREEN, g); }
 }

@@ -289,6 +289,12 @@ static void cl_untune(void)
 	cl_tuned = 0;
 }
 static void cl_leave(void) { cl_pend = 0; cl_end_to = 0; cl_untune(); ui_leave_app(); }	// (nothing left to send after leaving)
+static uint8_t cl_away;
+void call_away(void)		// closed for the home screen (Blackout): a call goes on, and the radio is put back when it ends
+{
+	if (in_call() || cl_end_to) { cl_away = 1; return; }
+	cl_pend = 0; cl_untune();
+}
 static int cl_dmr_on(void)		// the radio ready for a call
 {
 	if (!saved.dmr_id) { ui_toast("Set your DMR ID (Contacts)"); return 0; }
@@ -421,6 +427,8 @@ void call_tick(uint32_t ms)
 	if (cl_pend && !rv.tx) cl_send((char)cl_pend);
 	// 1.8 test6: the end of the call once more, 1.5 s after the first is out: lost, the other radio stayed in the call
 	else if (cl_end_to && !rv.tx && !rv.rx) { if (in_call() || !radio_call_ready()) cl_end_to = 0; else if (cl_end_ms > ms) cl_end_ms -= ms; else { radio_call_signal(cl_end_to, 'E'); cl_end_to = 0; } }
+	if (here) cl_away = 0;
+	else if (cl_away && !in_call() && !cl_end_to && !cl_pend && !rv.tx) { cl_away = 0; cl_untune(); if (ui_screen_current() == S_HOME) ui_refresh(); }
 	radio_call_hold(in_call() || cl_end_to != 0);
 	// 1.5: hands-free talk (P2) ends by itself after 3 minutes when Settings has no TX limit (the PTT latch needs one
 	// too); with a limit, the radio's own timeout ends it

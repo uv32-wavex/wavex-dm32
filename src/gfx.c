@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "gfx.h"
+#include "blackout.h"
 
 color_t gfx_pal[9] = { RGB(0, 0, 0), RGB(28, 28, 30), RGB(44, 44, 46), RGB(58, 58, 60), RGB(255, 255, 255), RGB(142, 142, 147), RGB(58, 58, 60), RGB(255, 255, 255), RGB(255, 255, 255) };
 uint8_t gfx_out_mode;
@@ -35,6 +36,18 @@ void gfx_theme(int t)
 	gfx_pal[7] = t == 15 ? RGB(0, 0, 0) : gfx_pal[4];		// and its text
 	gfx_pal[8] = t == 15 ? RGB(255, 255, 0) : gfx_pal[4];		// the ring round the selected app
 	gfx_out_mode = (uint8_t)(t == 9 ? 1 : t >= 11 && t <= 14 ? t - 9 : 0);	// dark keeps the WaveX colours
+	if (blackout_on()) {			// overlay only: the saved theme number is left alone
+		gfx_pal[0] = RGB(0, 0, 0);
+		gfx_pal[1] = RGB(18, 0, 0);
+		gfx_pal[2] = RGB(32, 0, 0);
+		gfx_pal[3] = RGB(64, 8, 8);
+		gfx_pal[4] = RGB(220, 24, 16);
+		gfx_pal[5] = RGB(140, 16, 12);
+		gfx_pal[6] = RGB(80, 0, 0);
+		gfx_pal[7] = RGB(255, 40, 32);
+		gfx_pal[8] = RGB(220, 24, 16);
+		gfx_out_mode = 6;
+	}
 	out_in = 1; out_out = 1;			// the last colour converted, for the new theme
 }
 // The APRS+ themes also change what goes to the panel (disp_color, disp_push), so that every colour fits the
@@ -55,6 +68,12 @@ color_t gfx_out_px(color_t c)
 	};
 	if (c == out_in) return out_out;
 	color_t o = c;
+	if (gfx_out_mode == 6) {			// blackout: every colour on the red scale
+		unsigned r = (c >> 11) << 3, g = ((c >> 5) & 63) << 2, b = (c & 31) << 3, v = (77 * r + 150 * g + 29 * b) >> 8;
+		o = RGB(v, v / 8, v / 10);
+		out_in = c; out_out = o;
+		return o;
+	}
 	int m = gfx_out_mode - 1, hit = 0;
 	for (int i = 0; i < 9; i++) if (c == from[i]) { o = to[m][kind[i]]; hit = 1; break; }
 	if (!hit && m > 0) {				// night

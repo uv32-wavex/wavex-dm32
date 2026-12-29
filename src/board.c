@@ -3,6 +3,7 @@
 #include "hw.h"
 #include "board.h"
 #include "port.h"
+#include "blackout.h"
 
 // Timer 1 (DesignWare): free running down from 0xFFFFFFFF at APB 84 MHz
 #define T1_LOAD		REG(0x14000000u + 0x00)
@@ -382,10 +383,19 @@ static void bl_out(int pct)
 }
 void backlight(int on)		// on: the Settings brightness; off: dimmed (or dark)
 {
+	if (blackout_on()) {		// minimum light, keypad dark; saved brightness is not written
+		bl_out(on || !bl_dark ? 3 : 0);
+		pin_out(PIN_KEY_LIGHT, 0);
+		return;
+	}
 	bl_out(on ? bl_level : bl_dark ? 0 : bl_dim);
 	pin_out(PIN_KEY_LIGHT, on);
 }
-void backlight_full(void) { bl_out(100); pin_out(PIN_KEY_LIGHT, 1); }	// the flashlight
+void backlight_full(void)
+{
+	if (blackout_on()) { bl_out(3); pin_out(PIN_KEY_LIGHT, 0); return; }	// the torch stays dim in blackout
+	bl_out(100); pin_out(PIN_KEY_LIGHT, 1);
+}	// the flashlight
 void backlight_hard_off(void) { bl_out(0); pin_out(PIN_KEY_LIGHT, 0); }
 
 void power_off(void)
