@@ -445,7 +445,10 @@ static void app_key(int k)
 	if (k == K_BACK && app_id == A_PAGER && pager_back()) return;
 	if (app_id == A_SSTV && sstv_key(k)) return;	// typing its frequency
 	if (k == K_BACK && app_id == A_APRS && aprs_back_key()) return;
-	if (app_id == A_LIGHT) { gfx_clear(C_BG); backlight(1); if (light_home) { light_home = 0; screen = S_HOME; home_draw(); } else open_app(A_TOOLS); return; }	// any key: the light off (the white border too)
+	if (app_id == A_LIGHT) {
+		if (k == K_P1 || k == K_P2) { light_step(k == K_P2 ? 1 : -1); light_draw(); return; }	// next / previous colour
+		gfx_clear(C_BG); backlight(1); if (light_home) { light_home = 0; screen = S_HOME; home_draw(); } else open_app(A_TOOLS); return;	// any other key: the light off
+	}
 	if (app_id == A_CLOCK && clock_confirm_key(k)) return;
 	if (k == K_BACK) {
 		if (app_id == A_DMRCHK || app_id == A_P25) { dvapps_back(app_id); return; }	// EA7JRS: back to DV

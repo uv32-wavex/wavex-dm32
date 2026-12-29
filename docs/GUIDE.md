@@ -19,6 +19,7 @@ Where to find what is new. The rest of this guide has the details.
 - **DIGITAL \> WIRES-X**: <kbd>Up</kbd> searches the rooms by name.
 - **TOOLS \> Tone scan** finds CTCSS tones and DCS codes, and gives your channel back when you leave.
 - **D-STAR**: if another radio hears you badly, TOOLS \> Radio check, <kbd>8</kbd> steps the transmit deviation (1000 to 1400 Hz; 1000 to start).
+- **Flashlight**: <kbd>P1</kbd> and <kbd>P2</kbd> change white, red, green, amber and blue. The colour stays until the radio is off.
 
 <a id="new17"></a>
 
@@ -513,7 +514,7 @@ A few small games.
 - **GPS track**: the track as a GPX file over the cable (Settings \> Scan & more \> GPS track sets how often).
 - **Freq counter** (experimental): finds a strong transmitter nearby; <kbd>OK</kbd> tunes to it.
 - **VOR ident**: the VORs nearest you with distance and bearing; <kbd>OK</kbd> tunes one and checks its Morse identifier, with your radial worked out from the GPS; <kbd>&#35;</kbd> sends the compass there. Without a GPS position: tune a VOR (108-118 MHz) and its identifier shows.
-- **Find channel**, **Reference** (phonetic alphabet, Q codes, band plans, tones), **Flashlight** (any key ends it).
+- **Find channel**, **Reference** (phonetic alphabet, Q codes, band plans, tones), **Flashlight** (<kbd>P1</kbd> and <kbd>P2</kbd> change white, red, green, amber and blue; any other key ends it). The colour stays until the radio is off, and the APRS+ themes do not change it.
 - **Save VFO**: the VFO frequency into Memories ("In Memories as ch N").
 - **Clone to radio**: this radio's settings and channels to another WaveX DM-32 over a radio-to-radio cable.
 - **Radio check**: what the radio's chips report, for a bug report. WIRES-X, Reflectors and DMR check are in DIGITAL. **DMR check**: what the DMR modem received and sent, for a DMR bug report (a photo of it tells a lot). **About WaveX**.

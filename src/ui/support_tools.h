@@ -26,6 +26,7 @@ void net_draw(int full);
 void net_key(int key);
 void net_view_refresh(void);
 void light_draw(void);
+void light_step(int d);
 
 void smeter_draw(int full);
 void smeter_key(int key);
