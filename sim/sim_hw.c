@@ -139,7 +139,11 @@ int c7_dcs_tail(void) { return 0; }
 int rf_tx_tail(void) { return 0; }
 void rf_sub_peek(void) {}
 uint8_t cal_sub_level(int dcs) { return (uint8_t)(dcs ? 0x2A : 0x42); }
-void c7_tone(uint32_t hz) {}
+int ui_led_mode(void);
+static int sim_led; int sim_led_pkt[2];	// tests: packets sent with the red LED on, and with it off
+void led_tx(int on) { sim_led = on && ui_led_mode() != 0; }	// (main.c's)
+int sim_led_on(void) { return sim_led; }
+void c7_tone(uint32_t hz) { if (hz && sim_tx) sim_led_pkt[!sim_led]++; }
 void c7_tone_freq(uint32_t hz) {}
 // the channel area (1.1) is kept in memory, so editing channels works in the simulators
 static unsigned char sim_ch[0x30000]; static int sim_ch_init;

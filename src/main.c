@@ -134,15 +134,20 @@ static void panel_update_backlight(front_panel_t *panel, int key, uint32_t ms)
 	}
 }
 
+static int g_on, r_on;			// the LED's parts as last set
+static void led_put(int g, int r)
+{
+	if (r != r_on) { r_on = r; pin_out(PIN_LED_RED, r); }
+	if (g != g_on) { g_on = g; pin_out(PIN_LED_GREEN, g); }
+}
+void led_tx(int on) { led_put(0, on && ui_led_mode() != LED_OFF); }	// (led.h)
 static void panel_update_leds(const front_panel_t *panel, uint32_t ms)
 {
-	static int g_on, r_on;
 	int f = ui_led_flags(), g, r;
 	led_in_t in = { (uint8_t)ui_led_mode(), rv.tx, rv.rx, rv.blocked, (uint8_t)(f & 1), (uint8_t)((f >> 1) & 1), (uint8_t)radio_scanning(),
 		(uint8_t)(rv.battery_mv && rv.battery < 15), (uint8_t)panel->lit };
 	led_step(&in, ms, &g, &r);
-	if (r != r_on) { r_on = r; pin_out(PIN_LED_RED, r); }
-	if (g != g_on) { g_on = g; pin_out(PIN_LED_GREEN, g); }
+	led_put(g, r);
 }
 
 static void panel_dispatch_key(front_panel_t *panel, int key, uint32_t ms)

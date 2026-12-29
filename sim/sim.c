@@ -9,6 +9,7 @@
 #include <stdlib.h>
 #include "../src/gfx.h"
 #include "../src/ui.h"
+#include "../src/ui/preferences.h"
 #include "../src/gps.h"
 #include "../src/tonefind.h"
 #include "../src/fmath.h"
@@ -298,6 +299,10 @@ int main(int argc, char **argv)
 			}
 			if (!strcmp(t, "fmtx")) { extern int sim_fm_keys; printf("%d|", sim_fm_keys); sim_fm_keys = 0; continue; }
 			if (!strcmp(t, "autotx")) { extern int sim_dmr_keys, sim_dmr_pos; printf("%d/%d|", sim_dmr_keys, sim_dmr_pos); sim_dmr_keys = sim_dmr_pos = 0; continue; }
+			// tests: "pktled": packets sent with the red LED on / off, and the LED now; "ledmode:0": Settings > LED; "kissraw": a frame from the PC
+			if (!strcmp(t, "pktled")) { extern int sim_led_pkt[2]; int sim_led_on(void); printf("%d/%d,%d|", sim_led_pkt[0], sim_led_pkt[1], sim_led_on()); sim_led_pkt[0] = sim_led_pkt[1] = 0; continue; }
+			if (!strncmp(t, "ledmode:", 8)) { ui_setting(SET_LED)->v = atoi(t + 8); continue; }
+			if (!strcmp(t, "kissraw")) { static uint8_t f[80]; int n = ax25_from_tnc2("N0CALL-9>APZWVX:>test", f, sizeof f); printf("%d|", radio_kiss_raw(f, n)); continue; }
 			if (!strcmp(t, "txst")) { printf("%d|", rv.tx); continue; }	// 1.5: tests: transmitting (1) or not
 			if (!strncmp(t, "vox:", 4)) {	// 1.5: tests: the mic level VOX reads (ADC channel 1), vox:<level>:<ms>, 10 ms ticks
 				extern int sim_mic_adc; sim_mic_adc = atoi(t + 4); const char *c = strchr(t + 4, ':');

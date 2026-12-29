@@ -27,3 +27,6 @@ typedef struct {
 //   battery low   a short red blink every 5 s (screen dim)
 //   idle          a short green blink every 5 s (screen dim)
 void led_step(const led_in_t *in, uint32_t dt, int *green, int *red);
+// main.c: red while a packet goes out (APRS, a beacon, KISS). Those hold the main loop until they are sent, so led_step
+// never saw them and the LED stayed dark. Off with LED Off; the main loop's next tick sets the LED as usual again
+void led_tx(int on);

@@ -3,6 +3,7 @@
 // APRS changes (beacons and timers to aprs.c): Copyright (C) 2026 Manuel - EA7JRS
 #include "radio.h"
 #include "boot.h"
+#include "led.h"
 #include "m17.h"
 #include "dstar.h"
 #include "t3.h"
@@ -2037,6 +2038,21 @@ const char *radio_beacon(void)
 	if (w[0] == 'B' || w[0] == 'P') { beacon_ok_ms = 0; beacon_dmr = w[0] == 'P'; }	// "Beacon sent", "Position sent over DMR"
 	return w;
 }
+// The carrier for a packet (a beacon, an APRS frame, KISS), the red LED on with it: the caller sends it in one go
+static int pkt_key(uint32_t hz, int wide, int pw)
+{
+	if (!rf_tx_on(hz, wide, pw, 0, 0)) return 0;
+	led_tx(1);
+	delay_ms(150);
+	return 1;
+}
+static void pkt_unkey(void)
+{
+	delay_ms(30);
+	rf_tx_off();
+	led_tx(0);
+	tune();
+}
 static const char *beacon_go(void)
 {
 	if (txing) return "Transmitting";
@@ -2051,12 +2067,9 @@ static const char *beacon_go(void)
 	}
 	if ((rf.open || aprs_rx_busy) && rf.hz == aprs_freq) return "Channel busy";	// (1.5: a packet coming in, heard or not)
 	if (!radio_duty_ok()) return radio_tx_why();		// 1.5 (PR #86)
-	if (!rf_tx_on(aprs_freq, 1, power, 0, 0)) return rf_tx_why(aprs_freq, 0);
-	delay_ms(150);
+	if (!pkt_key(aprs_freq, 1, power)) return rf_tx_why(aprs_freq, 0);
 	aprs_beacon_now();		// APRS+: the format, symbol, comment and FEC from the APRS app's Setup
-	delay_ms(30);
-	rf_tx_off();
-	tune();
+	pkt_unkey();
 	return "Beacon sent";
 }
 
@@ -2144,24 +2157,18 @@ int radio_kiss_raw(const uint8_t *f, int n)
 	// radio sends without PTT, as radio_aprs_raw)
 	if (vfo ? vfo_ssb || vfo_am : !zone_chan(zone, idx)->tx || zone_chan(zone, idx)->am) return 0;
 	if (!radio_duty_ok()) return 0;
-	if (!rf_tx_on(radio_tx_hz(), radio_wide(), power_now(), 0, 0)) return 0;
-	delay_ms(150);
+	if (!pkt_key(radio_tx_hz(), radio_wide(), power_now())) return 0;
 	int ok = aprs_send_raw(f, n);
-	delay_ms(30);
-	rf_tx_off();
-	tune();
+	pkt_unkey();
 	return ok;
 }
 int radio_aprs_raw(const uint8_t *f, int n)	// a frame on the APRS frequency: KISS from the PC, and (APRS+) the APRS app's
 {
 	if (txing || digital_now() || ((rf.open || aprs_rx_busy) && rf.hz == aprs_freq)) return 0;
 	if (!radio_duty_ok()) return 0;				// 1.5 (PR #86)
-	if (!rf_tx_on(aprs_freq, 1, power, 0, 0)) return 0;
-	delay_ms(150);
+	if (!pkt_key(aprs_freq, 1, power)) return 0;
 	int ok = aprs_send_raw(f, n);
-	delay_ms(30);
-	rf_tx_off();
-	tune();
+	pkt_unkey();
 	return ok;
 }
 
