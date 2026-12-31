@@ -34,6 +34,13 @@ void inbox_add(int type, const char *from, const char *text)
 }
 int inbox_unread(void) { int n = 0; for (int i = 0; i < ninbox; i++) n += inbox[i].unread; return n; }
 void inbox_read(int i) { if (i >= 0 && i < ninbox) inbox[i].unread = 0; }
+void inbox_delete(int i)
+{
+	if (i < 0 || i >= ninbox) return;
+	memmove(&inbox[i], &inbox[i + 1], sizeof inbox[0] * (size_t)(ninbox - 1 - i));
+	ninbox--;
+}
+void inbox_clear(void) { ninbox = 0; }
 const char *inbox_type_name(int type)
 {
 	static const char *const n[IN_NTYPES] = { "APRS", "POCSAG", "FLEX", "DMR", "WaveX", "D-STAR", "M17" };

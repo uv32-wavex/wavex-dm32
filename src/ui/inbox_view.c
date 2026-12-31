@@ -25,14 +25,17 @@
 static int inb_view = -1;		// the message shown whole, or -1 the list
 static uint32_t inbox_drawn_seq;	// inbox_seq when MESSAGES or the Inbox was drawn (the tick draws them again only for a new one)
 static uint8_t msg_from;		// an app opened from MESSAGES: Back goes back there
-#define NMSGAPPS 5
+static uint8_t inb_sure;		// clearing asked once: again does it
+#define NMSGAPPS 6
+#define MSG_CLEAR (NMSGAPPS - 1)	// not an app: empties the Inbox, OK twice
 static const struct { const char *name, *what; uint8_t app; } msg_apps[NMSGAPPS] = {
 	{ "Chats", "DMR, by person or talk group", A_CHATS },
 	{ "Inbox", "Everything received, newest first", A_INBOX }, { "APRS messages", "To you, and bulletins", A_APRS },
-	{ "Pager", "POCSAG and FLEX pages", A_PAGER }, { "Text", "DMR and WaveX texts", A_TEXT } };
+	{ "Pager", "POCSAG and FLEX pages", A_PAGER }, { "Text", "DMR and WaveX texts", A_TEXT }, { "Clear inbox", "Deletes everything in the Inbox", A_NONE } };
 static void msg_row(int i, char *a, char *b)
 {
-	char *p = put_s(a, msg_apps[i].name); put_s(b, ">");
+	char *p = put_s(a, i == MSG_CLEAR && inb_sure ? "OK again: clear" : msg_apps[i].name); put_s(b, ">");
+	if (i == MSG_CLEAR) { put_u(b, (uint32_t)ninbox, 1, ' '); return; }
 	int u = msg_apps[i].app == A_INBOX ? inbox_unread() : msg_apps[i].app == A_CHATS ? chats_unread() : 0;
 	if (u) { p = put_s(p, "  ("); p = put_u(p, (uint32_t)u, 1, ' '); put_s(p, " new)"); }
 }
@@ -100,7 +103,7 @@ void inbox_draw(int full)
 		for (int k = 0; k < n; k++) gfx_text(&f_small, 16, 100 + 26 * k, ln[k], C_TEXT, C_CARD);
 		p = put_u(t, (uint32_t)(inb_view + 1), 1, ' '); p = put_s(p, " of "); put_u(p, (uint32_t)ninbox, 1, ' ');
 		gfx_text_c(&f_tiny, SAFE_W / 2, 222, t, C_DIM, C_CARD);
-		gfx_text_c(&f_tiny, SAFE_W / 2, 270, m->type == IN_DSTAR || m->type == IN_M17 ? "#: home   Back: list" : "#: open in its app   Back: list", C_DIM, C_BG);
+		gfx_text_c(&f_tiny, SAFE_W / 2, 270, m->type == IN_DSTAR || m->type == IN_M17 ? "#: home   *: delete" : "#: open in app   *: delete", C_DIM, C_BG);
 		return;
 	}
 	inb_view = -1;
@@ -114,13 +117,14 @@ void inbox_draw(int full)
 	int u = inbox_unread();
 	p = put_s(t, "Inbox"); if (u) { p = put_s(p, "  "); p = put_u(p, (uint32_t)u, 1, ' '); put_s(p, " new"); }
 	if (full && !ui_app_repainting()) gfx_fill(0, 0, SAFE_W, SAFE_H, C_BG);
-	list_draw(ui_screen_list(), t, "OK: the whole message");	// 1.6: each row shows its kind and time
+	list_draw(ui_screen_list(), t, inb_sure ? "# again: delete all" : "OK: open   #: clear all");	// 1.6: each row shows its kind and time
 	(void)full;
 }
 void inbox_key(int k)
 {
 	if (inb_view >= 0) {
 		if (k == K_UP || k == K_DOWN) { int n = inb_view + (k == K_DOWN ? 1 : -1); if (n >= 0 && n < ninbox) { inb_view = n; inbox_draw(1); } return; }
+		if (k == K_STAR) { inbox_delete(inb_view); inb_view = -1; ui_screen_list()->row = 0; inbox_draw(1); return; }
 		if (k == K_HASH) {
 			int ty = inbox[inb_view].type, was = inb_view; inb_view = -1;
 			if (ty == IN_APRS) { open_app(A_APRS); msg_from = 1; aprs_open_msgs(); }
@@ -132,6 +136,11 @@ void inbox_key(int k)
 		return;
 	}
 	if (!ninbox) return;
+	if (k == K_HASH) {
+		if (inb_sure) { inbox_clear(); ui_screen_list()->row = 0; }
+		inb_sure = !inb_sure; inbox_draw(1); return;
+	}
+	if (inb_sure) { inb_sure = 0; inbox_draw(0); }
 	if (k == K_UP || k == K_DOWN) { list_key(ui_screen_list(), k); return; }	// (list_key draws the rows it changes: no blink)
 	if (k == K_OK) { inb_view = ui_screen_list()->selected; inbox_draw(1); }
 }
@@ -147,12 +156,17 @@ void msgs_back(ui_app_t app)	// back to MESSAGES, on that app's row
 	int i = 0; while (i < NMSGAPPS - 1 && msg_apps[i].app != app) i++;
 	open_app(A_MSGS); list_set(ui_screen_list(), NMSGAPPS, i, msg_row); msgs_draw();
 }
-int inbox_back(void) { if (inb_view < 0) return 0; inb_view = -1; ui_screen_list()->row = 0; inbox_draw(1); return 1; }
+int inbox_back(void) { inb_sure = 0; if (inb_view < 0) return 0; inb_view = -1; ui_screen_list()->row = 0; inbox_draw(1); return 1; }
 
 void msgs_key(int k)
 {
+	if (k == K_OK && ui_screen_list()->selected == MSG_CLEAR) {
+		if (inb_sure) inbox_clear();
+		inb_sure = !inb_sure && ninbox; msgs_draw(); return;
+	}
+	if (inb_sure) { inb_sure = 0; msgs_draw(); }
 	if (k == K_UP || k == K_DOWN) { if (list_key(ui_screen_list(), k)) list_hint(ui_screen_list(), msg_apps[ui_screen_list()->selected < NMSGAPPS ? ui_screen_list()->selected : 0].what); return; }	// (only the rows and the line under them)
-	if (k == K_OK || (k >= K_1 && k <= K_5)) { int i = k == K_OK ? ui_screen_list()->selected : k - K_1; if (i < NMSGAPPS) msgs_open(i); }
+	if (k == K_OK || (k >= K_1 && k <= K_5)) { int i = k == K_OK ? ui_screen_list()->selected : k - K_1; if (i < MSG_CLEAR) msgs_open(i); }
 	return;
 }
 

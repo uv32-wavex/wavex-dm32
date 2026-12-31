@@ -17,5 +17,7 @@ extern uint32_t inbox_seq;		// counts every message added
 void inbox_add(int type, const char *from, const char *text);
 int inbox_unread(void);
 void inbox_read(int i);			// shown: no longer new
+void inbox_delete(int i);		// that one
+void inbox_clear(void);			// all of them
 const char *inbox_type_name(int type);	// "APRS", "POCSAG"...
 void inbox_clock(int hour, int minute, uint32_t minutes);	// the UI publishes the radio's clock for stamps and the ten-minute check

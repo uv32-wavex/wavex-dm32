@@ -29,6 +29,10 @@ int main(void)
 	inbox_add(IN_APRS, "X", "\x01" "bad\x7f" "chars");
 	check("only printable characters", !strcmp(inbox[0].text, " bad chars"));
 	check("type names", !strcmp(inbox_type_name(IN_FLEX), "FLEX") && !strcmp(inbox_type_name(IN_WAVEX), "WaveX"));
+	inbox_clear(); inbox_add(IN_APRS, "A", "one"); inbox_add(IN_APRS, "B", "two"); inbox_add(IN_APRS, "C", "three");
+	inbox_delete(1); check("one deleted, the rest in order", ninbox == 2 && !strcmp(inbox[0].from, "C") && !strcmp(inbox[1].from, "A"));
+	inbox_delete(5); check("a row that is not there: nothing", ninbox == 2);
+	inbox_clear(); check("all cleared", !ninbox && !inbox_unread());
 	printf("inbox_test: %s\n", fails ? "FAILED" : "all passed");
 	return fails != 0;
 }
