@@ -365,7 +365,7 @@ int radio_share_position_sim;
 const char *port_clone(void) { return "No radio on the cable"; }
 void rf_trim_ppm(int p) { (void)p; }
 char dmr_offer[64]; uint32_t dmr_offer_from, dmr_offer_seq;
-void backlight_set(int a, int b, int c) {} void backlight_full(void) {} void backlight_hard_off(void) {}
+int sim_dark; void backlight_set(int a, int b, int c) { sim_dark = c; } void backlight_full(void) {} void backlight_hard_off(void) {}
 void ui_refresh_sim(void) {}
 void port_nmea(char c) { (void)c; }
 void ysftx_wx(const ysftx_cfg_t *c, const uint8_t *u, int len) { (void)c; (void)u; (void)len; } int ysftx_wx_unit(int cmd, uint32_t r, uint8_t s, uint8_t o[20]) { (void)r; (void)s; (void)o; return cmd >= 1 && cmd <= 3; }

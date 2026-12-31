@@ -68,7 +68,7 @@ static const char *const v_btrim[] = { "0", "+0.1 V", "+0.2 V", "+0.3 V", "-0.3 
 static const char *const v_sk2[] = { "FM radio", "Flashlight", "Monitor", "Scan", "Call app", "S-meter", "Roam now" };
 static const char *const v_trim[] = { "0", "+1 ppm", "+2 ppm", "+3 ppm", "+4 ppm", "+5 ppm", "-5 ppm", "-4 ppm", "-3 ppm", "-2 ppm", "-1 ppm" };
 static const char *const v_bright[] = { "100%", "75%", "50%", "25%" };
-static const char *const v_dimmode[] = { "Dim", "Dim + signal", "Dark" };
+static const char *const v_dimmode[] = { "Dim", "Dim + signal", "Dark", "Dark + signal" };	// (#281: the last one, added at the end: the choice is saved by number)
 const char *const v_callch[] = { "441.000", "446.075", "446.500", "433.450" };
 static const char *const v_scanall[] = { "This zone", "My zones", "All zones" };	// 1.3: three (1 was "All zones": your zones)
 static const char *const v_sleep[] = { "Off", "15 min", "30 min", "1 h", "2 h" };	// 1.7: hours as Auto off writes them
@@ -209,7 +209,7 @@ static setting_t settings[NSET] = {
 	[SET_ENDBEEP] = { "End beep", IC_FM, C_GREEN, 2, v_onoff, 0 },
 	[SET_BEEPLVL] = { "Beep level", IC_FM, C_PINK, 3, v_beeplvl, 0 },	// (GitHub bug 33)
 	[SET_BRIGHT] = { "Brightness", IC_WEATHER, C_ORANGE, 4, v_bright, 0 },
-	[SET_DIM] = { "When idle", IC_WEATHER, C_GRAY, 3, v_dimmode, 0 },
+	[SET_DIM] = { "When idle", IC_WEATHER, C_GRAY, 4, v_dimmode, 0 },
 	[SET_SK2] = { "SK2 key", IC_RADIO, C_BLUE, 7, v_sk2, 0 },
 	[SET_SCANALL] = { "Scan", IC_SCAN, C_RED, 3, v_scanall, 0 },
 	[SET_PRIOW] = { "Priority ch.", IC_SCAN, C_ORANGE, 2, v_onoff, 0 },
@@ -351,7 +351,8 @@ ui_preference_effect_t ui_preferences_apply(int i, int restoring)	// a row's val
 	case SET_SHAREPOS: radio_set_c4fm_gps(v); break;	// EA7JRS: our position in C4FM too, and (PR #113) in M17's LSF
 	case SET_SLEEP: sleep11_set(v); if (v && !restoring) ui_toast("Sleep timer on"); break;
 	case SET_WDOG: if (!restoring) { if (v) wd_start(); else wd_stop(); } break;
-	case SET_BRIGHT: case SET_DIM: { static const uint8_t lv[] = { 100, 75, 50, 25 }; backlight_set(lv[settings[SET_BRIGHT].v % 4], 6, settings[SET_DIM].v == 2); backlight(1); break; }
+	// (Dim: 15 %, under the lowest brightness. At 6 % a radio's screen looked switched off, the same as Dark)
+	case SET_BRIGHT: case SET_DIM: { static const uint8_t lv[] = { 100, 75, 50, 25 }; backlight_set(lv[settings[SET_BRIGHT].v % 4], 15, settings[SET_DIM].v >= 2); backlight(1); break; }
 	case SET_TRIM: rf_trim_tenths(trim_tenths()); break;	// 1.5 (#67): in 0.1 ppm
 	case SET_WIDERX: rf_wide_rx(v); if (!restoring && v) ui_toast("Up to 1300 MHz, receive only"); break;
 	case SET_TONE: if (v || !settings[SET_DCS].v) radio_set_tone(ctcss[v]); break;
@@ -461,7 +462,7 @@ void settings_restore(void)	// at power-on: the saved values (if any) to every r
 #endif
 	for (int i = 0; i < NSET; i++) if (i != SET_GPS) ui_preferences_apply(i, 1);
 }
-int ui_wake_on_signal(void) { return settings[SET_DIM].v == 1; }
+int ui_wake_on_signal(void) { return settings[SET_DIM].v & 1; }
 int ui_led_mode(void) { return settings[SET_LED].v; }
 uint32_t ui_backlight_ms(void) { static const uint32_t ms[] = { 10000, 30000, 60000, 300000, 0 }; return ms[settings[SET_LIGHT].v]; }
 int ui_watchdog_on(void) { return settings[SET_WDOG].v; }

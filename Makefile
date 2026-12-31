@@ -107,6 +107,9 @@ test: sim
 	./build/dstar_gw_test
 	gcc -O2 -Wall -Wextra -Isrc -o build/led_test tests/led_test.c src/led.c
 	./build/led_test
+	# #281: the screen's sleep, and a signal waking it once
+	gcc -O2 -Wall -Wextra -Isrc -o build/idle_test tests/idle_test.c
+	./build/idle_test
 	gcc -O2 -Wall -Wextra -Isrc -o build/sats_test tests/sats_test.c src/sats.c src/sgp4.c -lm
 	./build/sats_test
 	gcc -O2 -Wall -Wextra -Isrc -o build/tonefind_test tests/tonefind_test.c src/tonefind.c -lm
@@ -169,6 +172,7 @@ test: sim
 	sh tests/aprsf_test.sh
 	sh tests/dmrroute_test.sh
 	sh tests/beeplvl_test.sh
+	sh tests/idle_test.sh
 	sh tests/notes_test.sh
 	sh tests/privcall_test.sh
 	sh tests/scan_test.sh
