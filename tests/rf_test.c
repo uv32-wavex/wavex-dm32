@@ -383,6 +383,14 @@ int main(void)
 			rf_tune(151820000, 0, 0); READS(-75, 62); POLLS(3, 4);
 			char d[64]; sprintf(d, "quiet %d", rf.quiet); check("a scan finds the quiet reading of the 10 MHz", rf.quiet == -110, d);
 		}
+		{ // the level taken as the time limit runs out: one reading far too low, at any look of the tail, isn't learnt
+			int low = 0, worst = 0; for (int at = 0; at < 60; at++) {
+				start(0x4819); rf_tune(152337500, 0, 0); READS(-140, 55); POLLS(4, 50);
+				rf_tune(151820000, 0, 0); READS(-95, 5); POLLS(4, 50); int n = 0; while (rf.open && n < 3000) { READS(n == at ? -156 : -104, 60); rf_poll(4); n++; }
+				READS(-104, 60); POLLS(4, 30); low += rf.floor < -110;
+				READS(-85, 5); POLLS(4, 50); n = 0; READS(-104, 60); SHUTS(4, n); if (n > worst) worst = n; }
+			char d[64]; sprintf(d, "learnt %d times, %d ms", low, worst * 20); check("one reading of -156 as the time limit runs out isn't learnt: the next tail is short", !low && worst <= 13, d);
+		}
 		#undef POLLS
 		#undef SHUTS
 		#undef READS

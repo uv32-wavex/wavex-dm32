@@ -131,6 +131,7 @@ static uint16_t cur_tone;
 static uint8_t sq_empty;	// #259: polls, while open, that the noise has said the channel is empty
 static uint8_t sq_over;	// polls the noise has been over the threshold while open (the squelch tail)
 static int16_t sq_sta;	// #259: the level of the station that is on, while the noise reading says it is there; sinks 1 dB a poll. 0: none
+static int16_t sq_was[2];	// #259: the two levels read before this one
 static int16_t sq_pk;		// 1.7: the level while open, its peak falling 3 dB a poll (the squelch tail: a carrier that went)
 static int settle;		// readings to skip after a tune: the noise reading needs ~40 ms
 static int am_i = AM_TOP, am_hold;
@@ -554,13 +555,18 @@ void rf_poll(int sq)		// sq < 0: Monitor: open, whatever tone or code the channe
 	// it (an empty channel's noise dips there too)
 	// Nor when the level has dropped far under the station that was on: it has gone, whatever the channel's own noise
 	// reads. That needs nothing learnt. A channel not heard empty yet (busy ever since it was tuned) gets less room and
-	// half the time; when the time runs out, the level then is taken as the empty channel's, so it happens once
+	// half the time; when the time runs out, the level then is taken as the empty channel's, so it happens once (the
+	// highest of three readings, as low_learn: one alone can be far too low)
 	int lim = rf.floor ? SQ_EMPTY : SQ_EMPTY / 2, room = rf.floor ? 30 : 12;
 	if (!sq || !open_now) sq_sta = 0;
 	if (sq && noise < (open_now ? thr + 6 : thr)) sq_sta = (int16_t)(!sq_sta || dbm >= sq_sta ? dbm : sq_sta - 1);
 	if (!open_now || noise < 43) sq_empty = 0;
 	else if (noise < 43 + 6) sq_empty = sq_empty > 2 ? sq_empty - 2 : 0;
-	else if (sq_empty < SQ_EMPTY && ++sq_empty == lim) { sq_empty = SQ_EMPTY; if (!cur_am && !cur_ssb && !dmr_mode) floor_set(dbm); }
+	else if (sq_empty < SQ_EMPTY && ++sq_empty == lim) {
+		int top = sq_was[0] > sq_was[1] ? sq_was[0] : sq_was[1];
+		sq_empty = SQ_EMPTY; if (!cur_am && !cur_ssb && !dmr_mode) floor_set(dbm > top ? dbm : top);
+	}
+	sq_was[1] = sq_was[0]; sq_was[0] = (int16_t)dbm;
 	if (sq && !cur_am && open_now && sq_empty < SQ_EMPTY && q0 && sq_sta && dbm >= sq_sta - room && dbm >= q0 + (rf.floor ? 4 : 6) + 2 * sq) want = 1;
 	if (cur_ssb) {			// SSB has no carrier: by the signal level, held 0.5 s through the pauses in speech
 		want = !sq || dbm >= -118 + 3 * sq;
