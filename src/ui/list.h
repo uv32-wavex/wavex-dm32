@@ -24,6 +24,7 @@ void list_set(ui_list_t *list, int n, int sel, ui_list_row_fn row);
 void list_tall(ui_list_t *list);
 void list_draw(ui_list_t *list, const char *title, const char *hint);
 void list_rows(ui_list_t *list);
+#define LIST_TIMER "\001"	// at the end of a row's value: a stopwatch (#284)
 void list_row(ui_list_t *list, int i);
 void list_hint(ui_list_t *list, const char *hint);
 int list_key(ui_list_t *list, int key);

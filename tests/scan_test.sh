@@ -14,9 +14,50 @@ check "my zones with nothing of yours: the zone you are in" "$(run "$P,x211=1" "
 check "all zones: the WaveX zone, the Memories, and round again" "$(run "$P,x211=2,$M" "quiet # $(steps 38)" | cut -d'|' -f31-)" "MARINE 16|AIR GUARD|M0|M5|M9|2M CALL|70CM CALL|APRS|"
 check "all zones, the WaveX zone hidden: not gone back into" "$(run "$P,x211=2,x227=1,$M" "quiet # $(steps 38)" | cut -d'|' -f31-)" "MARINE 16|AIR GUARD|M0|M5|M9|M0|M5|M9|"
 check "downwards: the last channel of the last zone first" "$(run "$P,x211=1,$M" "quiet # down who t:80 who t:80 who t:80 who")" "M9|M5|M0|M9|"
-check "* once: out until the radio is switched off; the others go on" "$(run "$P,x211=1,$M" "quiet # down who t:80 who * who t:80 who t:80 who")" "M9|M5|M0|M9|M0|"
-check "* twice: out for good (still out after the scan is stopped and started)" "$(run "$P,x211=1,$M" "quiet # down who t:80 who * * # # who t:80 who t:80 who t:80 who")" "M9|M5|M0|M9|M0|M9|"
+S5="quiet # down who t:80 who"; R="down who t:80 who t:80 who t:80 who"
+check "* once: the skipped one stays on the screen 3 s, then the others go on" "$(run "$P,x211=1,$M" "quiet # down who t:80 who * who t:2900 who t:120 who t:80 who t:80 who")" "M9|M5|M5|M5|M0|M9|M0|"
+check "* twice: out for good (still out after the scan is stopped and started, which goes on past it)" "$(run "$P,x211=1,$M" "quiet # down who t:80 who * * # who # who t:80 who t:80 who t:80 who")" "M9|M5|M5|M0|M9|M0|M9|"
+check "* twice: the S shows on it, for 1.5 s, then on" "$(run "$P,x211=1,$M" "$S5 * skipmark t:2000 * skipmark t:1400 skipmark t:120 skipmark")" "M9|M5|M5:timer|M5:S|M5:S|M0:-|"
+check "Up while it is shown: on at once; * then skips the new one, not the old for good" "$(run "$P,x211=1,$M" "$S5 * down who * skips")" "M9|M5|M0|M0=now M5=now M9 |"
+check "a signal on the skipped one doesn't hold the scan or light RX" "$(run "$P,x211=1,$M" "$S5 st:0,446000000,-60 t:200 onair * t:1000 who onair t:2020 who")" "M9|M5|rx=1|M5|rx=0|M0|"
 check "4 in the channel list puts a NOAA channel back in" "$(run "$P" "quiet open:5 down down down down 4 back back back # who $(steps 5)")" "2M CALL|70CM CALL|APRS|ISS VOICE|NOAA 1|GMRS 1|"
+# #284: a channel skipped with * shows in the channel list ("skips": =now until power-off, =out for good); 4 there
+# steps through: until power-off, for good, back in (from * twice, both at once).
+check "* once: marked as out for now" "$(run "$P,x211=1,$M" "$S5 * # skips")" "M9|M5|M0 M5=now M9 |"
+check "* twice: for good too" "$(run "$P,x211=1,$M" "$S5 * * # skips")" "M9|M5|M0 M5=out=now M9 |"
+check "4 twice puts one skipped for now back (through for good), and the scan stops there again" "$(run "$P,x211=1,$M" "$S5 * # t:4000 open:5 4 4 skips back back back # $R")" "M9|M5|M0 M5 M9 |M0|M9|M5|M0|"
+check "4 puts one skipped with * twice back in the scan" "$(run "$P,x211=1,$M" "$S5 * * # t:4000 open:5 4 skips back back back # $R")" "M9|M5|M0 M5 M9 |M0|M9|M5|M0|"
+check "4 steps through: until power-off, for good, back in" "$(run "$P,x211=1,$M" "$S5 # t:4000 open:5 4 skips 4 skips 4 skips 4 skips")" "M9|M5|M0 M5=now M9 |M0 M5=out M9 |M0 M5 M9 |M0 M5=now M9 |"
+check "two channels on one frequency: both marked; for good is the one alone; then both back" "$(run "$P,x211=1,m0=146520000,m5=446000000,m7=446000000" "quiet # down who * # skips t:4000 open:5 4 skips 4 skips")" "M7|M0 M5=now M7=now |M0 M5 M7=out |M0 M5 M7 |"
+# the home screen says so too, on the channel itself: a stopwatch for now, S for good
+check "home: no mark, then the stopwatch on the skipped one only" "$(run "$P,x211=1,$M" "$S5 * # t:100 skipmark up skipmark up skipmark")" "M9|M5|M5:timer|M9:-|M0:-|"
+check "home: S for one out for good" "$(run "$P,x211=1,$M" "$S5 * * # t:100 skipmark")" "M9|M5|M5:S|"
+check "home: the mark goes when 4 puts it back" "$(run "$P,x211=1,$M" "$S5 * # t:4000 open:5 4 4 back back back skipmark")" "M9|M5|M5:-|"
+check "home: none on the VFO" "$(run "$P,$M" "vfo:146520000 skipmark" | sed 's/^[^:]*//')" ":-|"
+# the lower home card while scanning (scancard: last heard / its Hz / skipped for good + until power-off): the other side isn't listened to then
+H="$P,x211=1,$M"; ON="st:0,446000000,-60 zone:1 t:4000"
+check "scan card: nothing heard yet" "$(run "$H" "quiet zone:1 t:4000 # t:1000 scancard")" "/0/0+0|"
+check "scan card: the last channel heard stays as the scan goes on, and * counts" "$(run "$H" "quiet $ON # t:2000 scancard quiet t:4000 who scancard * t:4000 scancard")" "M5/446000000/0+0|M9|M5/446000000/0+0|M5/446000000/0+1|"
+check "scan card: the VFO has no name, only its frequency" "$(run "$P" "quiet vfo:146500000 st:0,146500000,-60 # t:1000 scancard")" "/146500000/0+0|"
+check "scan card: all zones count the seven NOAA channels" "$(run "$P,x211=2,$M" "quiet zone:0 # t:1000 scancard")" "/0/7+0|"
+check "scan card: * twice moves it from until power-off to for good" "$(run "$H" "$S5 * t:200 scancard * t:200 scancard")" "M9|M5|/0/0+1|/0/1+0|"
+card() { run "$H" "$1" >/dev/null; dd if=/tmp/scan_test.rgb565 bs=480 skip=205 count=66 2>/dev/null | cksum; }
+C0=$(card "quiet zone:1 t:4000"); C1=$(card "quiet zone:1 t:4000 # t:120")
+check "scan card: up as the scan starts, side B back as it stops" "$([ "$C0" != "$C1" ] && echo up) $([ "$(card "quiet zone:1 t:4000 # t:3000")" = "$C1" ] && echo same) $([ "$(card "quiet zone:1 t:4000 # t:3000 # t:120")" = "$C0" ] && echo back)" "up same back"
+check "scan card: says so with dual watch waiting" "$([ "$(card "quiet open:213 ok open:-1 zone:1 t:4000 # t:3000")" != "$C1" ] && echo paused)" "paused"
+# 4 in a zone that can't keep a skip (Repeaters; the radio's old zones are the same): until power-off, and back
+python3 - /tmp/scan_test_rpt.bin <<'PY'
+import struct, sys
+def rec(n, hz):
+    r = bytearray(32); struct.pack_into('<II', r, 0, hz, hz + 5000000); struct.pack_into('<ii', r, 10, 4070000, -7400000); r[18:18 + len(n)] = n.encode(); r[31] = 1; return bytes(r)
+rs = [rec('N2AAA', 442100000), rec('N2BBB', 443200000)]
+h = bytearray(b'\xFF' * 4096); h[0:9] = b'WXRP' + struct.pack('<I', len(rs)) + b'\x20'
+open(sys.argv[1], 'wb').write(bytes(h) + b''.join(rs))
+PY
+export SIM_RPT=/tmp/scan_test_rpt.bin; Z="quiet open:4 down ok t:100 ok t:100 open:5 t:100"
+check "4 in Repeaters: skipped until power-off" "$(run "$P" "$Z 4 skips back back back skipmark")" "N2AAA=now N2BBB |N2AAA:timer|"
+check "4 again: back in" "$(run "$P" "$Z 4 4 skips")" "N2AAA N2BBB |"
+unset SIM_RPT
 # 1.5 (Discord: encrypted P25 traffic): a P25 call that turns out encrypted doesn't hold the scan; one in the clear does.
 # The VFO in P25 on a signal; "hz" prints its frequency (s: scanning); p25enc:<algorithm> as the call's sync gives it
 V="vfo:156000000 vfomode:3 quiet st:0,156000000,-60 t:500 # t:500 hz p25call:100 t:500 hz"

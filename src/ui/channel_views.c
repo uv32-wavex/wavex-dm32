@@ -34,6 +34,7 @@ static void ch_row(int i, char *a, char *b)
 	if (c->digital && gfx_text_w(&f_small, a) + gfx_text_w(&f_small, b) + gfx_text_w(&f_small, dtag[c->digital <= 8 ? c->digital : 5]) + 10 <= 188)
 		p = put_s(p, dtag[c->digital <= 8 ? c->digital : 5]);
 	if (radio_chan_skip(ch_zone, i)) put_s(p, "  skip");	// 1.3: left out of scans (4 changes it)
+	else if (radio_chan_skip_now(ch_zone, i)) put_s(p, LIST_TIMER);	// #284: out until power-off (* while scanning)
 }
 // 1.1.3: the zones the list shows (zmap): WaveX's own unless Settings hides it, Memories and Repeaters only with
 // channels in them (GitHub #18: the zones that come with WaveX should go), old radio zones unless hidden (radio.c)
@@ -83,8 +84,8 @@ void channels_draw(void)
 	if (ch_edit) { app_title("Rename"); gfx_round(CARD_X, 120, CARD_W, 40, 12, C_CARD, C_BG); gfx_text(&f_med, 16, 128, ch_name[0] ? ch_name : "", C_TEXT, C_CARD);
 		gfx_fill(16 + gfx_text_w(&f_med, ch_name) + 1, 130, 2, 20, C_BLUE);
 		gfx_text_c(&f_tiny, SAFE_W / 2, 180, "Letters on 2-9, 0 space", C_DIM, C_BG); gfx_text_c(&f_tiny, SAFE_W / 2, 196, "OK: save   Back: delete / leave", C_DIM, C_BG); return; }
-	list_draw(ui_screen_list(), ch_title, ch_zone == ZONE_MEM ? (ui_screen_list()->count ? (dmr_offer[0] ? "8: save the shared channel" : "OK: listen   *: delete   #: rename   0: share   4: scan skip") : "Tools > Save VFO adds channels")	// 1.7: the keys written out (two lines)
-		: zone_is_mine(ch_zone) ? (ui_screen_list()->count ? "OK: listen   #: edit   5: add   *: delete   2 8: move" : "5: add a channel here") : ch_zone == 0 ? "OK: listen   4: scan skip   1: find" : "OK: listen   P1 P2: zone   1: find");
+	list_draw(ui_screen_list(), ch_title, ch_zone == ZONE_MEM ? (ui_screen_list()->count ? (dmr_offer[0] ? "8: save the shared channel" : "OK: listen   *: delete   #: rename   0: share   4: skip") : "Tools > Save VFO adds channels")	// 1.7: the keys written out (two lines)
+		: zone_is_mine(ch_zone) ? (ui_screen_list()->count ? "OK: listen   #: edit   5: add   4: skip   *: delete   2 8: move" : "5: add a channel here") : ch_zone == 0 ? "OK: listen   4: skip   1: find" : "OK: listen   4: skip   P1 P2: zone   1: find");
 	if (!ui_screen_list()->count) empty_card(IC_CHANNELS, C_GREEN, "No channels yet", ch_zone == ZONE_MEM ? "Tools > Save VFO keeps what you hear" : zone_is_mine(ch_zone) ? "5 adds the one the radio is on" : "This zone is empty");	// 1.7: it was a blank page
 }
 static int zdel_z = -1;		// 1.1.3: * twice deletes a zone of yours (the second within 3 s: del_ms)
@@ -530,10 +531,20 @@ static int channels_key11(int k)	// 1: handled
 		else { radio_set_prio(ch_zone, ui_screen_list()->selected); ui_toast(ui_setting(SET_PRIOW)->v ? "Priority channel set" : "Priority set: turn on Settings >\nScan & more > Priority ch."); }
 		return 1;
 	}
-	if (k == K_4 && ui_screen_list()->count) {		// 1.3: left out of scans for good, or back in
-		int on = !radio_chan_skip(ch_zone, ui_screen_list()->selected);
-		if (radio_chan_skip_set(ch_zone, ui_screen_list()->selected, on)) { list_row(ui_screen_list(), ui_screen_list()->selected); ui_toast(on ? "Left out of scans" : "Back in the scans"); }
-		else ui_toast("Yours, Memories and WaveX's channels only");
+	if (k == K_4 && ui_screen_list()->count) {
+		// #284: 4 steps through: in the scans, out until power-off (the stopwatch), out for good ("skip", 1.3), in again. A
+		// zone that can't keep it (the radio's old ones, Repeaters) has only the first two. Back in clears both: * twice
+		// sets both, and 4 undid only the lasting one ("Back in the scans", yet skipped until power-off)
+		int sel = ui_screen_list()->selected, good = radio_chan_skip(ch_zone, sel), now = radio_chan_skip_now(ch_zone, sel);
+		const char *say = "Back in the scans";
+		if (!good && !now) { radio_chan_skip_now_set(ch_zone, sel, 1); say = "Skipped until power-off"; }
+		else {
+			if (good) radio_chan_skip_set(ch_zone, sel, 0);
+			else if (radio_chan_skip_set(ch_zone, sel, 1)) say = "Left out of scans for good";
+			radio_chan_skip_now_set(ch_zone, sel, 0);
+		}
+		list_rows(ui_screen_list());		// (others on its frequency as well)
+		ui_toast(say);
 		return 1;
 	}
 	if (!mine) return 0;

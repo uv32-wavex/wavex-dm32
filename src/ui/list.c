@@ -14,11 +14,13 @@ void list_tall(ui_list_t *list)	// 1.6: the list just set shows messages: three 
 // 1.7: a row's name fits beside its value in the big size. The rows of a list are all in one size: the big one while
 // every row seen so far fits, then the small one for all of them until the list is opened again (it was chosen row by
 // row: in a zone's list "70CM CALL" stood smaller than "APRS" under it)
-static int list_fits_med(ui_list_t *list, const char *a, const char *b)
+static int list_fits_med(ui_list_t *list, const char *a, const char *b, int timer)
 {
-	int more = b[0] == '>' && !b[1], wb = more ? 6 : gfx_text_w(&f_small, b), tx = list->icon ? 14 + list->icon_width + 6 : 16;
+	int more = b[0] == '>' && !b[1], wb = (more ? 6 : gfx_text_w(&f_small, b)) + timer, tx = list->icon ? 14 + list->icon_width + 6 : 16;
 	return gfx_text_w(&f_med, a) + wb + 14 <= 204 - tx;
 }
+// #284: a value that ends in LIST_TIMER has a stopwatch after it, in orange
+static int cut_timer(char *b) { int n = (int)strlen(b); if (!n || b[n - 1] != LIST_TIMER[0]) return 0; b[n - 1] = 0; return TIMER_W + 6; }
 void list_row(ui_list_t *list, int i)
 {
 	int r = i - list->top;
@@ -49,10 +51,10 @@ void list_row(ui_list_t *list, int i)
 		return;
 	}
 	color_t nc = SEL_TX(i < 32 && (list->dimmed >> i & 1) ? C_DIM : C_TEXT, sel);
-	int more = b[0] == '>' && !b[1], wb = more ? 6 : gfx_text_w(&f_small, b), tx = 16;	// 1.5: ">" is the chevron
+	int timer = cut_timer(b), more = b[0] == '>' && !b[1], wb = (more ? 6 : gfx_text_w(&f_small, b)) + timer, tx = 16;	// 1.5: ">" is the chevron
 	int icon_top = (list_row_height(list) - list->icon_width) / 2;
 	if (list->icon) tx = 14 + list->icon_width + 6;
-	if (!list->small && !list_fits_med(list, a, b)) { list->small = 1; list_rows(list); return; }	// 1.7: the page in one size (list_rows)
+	if (!list->small && !list_fits_med(list, a, b, timer)) { list->small = 1; list_rows(list); return; }	// 1.7: the page in one size (list_rows)
 	int med = !list->small;
 	if (!med && gfx_text_w(&f_small, a) + wb + 10 > 204 - tx) fit_dots(&f_small, a, 204 - tx - wb - 10);	// 1.7: a name too long for its row ends in ".." (it ran into the value)
 	color_t right = sel ? C_SELTX : C_DIM;
@@ -62,6 +64,8 @@ void list_row(ui_list_t *list, int i)
 		menu_line(row, line, list_row_height(list), !r, last, sel);
 		gfx_text_row(row, 6, line, 208, items, more ? 1 : 2);
 		int arrow = line - (list_row_height(list) - 11) / 2;
+		int sign = line - (list_row_height(list) - TIMER_H) / 2;
+		if (timer && sign >= 0 && sign < TIMER_H) timer_row(row + 198 - TIMER_W, sign, C_ORANGE, bg);
 		if (more && arrow >= 0 && arrow < 11) chevron_row(row + 192, arrow, right, bg);
 		if (line == list_row_height(list) - 1 && !sel && !last && i + 1 != list->selected)
 			for (int px = 16; px < 206; px++) row[px - 6] = C_SEP;
@@ -78,7 +82,8 @@ void list_rows(ui_list_t *list)
 		for (int i = list->top; i < list->top + list_visible(list) && i < list->count; i++) {
 			char a[224], b[64]; a[0] = b[0] = 0;
 			list->row(i, a, b);
-			if (!list_fits_med(list, a, b)) { list->small = 1; break; }
+			int timer = cut_timer(b);
+			if (!list_fits_med(list, a, b, timer)) { list->small = 1; break; }
 		}
 	for (int i = list->top; i < list->top + list_visible(list) && i < list->count; i++) list_row(list, i);
 	if (list->count > list_visible(list)) scroll_bar(LIST_Y, list_visible(list) * list_row_height(list), list->top, list_visible(list), list->count);	// 1.7: how long the list is

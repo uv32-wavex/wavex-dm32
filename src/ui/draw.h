@@ -19,6 +19,9 @@ void empty_card(int icon, color_t color, const char *l1, const char *l2);
 int text_wrap(const char *text, char lines[3][52]);
 void scroll_bar(int y, int h, int top, int shown, int n);
 void chevron_row(color_t *row, int line, color_t fg, color_t bg);
+#define TIMER_W 13
+#define TIMER_H 14
+void timer_row(color_t *row, int line, color_t fg, color_t bg);	// a stopwatch: skipped by the scan until power-off (#284)
 void menu_line(color_t *row, int line, int height, int first, int last, int selected);
 void menu_separator(int y, int start, int visible);
 void settings_icon_line(color_t *row, int line, int icon, color_t col, color_t bg);

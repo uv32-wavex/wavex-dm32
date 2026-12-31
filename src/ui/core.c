@@ -107,7 +107,6 @@ static int theme_redraw;
 static void ui_key2(int k);
 
 
-static uint32_t skip_ms = 999999;	// 1.3: since * locked a channel out of the scan (* again within 3 s: for good)
 static void toast(const char *s);
 // What the LED's All setting shows (led.h): bit 1 an emergency (yours, one received until a key, a weather alert), bit 2
 // something unread (an APRS message, a text, a page: until its app is opened)
@@ -734,8 +733,9 @@ static void home_key(int k)
 	case K_BACK: if (rv.scan) { radio_scan(0); home_live(); } return;	// 1.7 (PR #180, EA7JRS): Back stops the scan where it is, as PTT does
 	case K_STAR:
 		if (rv.scan) {		// *: this one out until power-off; * again within 3 s: for good (1.3)
-			if (skip_ms < 3000) { skip_ms = 999999; toast(radio_scan_skip_last() ? "Left out of scans for good" : "Skipped until off only"); return; }
-			skip_ms = 0;
+			int sh = radio_scan_showing();	// #284: by what the screen shows, so * never acts on a channel gone by
+			if (sh == 2) return;
+			if (sh) { int ok = radio_scan_skip_last(); home_live(); toast(ok ? "Left out of scans for good" : "Skipped until off only"); return; }
 			radio_scan_lockout(); home_live(); toast("Skipped. * again: for good");
 			return;
 		}
@@ -886,7 +886,7 @@ void ui_tick_input_and_inbox(uint32_t ms)
 	nument_tick();
 	{ static uint8_t once; if (!once) { once = 1; if (saved.x[136] == 1) radio_dual(1); } }	// 1.3: dual watch as it was at power-off
 	msgs_publish_clock(ms);
-	keys11_tick(ms); dual_star_tick(ms, raw_key); gw_tick(ms); contacts_tick(ms); ssdv_tick(); ui_name_entry_tick(ms); channel_delete_elapsed(ms); trackapp_elapsed(ms); if (skip_ms < 999999) skip_ms += ms;
+	keys11_tick(ms); dual_star_tick(ms, raw_key); gw_tick(ms); contacts_tick(ms); ssdv_tick(); ui_name_entry_tick(ms); channel_delete_elapsed(ms); trackapp_elapsed(ms);
 	weather_tick(ms); weather_alert_tick(ms); sleep11_tick(ms); pass_alarm_tick(ms);
 }
 
@@ -1019,6 +1019,7 @@ typedef struct {
 
 static void receiver_display_update(ui_receiver_display_t *seen)
 {
+	if (screen == S_HOME && !home_entry.frequency[0] && !home_entry.channel[0] && !active_toast.remaining_ms) home_scan_refresh();
 	if (radio_changed()) {
 		if (screen == S_HOME && !home_entry.frequency[0] && !home_entry.channel[0]) {
 			if (rv.level != seen->level || rv.rx != seen->rx) { home_meter(); home_info(); home_name(); }

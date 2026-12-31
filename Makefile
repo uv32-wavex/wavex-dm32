@@ -172,6 +172,7 @@ test: sim
 	sh tests/notes_test.sh
 	sh tests/privcall_test.sh
 	sh tests/scan_test.sh
+	sh tests/toast_test.sh
 	sh tests/chmode_test.sh
 	sh tests/dual_test.sh
 	sh tests/flex_test.sh

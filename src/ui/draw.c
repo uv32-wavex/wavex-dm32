@@ -42,6 +42,14 @@ void chevron_row(color_t *row, int line, color_t fg, color_t bg)
 	static const uint32_t a[11] = { 0x150000, 0x5f6000, 0x0bf400, 0x01ce20, 0x002ec1, 0x0007f6, 0x002ec1, 0x01ce20, 0x0bf400, 0x5f6000, 0x150000 };
 	for (int k = 0; k < 6; k++) row[k] = gfx_blend(fg, bg, (a[line] >> (20 - 4 * k)) & 15);
 }
+void timer_row(color_t *row, int line, color_t fg, color_t bg)
+{
+	static const uint64_t a[TIMER_H] = {	// 13 pixels a row, 16 levels each
+		0x00006fff60000ull, 0x000026f620000ull, 0x0003aefea3000ull, 0x007fd979df700ull, 0x05f9015109f50ull,
+		0x0eb002f200be0ull, 0x5f3002f2003f5ull, 0x7f0002fa920f7ull, 0x7f000199920f7ull, 0x5f300000003f5ull,
+		0x0eb0000000be0ull, 0x05f9000009f50ull, 0x007fd979df700ull, 0x0003aefea3000ull };
+	for (int k = 0; k < TIMER_W; k++) row[k] = gfx_blend(fg, bg, (int)(a[line] >> (48 - 4 * k)) & 15);
+}
 void menu_line(color_t *row, int line, int height, int first, int last, int selected)
 {
 	int bottom = height - 1 - line;

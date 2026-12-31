@@ -6,6 +6,7 @@ typedef struct {
 	uint32_t remaining_ms;
 	uint8_t sequence;
 	color_t color;
+	int16_t y, w, h;	// the one showing (w 0: none, or the home screen's, always one size)
 	char text[80];
 } ui_toast_t;
 

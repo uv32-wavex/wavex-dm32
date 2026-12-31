@@ -1637,19 +1637,39 @@ static void scan_peek(void)
 #define NLOCK 32
 static uint32_t lock_hz[NLOCK]; static int nlock, scan_dir = 1;
 static int locked_out(uint32_t hz) { for (int i = 0; i < nlock; i++) if (lock_hz[i] == hz) return 1; return 0; }
+static int sk_z = -1, sk_i, sk_n[2], sk_one, skipped[2] = { -1, 0 };	// skip_count_step
+static void skip_recount(void) { sk_z = 0; sk_i = 0; sk_n[0] = sk_n[1] = 0; }
+static void lock_out(uint32_t hz) { skip_recount(); if (!locked_out(hz)) { if (nlock < NLOCK) lock_hz[nlock++] = hz; else lock_hz[NLOCK - 1] = hz; } }
 int radio_scan_lockouts(void) { return nlock; }
 static void scan_next(void);
-void radio_scan_skip(int dir) { if (!scanning) return; scan_dir = dir; scan_ms = 0; scan_heard = 0; scan_next(); }
+// #284: after * the scan stays on the channel just skipped, muted, for as long as * again means "for good": it went on at
+// once, and "Skipped" stood under the next channel's name
+static uint32_t scan_show; static int scan_asked;	// ms left there; * was pressed again
+static void scan_show_end(void) { if (scan_show) { scan_show = 0; rf_mute(hold); } }
+int radio_scan_showing(void) { return !scanning || !scan_show ? 0 : scan_asked ? 2 : 1; }
+void radio_scan_skip(int dir) { if (!scanning) return; scan_show_end(); scan_dir = dir; scan_ms = 0; scan_heard = 0; scan_next(); }
 static int lock_z = -1, lock_i;		// the channel * locked out last (-1: none, or the VFO)
-void radio_scan_lockout(void)		// this one out until power-off, and on to the next
+void radio_scan_lockout(void)		// this one out until power-off; on to the next in 3 s
 {
 	if (!scanning) return;
-	uint32_t hz = rx_now();
+	uint32_t hz = base_rx();		// (#284: the channel's own frequency, in reverse too: the channel list asks by it)
 	lock_z = vfo ? -1 : zone; lock_i = idx;
-	if (!locked_out(hz)) { if (nlock < NLOCK) lock_hz[nlock++] = hz; else lock_hz[NLOCK - 1] = hz; }
-	radio_scan_skip(scan_dir);
+	lock_out(hz);
+	scan_ms = 0; scan_heard = 0;
+	scan_peek();				// (its decoder off)
+	rf_mute(1); rv.rx = 0; rv.level = 0; changed = 1;
+	scan_show = 3000; scan_asked = 0;
 }
-void radio_scan_unlock_all(void) { nlock = 0; }
+void radio_scan_unlock_all(void) { nlock = 0; skip_recount(); }
+int radio_chan_skip_now(int z, int i) { return i >= 0 && i < zone_len(z) && locked_out(zone_chan(z, i)->rx); }
+void radio_chan_skip_now_set(int z, int i, int on)
+{
+	if (i < 0 || i >= zone_len(z)) return;
+	uint32_t hz = zone_chan(z, i)->rx;
+	if (on) { lock_out(hz); return; }
+	skip_recount();
+	for (int k = 0; k < nlock; k++) if (lock_hz[k] == hz) lock_hz[k--] = lock_hz[--nlock];
+}
 // 1.3: left out of scans for good. The WaveX zone's NOAA channels (4..10) start out that way: what is saved is the
 // difference from that start (saved.x[20..24], a bit a channel)
 static const uint8_t wx_skip0[5] = { 0xF0, 0x07, 0, 0, 0 };
@@ -1663,6 +1683,7 @@ int radio_chan_skip(int z, int i)
 }
 int radio_chan_skip_set(int z, int i, int on)
 {
+	skip_recount();
 	if (i < 0 || i >= zone_len(z)) return 0;
 	if (z == 0 && i < 40) {
 		if (radio_chan_skip(z, i) != (on != 0)) { saved.x[20 + (i >> 3)] ^= (uint8_t)(1u << (i & 7)); settings_dirty(); }
@@ -1676,26 +1697,68 @@ int radio_chan_skip_set(int z, int i, int on)
 	if (zone_is_mine(z)) { chan_t c = *zone_chan(z, i); if (c.skip == (on != 0)) return 1; c.skip = on != 0; return chans_set(zone_mine_index(z), i, &c); }
 	return 0;
 }
-int radio_scan_skip_last(void) { int z = lock_z; lock_z = -1; return z >= 0 && radio_chan_skip_set(z, lock_i, 1); }
+int radio_scan_skip_last(void) { int z = lock_z; lock_z = -1; scan_asked = 1; scan_show = 1500; return z >= 0 && radio_chan_skip_set(z, lock_i, 1); }
+// The home screen while scanning: the last channel the scan stopped on with something to hear, and how many it passes over
+static char last_name[17]; static uint32_t last_hz;	// (0: none yet)
+static void scan_last_set(void)
+{
+	const char *n = vfo ? "" : zone_chan(zone, idx)->name; uint32_t hz = base_rx();
+	if (hz == last_hz && !strcmp(n, last_name)) return;
+	strncpy(last_name, n, sizeof last_name - 1); last_hz = hz; changed = 1;
+}
+const char *radio_scan_last(uint32_t *hz) { *hz = last_hz; return last_name; }
+int radio_scan_skipped(int *now) { *now = skipped[1]; return skipped[0]; }
+static void vfo_band(uint32_t *lo, uint32_t *hi)	// what a VFO scan goes round
+{
+	if (vfo_hz < 136000000) { *lo = 108000000; *hi = 136000000; }
+	else if (vfo_hz < 174000000) { *lo = 136000000; *hi = 174000000; }
+	else if (vfo_hz < 400000000) { *lo = 174000000; *hi = 400000000; }
+	else if (vfo_hz < 480000000) { *lo = 400000000; *hi = 480000000; }
+	else { *lo = 480000000; *hi = rf_rx_max(); }
+}
+static int scan_ring(int z);
+static int scan_all, sk_key;
+static void skip_count_step(void)	// a few channels a tick: a channel of yours is a read of the flash, and there can be thousands
+{
+	int key = vfo ? -1 : scan_all ? -2 - scan_all : zone;	// (another zone or Scan setting on the way: counted again)
+	if (key != sk_key) { sk_key = key; skip_recount(); }
+	if (sk_z < 0) return;
+	int zc = 1;
+	if (vfo) { uint32_t lo, hi; vfo_band(&lo, &hi); for (int i = 0; i < nlock; i++) sk_n[1] += lock_hz[i] >= lo && lock_hz[i] < hi; sk_z = zc; }
+	else {
+		if (!sk_z && !sk_i) { sk_one = 1; for (int z = 0; scan_all && z < zone_count(); z++) if (scan_ring(z)) { sk_one = 0; break; } }	// (as scan_step_channel)
+		if (!sk_one) zc = zone_count();
+		for (int k = 0; k < 8 && sk_z < zc; k++) {
+			int z = sk_one ? zone : sk_z;
+			if (sk_i >= zone_len(z) || (!sk_one && !scan_ring(z))) { sk_z++; sk_i = 0; continue; }
+			if (radio_chan_skip(z, sk_i)) sk_n[0]++; else sk_n[1] += radio_chan_skip_now(z, sk_i);	// (as home_skip_mark)
+			sk_i++;
+		}
+	}
+	if (sk_z >= zc) { sk_z = -1; if (memcmp(skipped, sk_n, sizeof skipped)) { memcpy(skipped, sk_n, sizeof skipped); changed = 1; } }
+}
 static void scan_step_channel(void);
 static void scan_next(void)
 {
 	for (int tries = 0; tries < 2000; tries++) {	// past locked-out ones (a whole zone locked out: stops trying)
 	if (vfo) {
-		uint32_t lo, hi;
-		if (vfo_hz < 136000000) { lo = 108000000; hi = 136000000; }
-		else if (vfo_hz < 174000000) { lo = 136000000; hi = 174000000; }
-		else if (vfo_hz < 400000000) { lo = 174000000; hi = 400000000; }
-		else if (vfo_hz < 480000000) { lo = 400000000; hi = 480000000; }
-		else { lo = 480000000; hi = rf_rx_max(); }
+		uint32_t lo, hi; vfo_band(&lo, &hi);
 		vfo_hz = scan_dir > 0 ? vfo_hz + step_hz : vfo_hz - step_hz;
 		if (vfo_hz >= hi) vfo_hz = lo; else if (vfo_hz < lo) vfo_hz = hi - step_hz;
 	} else scan_step_channel();
-	if (!locked_out(rx_now()) && (vfo || !radio_chan_skip(zone, idx))) break;
+	if (!locked_out(base_rx()) && (vfo || !radio_chan_skip(zone, idx))) break;
 	}
 	scan_peek();
 }
-void radio_scan(int on) { scanning = on; scan_ms = 0; scan_heard = 0; if (on) scan_peek(); else tune(); }
+void radio_scan(int on)
+{
+	scan_show_end();
+	scanning = on; scan_ms = 0; scan_heard = 0;
+	if (on) { skipped[0] = -1; skipped[1] = 0; skip_recount(); }
+	if (!on) tune();
+	else if (locked_out(base_rx()) || (!vfo && radio_chan_skip(zone, idx))) scan_next();	// #284: not from a skipped one (the scan stopped while it was shown)
+	else scan_peek();
+}
 
 // ---- dual watch: a look at side B every 300 ms while A is quiet ----
 void radio_dual(int on) { if (!on) b_back(0); dual = on; b_peek = 0; dual_ms = 0; b_dry = 0; tune(); view(); }
@@ -2173,6 +2236,7 @@ int radio_aprs_raw(const uint8_t *f, int n)	// a frame on the APRS frequency: KI
 static int scan_digital(uint32_t ms, int call_on)
 {
 	if (!scanning || !scan_heard) return 0;
+	if (call_on) scan_last_set();
 	// 1.5 (Discord, Lucas): an encrypted P25 call (no keys here: muted, nothing to hear) doesn't hold the scan. The
 	// channel is looked at again on the next pass (the decoder starts over there): the next call may be in the clear
 	int enc = tap_mode == 3 && p25_encrypted();
@@ -2550,6 +2614,8 @@ void radio_tick(uint32_t ms)
 	acc += ms;
 	if (acc < 20) return;
 	uint32_t dt = acc; acc = 0;
+	if (scanning) skip_count_step();
+	if (scanning && scan_show) { if (scan_show > dt) scan_show -= dt; else radio_scan_skip(scan_dir); return; }	// (* : the skipped channel, shown)
 	if (!scanning && idle_extra(dt)) return;
 	rf_poll(mon ? -1 : b_peek ? side_sq(&sb) : sq_now());	// (a look at B: B's squelch) (1.3: Monitor is told apart from squelch 0: it opens past a tone or code too)
 	// 1.1.3: the meter shows S0 while the squelch is shut (as the UV-32 does), and takes off whatever this radio's
@@ -2571,8 +2637,8 @@ void radio_tick(uint32_t ms)
 		if (sig) {
 			if (!scan_heard) {
 				scan_heard = 1; scan_on_ms = 0; scan_dbm = rf.dbm - 12 < -125 ? -125 : rf.dbm - 12; tune();	// the channel as it is set (tone, decoder)
-				if (scan_mode == 2) { scanning = 0; view(); return; }	// Stop: the scan ends here
-			}
+				if (scan_mode == 2) { scan_last_set(); scanning = 0; view(); return; }	// Stop: the scan ends here
+			} else if (rf.open && !digital_now()) scan_last_set();	// (with the channel's own tone; a digital one: scan_digital)
 			scan_ms = 0;
 			if (scan_mode == 1 && (scan_on_ms += dt) >= 5000) { scan_heard = 0; scan_next(); }	// 5 s: on, signal or not
 			return;
@@ -2580,7 +2646,7 @@ void radio_tick(uint32_t ms)
 		scan_ms += dt;
 		if (prio_on && !vfo && !scan_heard && radio_prio(0, 0) && (prio_ms += dt) >= 2000) {	// a look at the priority channel
 			prio_ms = 0; rf_quick_tune(zone_chan(prio_z, prio_i)->rx); rf_peek_mute(zone_chan(prio_z, prio_i)->digital != 0); delay_ms(25); rf_poll(rv.sq);
-			if (rf.open) { zone = prio_z; idx = prio_i; scan_peek(); scan_heard = 1; scan_on_ms = 0; scan_dbm = rf.dbm - 12; tune(); why = "Priority channel"; changed = 1; return; }
+			if (rf.open) { zone = prio_z; idx = prio_i; scan_peek(); scan_heard = 1; scan_on_ms = 0; scan_dbm = rf.dbm - 12; tune(); skip_recount(); why = "Priority channel"; changed = 1; return; }
 			scan_peek();
 		}
 		if (scan_ms >= (scan_heard ? 3000u : 80u)) { scan_ms = 0; scan_heard = 0; scan_next(); }

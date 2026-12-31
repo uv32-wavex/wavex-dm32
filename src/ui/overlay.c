@@ -4,6 +4,19 @@
 #include "fonts.h"
 #include "mini.h"
 
+// A message is as wide as its text: over a wider or taller one still showing, what sticks out of that one is cleared
+// (only that, so nothing flashes)
+static void toast_place(ui_toast_t *t, int y, int w, int h)
+{
+	int x = SAFE_W / 2 - w / 2, ox = SAFE_W / 2 - t->w / 2, oe = ox + t->w, e = x + w, ob = t->y + t->h, b = y + h;
+	if (t->w) {
+		if (ox < x) gfx_fill(ox, t->y, x - ox, t->h, C_BG);
+		if (oe > e) gfx_fill(e, t->y, oe - e, t->h, C_BG);
+		if (t->y < y) gfx_fill(ox, t->y, t->w, y - t->y, C_BG);
+		if (ob > b) gfx_fill(ox, b, t->w, ob - b, C_BG);
+	}
+	t->y = (int16_t)y; t->w = (int16_t)w; t->h = (int16_t)h;
+}
 void toast_show(ui_toast_t *toast, int home, const char *s, color_t c)	// a toast in a colour (the mode button: the mode's own)
 {
 	// 1.3: a message too long for one line of the small type goes on two lines of the tiny one (it was cut off at both ends)
@@ -25,6 +38,7 @@ void toast_show(ui_toast_t *toast, int home, const char *s, color_t c)	// a toas
 	color_t fg = c == C_GROUP ? C_TEXT : ink_on(c);	// 1.5: black on the light colours (ink_on)
 	toast->remaining_ms = l2[0] ? 2500 : 1500;		// two lines take longer to read
 	if (home) {			// home: the message takes the place of the GPS card for a moment
+		toast->w = 0;
 		gfx_round(4, 274, 212, 32, 12, c, C_BG);
 		if (l2[0]) { gfx_text_c(f, SAFE_W / 2, 275, l1, fg, c); gfx_text_c(f, SAFE_W / 2, 290, l2, fg, c); }
 		else gfx_text_c(f, SAFE_W / 2, f == &f_med ? 278 : f == &f_small ? 280 : 283, l1, fg, c);
@@ -34,10 +48,12 @@ void toast_show(ui_toast_t *toast, int home, const char *s, color_t c)	// a toas
 	int w1 = gfx_text_w(f, l1), w2 = l2[0] ? gfx_text_w(f, l2) : 0, w = (w1 > w2 ? w1 : w2) + (f == &f_med ? 28 : 24);
 	if (w > SAFE_W) w = SAFE_W;
 	if (l2[0]) {
+		toast_place(toast, 275, w, 33);
 		gfx_round(SAFE_W / 2 - w / 2, 275, w, 33, 14, c, C_BG);
 		gfx_text_c(f, SAFE_W / 2, 276, l1, fg, c); gfx_text_c(f, SAFE_W / 2, 291, l2, fg, c);
 		return;
 	}
+	toast_place(toast, 277, w, 30);
 	gfx_round(SAFE_W / 2 - w / 2, 277, w, 30, 15, c, C_BG);
 	gfx_text_c(f, SAFE_W / 2, f == &f_med ? 280 : f == &f_small ? 283 : 285, l1, fg, c);
 }
@@ -53,5 +69,6 @@ int toast_expired(ui_toast_t *toast, uint32_t ms)
 {
 	if (!toast->remaining_ms) return 0;
 	toast->remaining_ms = toast->remaining_ms > ms ? toast->remaining_ms - ms : 0;
+	if (!toast->remaining_ms) toast->w = 0;
 	return !toast->remaining_ms;
 }

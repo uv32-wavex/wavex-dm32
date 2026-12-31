@@ -18,6 +18,7 @@ void home_side_b(void);
 void home_gps(void);
 void home_update_mic(int visible);
 void home_digital_refresh(int visible);
+void home_scan_refresh(void);	// every tick with the home screen up
 void home_live(void);
 extern int pttb_hold;		// (PR #204) SK1 / SK2 hold is transmitting on side B
 int side_b_now(void);
