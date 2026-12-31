@@ -56,7 +56,7 @@ void radiochk_draw(int full)
 	}
 	RC_ADD(&f_small, 16, y, t, rf.section == '-' ? C_RED : C_TEXT); y += 24;
 	p = put_s(t, "Signal "); p = put_s(p, rf.dbm < 0 ? "-" : ""); p = put_u(p, (uint32_t)(rf.dbm < 0 ? -rf.dbm : rf.dbm), 1, ' ');
-	p = put_s(p, "  quiet "); p = put_s(p, rf.quiet < 0 ? "-" : ""); p = put_u(p, (uint32_t)(rf.quiet < 0 ? -rf.quiet : rf.quiet), 1, ' ');	// 1.1.3
+	p = put_s(p, "  quiet "); { int q0 = rf.floor ? rf.floor : rf.quiet; p = put_s(p, q0 < 0 ? "-" : ""); p = put_u(p, (uint32_t)(q0 < 0 ? -q0 : q0), 1, ' '); }	// 1.1.3 (#259: the one the squelch goes by)
 	p = put_s(p, "  raw "); put_u(p, rf.rssi_raw, 1, ' ');
 	RC_FIT(&f_small, 16, y, t, C_TEXT, 206); y += 24;
 	static const char hx[] = "0123456789ABCDEF";

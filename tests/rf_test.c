@@ -82,7 +82,7 @@ static void start(uint16_t id)
 	memset(regs, 0, sizeof regs); nlog = 0;
 	regs[0] = id; flags(0); quiet();
 	section = '-'; cur_hz = 0; cur_am = cur_wide = open_now = forced_mute = 0; cur_tone = 0; cur_dcs = 0; txing = 0; napping = 0; dmr_mode = 0;
-	memset(&rf, 0, sizeof rf); memset(quiet_db, 0, sizeof quiet_db);
+	memset(&rf, 0, sizeof rf); memset(quiet_db, 0, sizeof quiet_db); memset(chan_low, 0, sizeof chan_low); quiet_q = -1;
 	rf_init();
 	regs[0] = id;		// (the reset write cleared the model's word)
 }
@@ -277,6 +277,123 @@ int main(void)
 		section = '-';
 		check("why: no chip = radio chip not locked", !strcmp(rf_tx_why(145500000u, 0), "Radio chip not locked"), "");
 		section = sv;
+	}
+	{	// #259: the squelch stuck open after a strong signal, where the channel is noisier than the quietest one of its
+		// 10 MHz. The readings are a radio's (Radio check: signal -84, quiet -122, noise 90)
+		#define READS(db, n) (regs[0x67] = (uint16_t)(((db) + 160) * 2), regs[0x65] = (n))
+		static const int sqs[3] = { 1, 3, 9 }; char nm[96];
+		for (int k = 0; k < 3; k++) {
+			start(0x4819); rf_tune(152337500, 0, 0); READS(-122, 55); for (int i = 0; i < 50; i++) rf_poll(sqs[k]);
+			rf_tune(151820000, 0, 0); READS(-84, 90); for (int i = 0; i < 50; i++) rf_poll(sqs[k]);
+			int shut0 = !rf.open; READS(-20, 5); for (int i = 0; i < 100; i++) rf_poll(sqs[k]);
+			int heard = rf.open, n = 0; READS(-84, 90); while (rf.open && n < 3000) { rf_poll(sqs[k]); n++; }
+			sprintf(nm, "SQ %d: shut again after a strong signal on a noisy channel, in 2.5 s at most", sqs[k]);
+			char d[64]; sprintf(d, "shut before %d, heard %d, %d ms", shut0, heard, n * 20); check(nm, shut0 && heard && n <= 125, d);
+			for (int i = 0; i < 500; i++) rf_poll(sqs[k]);
+			sprintf(nm, "SQ %d: and stays shut", sqs[k]); check(nm, !rf.open, "open");
+			READS(-60, 12); for (int i = 0; i < 5; i++) rf_poll(sqs[k]);
+			sprintf(nm, "SQ %d: the next station opens it", sqs[k]); check(nm, rf.open, "shut");
+		}
+		// the same without a second radio: SQ 0 opens it, SQ 9 has to shut it
+		start(0x4819); rf_tune(152337500, 0, 0); READS(-116, 55); for (int i = 0; i < 50; i++) rf_poll(3);
+		rf_tune(151820000, 0, 0); READS(-84, 90); for (int i = 0; i < 50; i++) rf_poll(3);
+		for (int i = 0; i < 25; i++) rf_poll(0);
+		int wide = rf.open; for (int i = 0; i < 125; i++) rf_poll(9);
+		check("SQ 0 and up to SQ 9 on a noisy channel: shut in 2.5 s at most", wide && !rf.open, "open");
+		// what the level is there for: a weak station, and one that flutters near a strong one, stay open
+		start(0x4819); rf_tune(146520000, 0, 0); READS(-122, 55); for (int i = 0; i < 50; i++) rf_poll(3);
+		READS(-104, 30); for (int i = 0; i < 10; i++) rf_poll(3);
+		int gone = 0; READS(-104, 46); for (int i = 0; i < 3000; i++) { rf_poll(3); gone += !rf.open; } check("a weak station noisier than SQ 3 lets in: open for a minute", !gone, "it shut");
+		gone = 0; for (int i = 0; i < 3000; i++) { if (i % 80 < 75) READS(-100, 70); else READS(-90, 35); rf_poll(3); gone += !rf.open; }
+		check("a station that reads as noise for 1.5 s at a time: open for a minute", !gone, "it shut");
+		// the level kept for the channel itself. A radio's readings again, right after a 2 s tail: signal -125, quiet
+		// -156, noise 62: the 10 MHz had read far lower once, and the channel's own noise held the squelch open
+		#define POLLS(sq, n) for (int i_ = 0; i_ < (n); i_++) rf_poll(sq)
+		#define SHUTS(sq, n) while (rf.open && (n) < 3000) { rf_poll(sq); (n)++; }
+		for (int k = 0; k < 3; k++) {
+			start(0x4819); rf_tune(152337500, 0, 0); READS(-156, 55); POLLS(sqs[k], 50);
+			rf_tune(151820000, 0, 0); READS(-125, 62); POLLS(sqs[k], 25);
+			READS(-70, 5); POLLS(sqs[k], 100); int heard = rf.open, n = 0; READS(-125, 62); SHUTS(sqs[k], n);
+			char d[64]; sprintf(d, "heard %d, %d ms", heard, n * 20);
+			sprintf(nm, "SQ %d: a channel noisier than its 10 MHz shuts at once, once it was heard empty", sqs[k]); check(nm, heard && n <= 5, d);
+		}
+		{ // a scan looks at an empty channel for two readings at a time, and comes back on a signal
+			start(0x4819); rf_tune(152337500, 0, 0); READS(-156, 55); POLLS(4, 50);
+			for (int v = 0; v < 3; v++) { rf_tune(151820000, 0, 0); READS(-125, 62); POLLS(4, 4); rf_tune(152337500, 0, 0); READS(-156, 55); POLLS(4, 4); }
+			rf_tune(151820000, 0, 0); READS(-70, 5); POLLS(4, 100); int heard = rf.open, n = 0; READS(-125, 62); SHUTS(4, n);
+			char d[64]; sprintf(d, "heard %d, %d ms", heard, n * 20); check("a scan: the level is known from its short looks", heard && n <= 5, d);
+		}
+		{ // busy on arrival: the first tail is the 2 s one, the next is not
+			start(0x4819); rf_tune(152337500, 0, 0); READS(-156, 55); POLLS(4, 50);
+			rf_tune(151820000, 0, 0); READS(-70, 5); POLLS(4, 100); int n = 0, m = 0; READS(-125, 62); SHUTS(4, n);
+			POLLS(4, 25); READS(-70, 5); POLLS(4, 100); READS(-125, 62); SHUTS(4, m);
+			char d[64]; sprintf(d, "%d, then %d ms", n * 20, m * 20); check("busy on arrival: 2.5 s at most, the next one at once", n <= 125 && m <= 5, d);
+		}
+		{ // one reading far too low doesn't count, and a level learnt too low doesn't last
+			start(0x4819); rf_tune(151820000, 0, 0); READS(-125, 62); POLLS(4, 100); READS(-156, 62); POLLS(4, 1); READS(-125, 62); POLLS(4, 2);
+			READS(-70, 5); POLLS(4, 100); int n = 0; READS(-125, 62); SHUTS(4, n);
+			char d[64]; sprintf(d, "%d ms, quiet %d", n * 20, rf_quiet_dbm()); check("one reading of -156 changes nothing", n <= 5 && rf_quiet_dbm() == -125, d);
+		}
+		{ // the 2 s: noise that dips now and then under what counts as empty doesn't start them again
+			start(0x4819); rf_tune(152337500, 0, 0); READS(-156, 55); POLLS(4, 50);
+			rf_tune(151820000, 0, 0); READS(-70, 5); POLLS(4, 100); int n = 0; while (rf.open && n < 3000) { READS(-125, n % 25 == 24 ? 47 : 60); rf_poll(4); n++; }
+			char d[64]; sprintf(d, "%d ms", n * 20); check("noise that dips to 47 twice a second: shut in 3 s at most", n <= 150, d);
+		}
+		{ // a weak station stays, on a channel whose own level is known, at SQ 1 to 6
+			int gone = 0; for (int q = 1; q <= 6; q++) {
+				start(0x4819); rf_tune(146520000, 0, 0); READS(-125, 60); POLLS(q, 50); READS(-104, 20); POLLS(q, 10);
+				for (int i = 0; i < 3000; i++) { READS(-104 + i % 4, i % 7 < 4 ? 46 : 33); rf_poll(q); gone += !rf.open; } }
+			char d[64]; sprintf(d, "shut for %d polls", gone); check("a weak station 21 dB over the channel's own level: open for a minute", !gone, d);
+			start(0x4819); rf_tune(146520000, 0, 0); READS(-125, 60); POLLS(3, 50); READS(-90, 20); POLLS(3, 10); gone = 0;
+			for (int i = 0; i < 3000; i++) { if (i % 80 < 75) READS(-100, 70); else READS(-90, 35); rf_poll(3); gone += !rf.open; }
+			sprintf(d, "shut for %d polls", gone); check("one that reads as noise for 1.5 s at a time there: open for a minute", !gone, d);
+		}
+		{ // a carrier under another tone keeps the squelch shut: its level is not the empty channel's
+			start(0x4819); rf_tune(151820000, 0, 0); READS(-125, 62); POLLS(4, 50); rf_tune_tone(151820000, 0, 885, 0); READS(-70, 5); POLLS(4, 500); int shut = !rf.open;
+			rf_tune(151820000, 0, 0); POLLS(4, 10); READS(-95, 46); POLLS(4, 200);
+			check("a station with another tone doesn't raise the channel's level", shut && rf.open, "it did");
+		}
+		// what the station itself read: a drop far under it ends the hold with nothing learnt about the channel
+		for (int k = 0; k < 3; k++) {
+			start(0x4819); rf_tune(152337500, 0, 0); READS(-156, 55); POLLS(sqs[k], 50);
+			rf_tune(151820000, 0, 0); READS(-107, 15); POLLS(sqs[k], 100); int heard = rf.open, n = 0; READS(-125, 62); SHUTS(sqs[k], n);
+			char d[64]; sprintf(d, "heard %d, %d ms", heard, n * 20);
+			sprintf(nm, "SQ %d: busy on arrival, 18 dB over the noise: shut in 0.3 s", sqs[k]); check(nm, heard && n <= 15, d);
+		}
+		{ // too little over the noise for that: 1 s, once; the level then is the channel's own
+			start(0x4819); rf_tune(152337500, 0, 0); READS(-156, 55); POLLS(4, 50);
+			rf_tune(151820000, 0, 0); READS(-115, 20); POLLS(4, 100); int n = 0, m = 0; READS(-125, 62); SHUTS(4, n);
+			READS(-115, 20); POLLS(4, 100); READS(-125, 62); SHUTS(4, m);
+			char d[64]; sprintf(d, "%d, then %d ms", n * 20, m * 20); check("busy on arrival, 10 dB over: 1.3 s at most, the next at once", n <= 65 && m <= 15, d);
+		}
+		{ // the channel got noisier since it was heard empty
+			start(0x4819); rf_tune(151820000, 0, 0); READS(-125, 62); POLLS(4, 50); READS(-88, 15); POLLS(4, 100); int n = 0, m = 0; READS(-105, 62); SHUTS(4, n);
+			READS(-88, 15); POLLS(4, 100); READS(-105, 62); SHUTS(4, m);
+			char d[64]; sprintf(d, "%d, then %d ms", n * 20, m * 20); check("noise up 20 dB: 2.5 s at most, the next at once", n <= 125 && m <= 15, d);
+		}
+		{ // a strong station 24 dB down in multipath, reading as noise, stays
+			start(0x4819); rf_tune(162550000, 0, 0); READS(-120, 60); POLLS(4, 50); READS(-75, 8); POLLS(4, 50); int gone = 0;
+			for (int i = 0; i < 3000; i++) { if (i % 80 < 50) READS(-99, 56); else READS(-75, 8); rf_poll(4); gone += !rf.open; }
+			char d[64]; sprintf(d, "shut for %d polls", gone); check("a strong station 24 dB down and noisy for 1 s at a time: open for a minute", !gone, d);
+		}
+		{ // the S-meter takes the quiet reading off: a scan's short looks, a noisy channel and another 10 MHz between them, have to find it
+			start(0x4819);
+			for (int v = 0; v < 10; v++) {
+				rf_tune(151820000, 0, 0); READS(-75, 62); POLLS(3, 4); rf_tune(152337500, 0, 0); READS(-110, 55); POLLS(3, 4); rf_tune(162550000, 0, 0); READS(-112, 55); POLLS(3, 4); }
+			rf_tune(151820000, 0, 0); READS(-75, 62); POLLS(3, 4);
+			char d[64]; sprintf(d, "quiet %d", rf.quiet); check("a scan finds the quiet reading of the 10 MHz", rf.quiet == -110, d);
+		}
+		{ // the level taken as the time limit runs out: one reading far too low, at any look of the tail, isn't learnt
+			int low = 0, worst = 0; for (int at = 0; at < 60; at++) {
+				start(0x4819); rf_tune(152337500, 0, 0); READS(-140, 55); POLLS(4, 50);
+				rf_tune(151820000, 0, 0); READS(-95, 5); POLLS(4, 50); int n = 0; while (rf.open && n < 3000) { READS(n == at ? -156 : -104, 60); rf_poll(4); n++; }
+				READS(-104, 60); POLLS(4, 30); low += rf.floor < -110;
+				READS(-85, 5); POLLS(4, 50); n = 0; READS(-104, 60); SHUTS(4, n); if (n > worst) worst = n; }
+			char d[64]; sprintf(d, "learnt %d times, %d ms", low, worst * 20); check("one reading of -156 as the time limit runs out isn't learnt: the next tail is short", !low && worst <= 13, d);
+		}
+		#undef POLLS
+		#undef SHUTS
+		#undef READS
 	}
 	printf(fails ? "FAILED: %d\n" : "all %d checks passed\n", fails ? fails : oks);
 	return fails != 0;

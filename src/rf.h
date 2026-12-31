@@ -13,6 +13,7 @@ typedef struct {
 	uint16_t rssi_raw;
 	int16_t dbm;
 	int16_t quiet;		// 1.1.3: this radio's quiet-channel reading here (dBm), 0 until read
+	int16_t floor;		// #259: this channel's own empty reading (dBm), what the squelch goes by; 0 until heard empty
 	uint32_t pll_fail;	// key-ups refused: the synthesizer didn't lock
 	uint32_t pa_keys;	// 1.1.2 diag: DMR / digital bursts the PA was keyed for
 	uint8_t carrier;	// 1.2.1: a signal is there (the squelch's own decision, before the tone or code is asked)
