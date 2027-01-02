@@ -19,6 +19,8 @@
 #include "../src/chans.h"
 #include "../src/settings.h"
 #include "../src/p25.h"
+#include "../src/inbox.h"
+#include "../src/pocsag.h"
 #include "../src/dmr.h"
 #include "../src/ysf.h"
 #include "../src/dpmr.h"
@@ -372,6 +374,8 @@ int main(int argc, char **argv)
 			}
 			if (!strcmp(t, "dpmrtx")) { extern uint32_t sim_dpmr_own, sim_gw_dst; extern int sim_dpmr_cc; printf("%06X>%06X cc%d|", sim_dpmr_own, sim_gw_dst, sim_dpmr_cc); continue; }	// 1.7 tests: what dPMR transmit sent (its 24-bit IDs)
 			if (!strcmp(t, "gwtx")) { extern char sim_m17_dst[10]; extern uint32_t sim_gw_dst; extern int sim_gw_grp; printf("%s|%u%s|", sim_m17_dst, sim_gw_dst, sim_gw_grp ? "" : "p"); continue; }	// tests: the last M17 / TG destination	// tests: the last D-STAR header sent (EA7JRS)
+			if (!strncmp(t, "page:", 5)) { char m[24]; snprintf(m, sizeof m, "page %d", atoi(t + 5)); pager_add((uint32_t)atoi(t + 5), 3, 0, 12, m); continue; }	// tests: a POCSAG page
+			if (!strcmp(t, "pages")) { for (int i = 0; i < npages; i++) printf("%u ", (unsigned)pages[i].ric); printf("/"); for (int i = 0; i < ninbox; i++) printf(" %s", inbox[i].from); printf("|"); continue; }	// tests: the Pager's pages, and the inbox
 			if (!strcmp(t, "pagedemo")) {	// pictures: made-up FLEX pages in the Pager list (not real traffic)
 				void pager_add(uint32_t, uint8_t, uint8_t, uint8_t, const char *);
 				pager_add(1234567, 3, 0, 16, "A1 Brandweer Voorbeeldstraat 12 Teststad 12345");

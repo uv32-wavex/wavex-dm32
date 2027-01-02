@@ -32,6 +32,19 @@ void inbox_add(int type, const char *from, const char *text)
 	if (ninbox < NINBOX) ninbox++;
 	inbox_seq++;
 }
+static void del(int i) { memmove(&inbox[i], &inbox[i + 1], sizeof inbox[0] * (size_t)(NINBOX - 1 - i)); ninbox--; }
+void inbox_del(int type, const char *from, const char *text, int hour, int minute)
+{
+	char f[12], t[54]; int at = -1;
+	copy(f, from, sizeof f); copy(t, text, sizeof t);
+	for (int i = 0; i < ninbox; i++) {
+		if (inbox[i].type != type || strcmp(inbox[i].from, f) || strcmp(inbox[i].text, t)) continue;
+		if (inbox[i].hour == hour && inbox[i].minute == minute) { at = i; break; }
+		if (at < 0) at = i;
+	}
+	if (at >= 0) del(at);
+}
+void inbox_clear_type(int type) { for (int i = ninbox - 1; i >= 0; i--) if (inbox[i].type == type) del(i); }
 int inbox_unread(void) { int n = 0; for (int i = 0; i < ninbox; i++) n += inbox[i].unread; return n; }
 void inbox_read(int i) { if (i >= 0 && i < ninbox) inbox[i].unread = 0; }
 const char *inbox_type_name(int type)

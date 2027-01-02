@@ -175,6 +175,7 @@ test: sim
 	sh tests/chmode_test.sh
 	sh tests/dual_test.sh
 	sh tests/flex_test.sh
+	sh tests/pager_test.sh
 	sh tests/flicker_test.sh
 	sh tests/roam_test.sh
 	sh tests/keylock_test.sh

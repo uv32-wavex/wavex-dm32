@@ -28,6 +28,18 @@ int main(void)
 	check("16 kept, the newest at the top", ninbox == NINBOX && !strcmp(inbox[0].text, "msg 19") && !strcmp(inbox[15].text, "msg 4"));
 	inbox_add(IN_APRS, "X", "\x01" "bad\x7f" "chars");
 	check("only printable characters", !strcmp(inbox[0].text, " bad chars"));
+	ninbox = 0;
+	inbox_clock(9, 10, 100); inbox_add(IN_POCSAG, "1234567", "same text");
+	inbox_clock(9, 30, 120); inbox_add(IN_DMR, "1234567", "same text"); inbox_add(IN_POCSAG, "1234567", "same text");
+	inbox_add(IN_FLEX, "42", "a page of more than fifty-three characters, which the inbox cuts short");
+	inbox_del(IN_POCSAG, "1234567", "same text", 9, 10);
+	check("deleted by its source: the copy of that minute", ninbox == 3 && inbox[1].type == IN_POCSAG && inbox[1].minute == 30 && inbox[2].type == IN_DMR);
+	inbox_del(IN_POCSAG, "1234567", "another text", 9, 30); inbox_del(IN_POCSAG, "7654321", "same text", 9, 30);
+	check("another text or sender: nothing", ninbox == 3);
+	inbox_del(IN_FLEX, "42", "a page of more than fifty-three characters, which the inbox cuts short", 9, 31);
+	check("a long one, a minute off: found", ninbox == 2 && inbox[0].type == IN_POCSAG);
+	inbox_clear_type(IN_POCSAG);
+	check("all of a type: the others stay", ninbox == 1 && inbox[0].type == IN_DMR);
 	check("type names", !strcmp(inbox_type_name(IN_FLEX), "FLEX") && !strcmp(inbox_type_name(IN_WAVEX), "WaveX"));
 	printf("inbox_test: %s\n", fails ? "FAILED" : "all passed");
 	return fails != 0;

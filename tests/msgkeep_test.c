@@ -61,5 +61,8 @@ int main(void)
 	pages[0].ric = 43; pager_seq++; fail_program = 1; msgkeep_flush();
 	e = erases; msgkeep_tick(60000); ck("pager program failure: retried", erases == e + 1);
 	restart(); ck("pager survived retry", npages == NPAGERMSG && pages[0].ric == 43);
+	npages = NPAGERMSG - 1; msgkeep_flush(); restart(); ck("a deleted page stays deleted", npages == NPAGERMSG - 1);
+	npages = 0; msgkeep_flush(); restart(); ck("all deleted: none back", npages == 0);
+	e = erases; msgkeep_tick(70000); msgkeep_flush(); ck("no pages, nothing new: no write", erases == e);
 	printf("msgkeep_test: %d checks, %d failed\n", n, fails); return fails != 0;
 }

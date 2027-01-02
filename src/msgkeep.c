@@ -28,6 +28,8 @@ static uint32_t dm_sig(void)
 }
 static uint32_t ib_sig(void) { uint32_t h = inbox_seq * 2654435761u; for (int i = 0; i < ninbox; i++) h = h * 3 + inbox[i].unread; return (h ^ (uint32_t)ninbox) * 31 + dm_sig(); }
 
+static uint32_t pg_sig(void) { return pager_seq * (NPAGERMSG + 1) + (uint32_t)npages; }	// (pages added, and deleted)
+
 void msgkeep_load(void)
 {
 	if (flash_read(FLASH_INBOX, hdr, 8) && !memcmp(hdr, IB_MAGIC, 4) && hdr[4] == sizeof(inbox_t) && hdr[5] <= NINBOX &&
@@ -48,7 +50,7 @@ void msgkeep_load(void)
 		npages = hdr[6];
 		for (int i = 0; i < npages; i++) pages[i].text[PAGER_TXT - 1] = 0;
 	}
-	ib_seen = ib_sig(); pg_seen = pager_seq; ib_dirty = pg_dirty = 0;
+	ib_seen = ib_sig(); pg_seen = pg_sig(); ib_dirty = pg_dirty = 0;
 }
 static void save_ib(void)
 {
@@ -72,7 +74,7 @@ static void save_pg(void)
 void msgkeep_tick(uint32_t ms)
 {
 	uint32_t s = ib_sig(); if (s != ib_seen) { ib_seen = s; ib_dirty = 1; ib_dirty_ms = 0; }
-	s = pager_seq; if (s != pg_seen) { pg_seen = s; pg_dirty = 1; pg_dirty_ms = 0; }
+	s = pg_sig(); if (s != pg_seen) { pg_seen = s; pg_dirty = 1; pg_dirty_ms = 0; }
 	if (ib_dirty && (ib_dirty_ms += ms) >= 60000) save_ib();
 	if (pg_dirty && (pg_dirty_ms += ms) >= 60000) save_pg();
 }

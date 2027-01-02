@@ -459,10 +459,10 @@ The repeaters nearest you by GPS. Load them from [Repeaters](https://wavexradio.
 ### PAGER
 
 <table>
-<tr><td align="center" valign="top" width="220"><img src="guide/pager.png" width="200" alt="PAGER."><br><sub>PAGER.</sub></td></tr>
+<tr><td align="center" valign="top" width="220"><img src="guide/pager.png" width="200" alt="PAGER."><br><sub>PAGER.</sub></td><td align="center" valign="top" width="220"><img src="guide/pager-channels.png" width="200" alt="P1: the channels."><br><sub>P1: the channels.</sub></td></tr>
 </table>
 
-POCSAG and FLEX pages (Settings \> Display & sound \> Pager mode, Page alert). <kbd>P1</kbd> / <kbd>P2</kbd>: the pager channel. <kbd>OK</kbd>: read. Your channel comes back when you leave.
+POCSAG and FLEX pages (Settings \> Display & sound \> Pager mode, Page alert). <kbd>P1</kbd>: the list of pager channels, with the country and what each one is; <kbd>OK</kbd> listens to it, and the radio keeps your choice. "Your VFO" is the frequency you were on: tune the VFO to a pager frequency that is not in the list, then open the Pager. <kbd>OK</kbd>: read a page. <kbd>P2</kbd>: delete, in the list or while you read; then <kbd>OK</kbd> deletes this page, <kbd>&#35;</kbd> all of them, and any other key nothing. Their copies in the Inbox go too. <kbd>0</kbd>-<kbd>9</kbd>: only capcodes that start with these digits. Your channel comes back when you leave.
 
 ### DUAL
 

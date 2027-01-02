@@ -9,6 +9,8 @@
 // EA7JRS: the MESSAGES inbox (inbox.c), weak: host tests link without it
 #include "inbox.h"
 extern void inbox_add(int type, const char *from, const char *text) __attribute__((weak));
+extern void inbox_del(int type, const char *from, const char *text, int hour, int minute) __attribute__((weak));
+extern void inbox_clear_type(int type) __attribute__((weak));
 #include "ui.h"
 #include "mini.h"
 
@@ -73,6 +75,8 @@ int pager_match(uint32_t ric)	// the capcode starts with the typed digits (as 7 
 	return ric / d == pager_pfx;
 }
 uint32_t pager_seq;
+static void put_cap(char c[12], uint32_t v) { int n = 0; char r[12]; do { r[n++] = (char)('0' + v % 10); v /= 10; } while (v && n < 10); for (int i = 0; i < n; i++) c[i] = r[n - 1 - i]; c[n] = 0; }
+static int inbox_type(int baud) { return baud >= 16 ? IN_FLEX : IN_POCSAG; }
 void pager_add(uint32_t ric, uint8_t func, uint8_t numeric, uint8_t baud, const char *text)	// newest first; also FLEX's (flex.c)
 {
 	if (!pager_match(ric)) return;
@@ -83,8 +87,21 @@ void pager_add(uint32_t ric, uint8_t func, uint8_t numeric, uint8_t baud, const 
 	for (; text[k] && k < PAGER_TXT - 1; k++) p->text[k] = text[k] == 0x7F ? '?' : text[k];
 	p->text[k] = 0;
 	if (npages < NPAGERMSG) npages++;
-	if (inbox_add) { char c[12]; uint32_t v = ric; int n = 0; char r[12]; do { r[n++] = (char)('0' + v % 10); v /= 10; } while (v && n < 10); for (int i = 0; i < n; i++) c[i] = r[n - 1 - i]; c[n] = 0; inbox_add(baud >= 16 ? IN_FLEX : IN_POCSAG, c, p->text); }	// (EA7JRS: the capcode)
+	if (inbox_add) { char c[12]; put_cap(c, ric); inbox_add(inbox_type(baud), c, p->text); }	// (EA7JRS: the capcode)
 	changed = 1; pager_seq++;
+}
+void pager_del(int i)
+{
+	if (i < 0 || i >= npages) return;
+	const page_t *p = &pages[i];
+	if (inbox_del) { char c[12]; put_cap(c, p->ric); inbox_del(inbox_type(p->baud), c, p->text, p->hour, p->minute); }
+	memmove(&pages[i], &pages[i + 1], sizeof pages[0] * (size_t)(NPAGERMSG - 1 - i));
+	npages--;
+}
+void pager_clear(void)
+{
+	npages = 0;
+	if (inbox_clear_type) { inbox_clear_type(IN_POCSAG); inbox_clear_type(IN_FLEX); }
 }
 static void rtrim(char *s) { int n = (int)strlen(s); while (n > 0 && s[n - 1] == ' ') s[--n] = 0; }
 static uint32_t rev(uint32_t v, int n) { uint32_t r = 0; for (int i = 0; i < n; i++) if (v >> i & 1) r |= 1u << (n - 1 - i); return r; }
