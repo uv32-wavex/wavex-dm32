@@ -1044,6 +1044,7 @@ void ui_tick_live(uint32_t ms)
 	static uint32_t live_acc;
 	static ui_receiver_display_t seen = { .level = 255, .rx = 255 };
 	live_acc += ms;
+	home_heard_tick(ms, screen == S_HOME && !home_entry.frequency[0] && !home_entry.channel[0] && !active_toast.remaining_ms);
 	// 1.3: the meter and its line follow the signal while a message is up too (a message is on the bottom card): a newly
 	// typed frequency showed the last one's signal until its message had gone
 	{ static uint8_t t_lv, t_rx, t_bl;

@@ -301,6 +301,45 @@ static void mute_text(char *t, int why, const char *code, uint32_t v, int hex)
 	if (hex) { static const char hx[] = "0123456789ABCDEF"; for (int i = 8; i >= 0; i -= 4) *p++ = hx[(v >> i) & 15]; *p = 0; }
 	else put_u(p, v, code[0] == 'D' ? 2 : 1, '0');
 }
+// DMR: who was heard last on this channel and talk group, in place of My ID once the call is over ("LH N0CALL Joe  3m").
+// Gone after half an hour without a call, and when the channel or the talk group changes
+#define LH_MS (30u * 60000)
+static char lh_who[40]; static uint32_t lh_ms;	// ("": nobody) and the time since the call's end
+static void lh_keep(void)		// the caller as the call showed them, kept at its end: the next call clears a talker alias
+{
+	char w[80];
+	if (dmr_call.alias[0] && !iddb_has(dmr_call.src)) put_s(w, dmr_call.alias); else put_caller(w, dmr_call.src, 0);
+	strncpy(lh_who, w, sizeof lh_who - 1); lh_ms = 0;
+}
+char *home_heard(char *t)		// the line, "" when there is none; the time from the first minute on, never cut off
+{
+	char ago[8] = "", *p; uint32_t m = lh_ms / 60000;
+	t[0] = 0;
+	if (!lh_who[0]) return t;
+	if (m) { p = put_s(ago, "  "); p = put_u(p, m, 1, ' '); put_s(p, "m"); }
+	p = put_s(t, "LH "); put_s(p, lh_who);
+	fit_dots(&f_small, t, 190 - gfx_text_w(&f_small, ago));
+	put_s(t + strlen(t), ago);
+	return t;
+}
+void home_heard_tick(uint32_t ms, int visible)
+{
+	static uint32_t at, tg; static uint8_t was_rx; static int shown = -1;
+	if (!radio_on_b()) {		// (dual watch: a call on the other side isn't this channel's)
+		int v = radio_is_vfo(), on = rv.rx && rv.mode == 1;
+		uint32_t a = v ? rv.hz : 0x80000000u | (uint32_t)radio_zone() << 16 | (uint32_t)radio_index(), g = v ? radio_chan_own_tg() : radio_ch_tg();
+		if (a != at || g != tg || rv.mode != 1) { at = a; tg = g; lh_who[0] = 0; }
+		else if (was_rx && !on && dmr_call.src) lh_keep();
+		else if (lh_who[0] && !on && (lh_ms += ms) >= LH_MS) lh_who[0] = 0;
+		was_rx = (uint8_t)on;
+	} else was_rx = 0;
+	int n = lh_who[0] ? (int)(lh_ms / 60000) : -1;
+	if (!visible || rv.rx || n == shown) return;
+	int draw = n > 0 || shown >= 0;	// (a call's end draws the card by itself)
+	shown = n;
+	if (draw && rv.mode == 1) home_side_b();
+}
+
 void home_side_b(void)
 {
 	char t[80], *p;
@@ -395,6 +434,7 @@ void home_side_b(void)
 		else if (rv.rx && dmr_call.alias[0] && !iddb_has(rv.src)) { p = put_s(t, dmr_call.alias); const dmr_pos_t *ps = dmr_pos_of(rv.src); if (ps) { char w[80]; char *q = put_caller(w, rv.src, 1); (void)q; char *d = w; while (*d && !(d[0] == ' ' && d[1] == ' ' && d[2] >= '0' && d[2] <= '9')) d++; if (*d) put_s(p, d); } }
 		else if (rv.rx && rv.src) { p = put_s(t, "From "); put_caller(p, rv.src, 1); }
 		else if (!codec_ready()) put_s(t, "No voice codec installed");
+		else if (home_heard(t)[0]) ;
 		else { uint32_t me = radio_dmr_id_now(); p = put_s(t, "My ID "); if (me) put_u(p, me, 1, ' '); else put_s(p, "not set"); }
 		SB_FIT(&f_small, 14, B_Y + 46, t, rv.rx && dmr_call.emergency ? C_RED : rv.rx ? C_TEXT : C_DIM);
 	} else {
