@@ -20,3 +20,5 @@ extern const char wmm_name[];				// "WMM-2025"
 int wmm_expired(double year);				// the model is for 5 years
 // The sun's altitude in degrees at a Julian day (UTC) and a place; over -0.833 the sun is up (sunrise and sunset)
 double geo_sun_alt(double jd, double lat, double lon);
+// Sunrise and sunset (Julian days, UTC) of the day whose local noon is given; 1 the sun stays up all day, -1 down
+int geo_sun_times(double noon, double lat, double lon, double *rise, double *set);

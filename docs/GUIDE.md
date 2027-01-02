@@ -530,7 +530,7 @@ A few small games.
 <tr><td align="center" valign="top" width="220"><img src="guide/gps.png" width="200" alt="GPS: the simulator&#x27;s made-up fix."><br><sub>GPS: the simulator&#x27;s made-up fix.</sub></td><td align="center" valign="top" width="220"><img src="guide/compass.png" width="200" alt="The compass while moving."><br><sub>The compass while moving.</sub></td></tr>
 </table>
 
-Satellites, signals, position, grid, altitude and speed. Settings \> Scan & more \> GPS turns the GPS on or off.
+Satellites, signals, position, grid, altitude and speed. Settings \> Scan & more \> GPS turns the GPS on or off. After the satellites and the compass, a third page, **Sun**: today's sunrise and sunset in your local time, the light left (at night, the time to sunrise) and how long the day is. It needs the date and a position; with no fix it uses the last one.
 
 - <kbd>Up</kbd> / <kbd>Down</kbd>: the satellite page or the compass.
 - <kbd>OK</kbd>: units. <kbd>&#35;</kbd>: the position format.

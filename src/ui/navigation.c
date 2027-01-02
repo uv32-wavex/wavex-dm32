@@ -25,8 +25,8 @@ int have_pos(void) { return gps.fix || saved.last_lat != 0x7FFFFFFF; }
 // APRS LoRa+ app: GPS green, Galileo blue, BeiDou red, GLONASS grey), solid when they are part of the fix; signal bars;
 // 2D / 3D and HDOP; the last position with its age when the fix is lost; metric, nautical or imperial units (OK) and
 // the position in degrees or in degrees and minutes (#).
-static uint8_t gps_page;			// 0 the satellites and the position, 1 the compass and GO TO
-static void nav_draw(int full); static void nav_key(int k);
+static uint8_t gps_page;			// 0 the satellites and the position, 1 the compass and GO TO, 2 sunrise and sunset
+static void nav_draw(int full); static void nav_key(int k); static void sun_draw(int full);
 static color_t gps_sys_color(const gps_sat_t *s)
 {
 	static const color_t c[5] = { C_GREEN, C_GRAY, C_RED, C_BLUE, RGB(200, 200, 205) };
@@ -35,7 +35,7 @@ static color_t gps_sys_color(const gps_sat_t *s)
 void gps_draw_part(int full)
 {
 	char t[80], *p;
-	if (gps_page) { nav_draw(full); return; }
+	if (gps_page) { if (gps_page == 1) nav_draw(full); else sun_draw(full); return; }
 	if (full) app_title("GPS");
 	// sky: rings for 0, 30 and 60 degrees of elevation, north up. Issue #74: drawn again only when a satellite moves, comes
 	// or goes (it is made of filled circles, so each drawing blinks); the same for the signal bars and the legend below
@@ -179,14 +179,14 @@ void gps_draw_part(int full)
 		static const color_t nc[4] = { C_GREEN, C_GRAY, C_RED, C_BLUE };
 		int lx = 6;
 		for (int i = 0; i < 4; i++) { gfx_round(lx, 295, 6, 6, 3, nc[i], C_BG); gfx_text(&f_tiny, lx + 8, 291, nm[i], C_DIM, C_BG); lx += 10 + gfx_text_w(&f_tiny, nm[i]) + 4; }
-		gfx_round(SAFE_W - 20, 295, 6, 6, 3, C_TEXT, C_BG); gfx_round(SAFE_W - 10, 295, 6, 6, 3, C_SEP, C_BG);	// page 1 of 2 (Down: the compass)
+		for (int i = 0; i < 3; i++) gfx_round(SAFE_W - 28 + i * 9, 295, 6, 6, 3, i ? C_SEP : C_TEXT, C_BG);	// page 1 of 3 (Down: the compass, the sun)
 	}
 }
 void gps_draw(void) { gps_draw_part(1); }
 void gps_key(int k)
 {
-	if (k == K_UP || k == K_DOWN || k == K_P1 || k == K_P2) { gps_page ^= 1; gps_draw_part(1); return; }
-	if (gps_page) { nav_key(k); return; }
+	if (k == K_UP || k == K_DOWN || k == K_P1 || k == K_P2) { gps_page = (uint8_t)((gps_page + (k == K_DOWN || k == K_P2 ? 1 : 2)) % 3); gps_draw_part(1); return; }
+	if (gps_page) { if (gps_page == 1) nav_key(k); return; }
 	static const char *const un[3] = { "Metric: km, m, km/h", "Nautical: nm, m, knots", "Imperial: mi, ft, mph" };
 	if (k == K_OK) { saved.x[134] = (uint8_t)((ui_units() + 1) % 3 + 1); settings_dirty(); gps_draw_part(0); ui_toast(un[ui_units()]); }
 	else if (k == K_HASH) { saved.x[135] ^= 1; settings_dirty(); gps_draw_part(0); ui_toast(saved.x[135] ? "Degrees and minutes" : "Decimal degrees"); }
@@ -422,6 +422,80 @@ static char *put_local(char *p, double jd)	// a time as local h:mm
 	p = put_u(p, (uint32_t)h, 1, ' '); *p++ = ':';
 	return put_u(p, (uint32_t)(m % 60), 2, '0');
 }
+// ---- the third page of the GPS app: sunrise and sunset today, the light left (at night, the time to sunrise) and how
+// long the day is. Worked out only with this page open, and kept: again for another day or 0.09 degrees (10 km) away.
+// The once-a-second call then only counts the minutes, and paints the one line that changed ----
+enum { SUN_NODATE, SUN_NOPOS, SUN_DOWN, SUN_UP, SUN_DAY, SUN_NIGHT };
+static struct { int32_t la, lo, day; double rise, set, next; int8_t all; uint8_t state; int left; } sun;
+static int sun_calcs;			// (tests: how often it was worked out)
+static char *put_hmin(char *p, int m) { p = put_u(p, (uint32_t)m / 60, 1, ' '); p = put_s(p, " h "); p = put_u(p, (uint32_t)m % 60, 1, ' '); return put_s(p, " min"); }
+static int sun_times(double noon, double *rise, double *set) { sun_calcs++; return geo_sun_times(noon, sun.la / 1e5, sun.lo / 1e5, rise, set); }
+static int sun_work(void)		// 1: rise and set are new
+{
+	int old = sun.state, fresh = 0;
+	if (!gps.have_time) { sun.state = SUN_NODATE; return old != SUN_NODATE; }
+	if (!have_pos()) { sun.state = SUN_NOPOS; return old != SUN_NOPOS; }
+	int z = ui_setting(SET_TZ)->v; double now = jd_now(), off = ((z < NTZ ? tz_off(z) : 0) + clock_dst_active() * 60) / 1440.0;
+	int32_t la = gps.fix ? gps.lat_e5 : saved.last_lat, lo = gps.fix ? gps.lon_e5 : saved.last_lon, day = (int32_t)(now + 0.5 + off);
+	int32_t dla = la - sun.la, dlo = lo - sun.lo;
+	if (day != sun.day || dla > 9000 || dla < -9000 || dlo > 9000 || dlo < -9000) {
+		sun.la = la; sun.lo = lo; sun.day = day; sun.next = 0; fresh = 1;
+		sun.all = (int8_t)sun_times(day - off, &sun.rise, &sun.set);
+	}
+	if (sun.all) { sun.state = sun.all > 0 ? SUN_UP : SUN_DOWN; sun.left = 0; return fresh || old != sun.state; }
+	double to = now < sun.rise ? sun.rise : sun.set;
+	sun.state = now < sun.rise || now >= sun.set ? SUN_NIGHT : SUN_DAY;
+	if (now >= sun.set) {			// after sunset: tomorrow's sunrise, looked for once
+		double s;
+		if (!sun.next && sun_times(day + 1 - off, &sun.next, &s)) sun.next = sun.rise + 1;
+		to = sun.next;
+	}
+	sun.left = (int)((to - now) * 1440.0 + 0.5);
+	return fresh || old != sun.state;
+}
+static void sun_row(int i, const char *lab, const char *val)
+{
+	int y = 172 + i * 26;
+	gfx_item_t it[2] = { { &f_small, 16, (int16_t)y, C_DIM, lab }, { &f_small, (int16_t)(204 - gfx_text_w(&f_small, val)), (int16_t)y, C_TEXT, val } };
+	gfx_text_panel(12, y, 196, 20, C_CARD, it, 2);
+}
+static void sun_draw(int full)
+{
+	static int left; static uint8_t fix;
+	char t[24];
+	if (sun_work() || gps.fix != fix) full = 1;
+	if (full) {
+		fix = gps.fix; left = -1;
+		app_title("Sun");
+		gfx_text_c(&f_tiny, SAFE_W / 2, 294, "Up: compass   Down: satellites", C_DIM, C_BG);
+		if (sun.state <= SUN_NOPOS) { empty_card(IC_WEATHER, C_ORANGE, sun.state ? "No position yet" : "No date yet", sun.state ? "It needs a GPS fix, once" : "The GPS or CLOCK sets it"); return; }
+		gfx_round(CARD_X, 56, CARD_W, 96, 14, C_CARD, C_BG);
+		gfx_round(CARD_X, 162, CARD_W, 66, 14, C_CARD, C_BG);
+		for (int i = 0; i < 2; i++) {
+			int x = i ? 160 : 60;
+			gfx_text_c(&f_small, x, 70, i ? "Sunset" : "Sunrise", C_DIM, C_CARD);
+			if (sun.all) put_s(t, "--"); else *put_local(t, i ? sun.set : sun.rise) = 0;
+			gfx_text_c(&f_big, x, 98, t, C_TEXT, C_CARD);
+		}
+		if (sun.all) put_s(t, sun.all > 0 ? "24 h" : "0 h"); else *put_hmin(t, (int)((sun.set - sun.rise) * 1440.0 + 0.5)) = 0;
+		sun_row(1, "Day length", t);
+		if (sun.all) sun_row(0, sun.all > 0 ? "No sunset today" : "No sunrise today", "");
+		if (!gps.fix) gfx_text_c(&f_tiny, SAFE_W / 2, 240, "From your last GPS position", C_DIM, C_BG);
+	}
+	if (sun.state < SUN_DAY || sun.left == left) return;
+	left = sun.left;
+	*put_hmin(t, left) = 0;
+	sun_row(0, sun.state == SUN_DAY ? "Light left" : "Sunrise in", t);
+}
+#ifndef __csky__
+int ui_demo_sun(char *t)		// tests: what the page says, "state rise set left", and how often it was worked out
+{
+	char *p = put_u(t, sun.state, 1, ' ');
+	if (sun.state >= SUN_DAY) { *p++ = ' '; p = put_local(p, sun.rise); *p++ = ' '; p = put_local(p, sun.set); *p++ = ' '; p = put_u(p, (uint32_t)sun.left, 1, ' '); }
+	*p = 0;
+	return sun_calcs;
+}
+#endif
 // Copyright (C) 2026 Manuel - EA7JRS
 // WaveX DM-32: the Satellites app, as the SAT tab of the APRS LoRa+ project. The list sorted by the next pass with a
 // countdown; three pages for a satellite: the figures (pass to the second, where it rises, peaks and sets, the two passes

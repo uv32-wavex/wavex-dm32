@@ -354,6 +354,8 @@ int main(int argc, char **argv)
 				ui_tick(1000); radio_tick(10); ui_redraw(); continue;
 			}
 			if (!strncmp(t, "tz:", 3)) { void ui_demo_tz(int); ui_demo_tz(atoi(t + 3)); continue; }	// pictures: a time zone by its number (6 Eastern)
+			if (!strcmp(t, "sun")) { int ui_demo_sun(char *); char b[48]; ui_demo_sun(b); printf("%s|", b); continue; }	// tests: the GPS app's Sun page
+			if (!strcmp(t, "suncalcs")) { int ui_demo_sun(char *); char b[48]; printf("%d|", ui_demo_sun(b)); continue; }	// tests: how often it was worked out
 			if (!strcmp(t, "crash")) { void ui_crash_screen(uint32_t, uint32_t); ui_crash_screen(2, 0x0301ABCDu); continue; }	// what a crash shows
 			if (!strcmp(t, "quiet")) { void sim_stations(int n); sim_stations(0); continue; }	// tests: nothing on the air
 			if (!strncmp(t, "scankey:", 8)) { extern int sim_scan_from, sim_scan_n; sim_scan_n = 0; sim_scan_from = atoi(t + 8); continue; }	// 1.5 (sim_hw.c)

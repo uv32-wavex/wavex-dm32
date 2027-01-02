@@ -104,13 +104,38 @@ double wmm_declination(double lat, double lon, double alt_km, double year)
 
 // The sun's altitude, degrees (refraction not added): the low-precision solar coordinates of the Astronomical Almanac
 // (0.01 degree from 1950 to 2050), for the automatic theme: light while the sun is up
-double geo_sun_alt(double jd, double lat, double lon)
+static double sun_at(double jd, double lon, double *ha)	// its declination and hour angle, radians
 {
 	double n = jd - 2451545.0;
 	double L = m_fmod(280.460 + 0.9856474 * n, 360.0), g = m_fmod(357.528 + 0.9856003 * n, 360.0) * RAD;
 	double lam = (L + 1.915 * m_sin(g) + 0.020 * m_sin(2 * g)) * RAD, eps = (23.439 - 0.0000004 * n) * RAD;
 	double ra = m_atan2(m_cos(eps) * m_sin(lam), m_cos(lam)), dec = m_asin(m_sin(eps) * m_sin(lam));
 	double gmst = m_fmod(280.46061837 + 360.98564736629 * n, 360.0) * RAD;
-	double ha = gmst + lon * RAD - ra;
+	*ha = gmst + lon * RAD - ra;
+	return dec;
+}
+double geo_sun_alt(double jd, double lat, double lon)
+{
+	double ha, dec = sun_at(jd, lon, &ha);
 	return m_asin(m_sin(lat * RAD) * m_sin(dec) + m_cos(lat * RAD) * m_cos(dec) * m_cos(ha)) / RAD;
+}
+// Sunrise and sunset (-0.833 degrees: the upper edge, refraction in) around the local noon given. The sun's highest point
+// first, then each of the two from its hour angle, put right twice as the declination moves: 8 looks at the sun in all
+static double half_turn(double a) { return m_fmod(a + M_PI_D, 2 * M_PI_D) - M_PI_D; }
+int geo_sun_times(double noon, double lat, double lon, double *rise, double *set)
+{
+	double ha, dec, top = noon, sl = m_sin(lat * RAD), cl = m_cos(lat * RAD);
+	for (int i = 0; i < 2; i++) { sun_at(top, lon, &ha); top -= half_turn(ha) / (2 * M_PI_D); }
+	for (int s = -1; s <= 1; s += 2) {
+		double t = top;
+		for (int i = 0; i < 3; i++) {
+			dec = sun_at(t, lon, &ha);
+			double c = (-0.014538 - sl * m_sin(dec)) / (cl * m_cos(dec));	// sin(-0.833)
+			if (c <= -1) return 1;
+			if (c >= 1) return -1;
+			t += half_turn(s * (M_PI_D / 2 - m_asin(c)) - ha) / (2 * M_PI_D);
+		}
+		*(s < 0 ? rise : set) = t;
+	}
+	return 0;
 }

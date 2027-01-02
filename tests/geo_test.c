@@ -42,6 +42,25 @@ int main(void)
 	NEAR(geo_sun_alt(2461385.9583333, 69.65, 18.96), -2.757, 0.3, "sun Tromso polar night");
 	NEAR(geo_sun_alt(2461212.5833333, -33.87, 151.21), 32.686, 0.3, "sun Sydney winter noon");
 	NEAR(geo_sun_alt(2461213.0, 51.4779, 0), 61.957, 0.3, "sun Greenwich solstice");
+	// sunrise and sunset, against the NOAA solar calculator: the local noon as a Julian day, the two times, within a minute
+	static const struct { double noon, lat, lon, rise, set; const char *what; } sd[] = {
+		{ 2461407.9583, 41.9, 12.5, 2461407.7762563, 2461408.1598290, "Rome, January" },
+		{ 2461577.9167, 41.9, 12.5, 2461577.6491778, 2461578.2838331, "Rome, June" },
+		{ 2461485.0, 51.4779, 0, 2461484.7523717, 2461485.2587467, "Greenwich, equinox" },
+		{ 2461760.5417, -33.87, 151.21, 2461760.2781456, 2461760.8786797, "Sydney, December" },
+		{ 2461578.1667, 40.7128, -74.006, 2461577.8923415, 2461578.5213276, "New York, June" },
+		{ 2461437.9583, 69.65, 18.96, 2461437.8509166, 2461438.0633509, "Tromso, February" },
+		{ 2461672.2083, 0, -78.5, 2461671.9605241, 2461672.4650288, "Quito, equinox" } };
+	for (int i = 0; i < (int)(sizeof sd / sizeof sd[0]); i++) {
+		double r = 0, s = 0; char w[40];
+		CHECK(geo_sun_times(sd[i].noon, sd[i].lat, sd[i].lon, &r, &s) == 0, sd[i].what);
+		snprintf(w, sizeof w, "sunrise, %s", sd[i].what); NEAR(r, sd[i].rise, 1 / 1440.0, w);
+		snprintf(w, sizeof w, "sunset, %s", sd[i].what); NEAR(s, sd[i].set, 1 / 1440.0, w);
+	}
+	{ double r, s;
+	  CHECK(geo_sun_times(2461415.9583, 69.65, 18.96, &r, &s) == -1, "Tromso, January: no sunrise");
+	  CHECK(geo_sun_times(2461577.9167, 69.65, 18.96, &r, &s) == 1, "Tromso, June: no sunset");
+	  CHECK(geo_sun_times(2461577.9167, -80, 0, &r, &s) == -1, "80 S, June: no sunrise"); }
 	printf("%d checks, %d failed\n", checks, fails);
 	return fails != 0;
 }
