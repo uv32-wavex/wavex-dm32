@@ -8,6 +8,7 @@ int voice_room(void);			// room for another 160-sample frame
 void voice_out(const int16_t *pcm);	// one 20 ms frame; playing starts after two are queued
 void voice_idle_check(void);		// stops the speaker 200 ms after the last frame
 void voice_stop(void);
+uint32_t voice_pushed(void);		// samples the speaker took since power-on (TETRA's sound test measures its rate)
 void voice_agc(int on);			// Settings > Digital level: automatic gain on
 void voice_gain_db(int db);		// EA7JRS (#76): the fixed gain with the AGC off, -6 .. +12 dB in steps of 3
 // 1.7: the channel's receive filters (radio.c): 0 = the call now on the air doesn't play there (another NAC, RAN,

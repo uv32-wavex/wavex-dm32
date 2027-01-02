@@ -10,7 +10,8 @@
 //             0 name (14, zero padded)   14 rx Hz (u32)   18 tx Hz (u32, 0 = receive only)
 //             22 rx tone (u16)   24 tx tone (u16)   (0 none; CTCSS 0.1 Hz; DCS 0x8000 | octal, 0x4000 inverted)
 //             26 flags: bit 0 wide, bit 1 group call, bits 4-5 power (0 the radio's setting, 1 low, 2 mid, 3 high)
-//             27 digital: 0 FM, 1 DMR, 2 NXDN, 3 P25, 4 NXDN 9600, 6 YSF, 7 M17, 8 D-STAR
+//             27 digital: 0 FM, 1 DMR, 2 NXDN, 3 P25, 4 NXDN 9600, 6 YSF, 7 M17, 8 D-STAR, 9 TETRA (receive only: tx 0;
+//                a WaveX without TETRA takes it for a receive-only FM channel, and the PC editor keeps it as it is)
 //             28 DMR color code (low 4 bits), timeslot 2 (bit 4)   29 spare   30 talk group or ID (u32)   34-39 spare
 //   1.1.3: flags bits 2-3 receive AM (1) / SSB (2) on an FM channel; byte 29 squelch (0 the radio's setting, 1-10 = SQ 0-9);
 //   1.3: flags bit 6: left out of scans.
@@ -34,6 +35,7 @@
 //                      35 bits 0-4 route (0 the radio's, 1-26 that repeater's module A-Z, 31 direct), bits 5-6 UR
 //                      (0 the radio's, 1 CQCQCQ, 2 echo)   36-37 and byte 28 bit 5 the reflector: bits 0-9 number,
 //                      10-11 kind (1 REF, 2 XRF, 3 DCS), 12-16 module (1-26 = A-Z)
+//             TETRA    35 bit 0 direct mode (0 a network)   22-25 stay 0
 #pragma once
 #include <stdint.h>
 #include "radio.h"

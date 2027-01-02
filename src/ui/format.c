@@ -59,7 +59,7 @@ char *put_tone(char *p, uint16_t t)
 	p = put_u(p, t / 10, 1, ' '); *p++ = '.'; return put_u(p, t % 10, 1, ' ');
 }
 
-const char *mode_name(int m) { static const char *n[] = { "FM", "DMR", "P25", "NXDN", "NXDN96", "dPMR", "YSF", "M17", "D-STAR", "SSB", "AM" }; return n[m >= 0 && m < 11 ? m : 0]; }
+const char *mode_name(int m) { static const char *n[] = { "FM", "DMR", "P25", "NXDN", "NXDN96", "dPMR", "YSF", "M17", "D-STAR", "SSB", "AM", "TETRA" }; return n[m >= 0 && m < 12 ? m : 0]; }
 
 const char *const unit_dist[3] = { " km", " nm", " mi" };
 int ui_units(void)		// 0 metric, 1 nautical, 2 imperial

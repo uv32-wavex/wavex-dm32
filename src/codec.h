@@ -7,6 +7,8 @@
 #define CODEC_FRAME 160			// samples per 20 ms frame, 8 kHz
 int codec_start(void);			// 1 if the slot holds a codec and it ran its self-test
 int codec_ready(void);
+int codec_load_ms(void);		// how long codec_start took last (each time TETRA is left)
+void *codec_lend(uint32_t *size);	// its RAM for something else (TETRA), voice off meanwhile; codec_start() loads it again
 int codec_selftest(void);		// runs the codec once each way (Radio check)
 const char *codec_status(void);		// for Radio check
 void codec_decode(const uint8_t bits[49], int16_t pcm[CODEC_FRAME]);	// 49 parameter bits, one per byte

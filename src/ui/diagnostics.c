@@ -116,6 +116,7 @@ void radiochk_draw(int full)
 	if (radio_dstar_dev(-1) != 1000) { p = put_s(p, "  DS "); put_u(p, (uint32_t)radio_dstar_dev(-1), 1, ' '); }	// (#175: a trimmed D-STAR deviation shows)
 	RC_FIT(&f_small, 16, y, t, phy_stats.underruns ? C_ORANGE : C_TEXT, 206); y += 24;
 	{ char ct[80]; p = put_s(ct, "Codec: "); strncpy(p, codec_status(), 50); p[50] = 0;
+	  if (codec_ready() && codec_load_ms()) { p = put_s(p + strlen(p), ", "); p = put_u(p, (uint32_t)codec_load_ms(), 1, ' '); put_s(p, " ms"); }
 	  RC_FIT(&f_tiny, 16, y + 2, ct, codec_ready() ? C_GREEN : C_ORANGE, 206); }
 	uint32_t ns; int st = settings_state(&ns);
 	p = put_s(t, "Settings: ");

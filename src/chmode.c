@@ -242,3 +242,8 @@ void chm_set_ds_refl(chan_t *c, uint32_t v)
 	p16(c->xb + 1, v & 0xFFFF); c->x28 = (uint8_t)((c->x28 & ~1u) | ((v >> 16) & 1));
 	mark(c);
 }
+
+// ---- TETRA ----
+// (xb, not xt: a WaveX without TETRA reads the channel as FM, and would take xt for its tones)
+int chm_tetra_direct(const chan_t *c) { return on(c) && c->digital == CHM_TETRA && (c->xb[0] & 1); }
+void chm_set_tetra_direct(chan_t *c, int d) { c->xb[0] = (uint8_t)((c->xb[0] & 0xFE) | (d != 0)); mark(c); }

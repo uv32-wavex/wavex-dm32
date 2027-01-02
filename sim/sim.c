@@ -23,6 +23,12 @@
 #include "../src/ysf.h"
 #include "../src/dpmr.h"
 #include "../src/aprs.h"
+#include "../src/tetra_radio.h"
+// The sim's clock: millis() (sim_hw.c) moves with the time the script lets pass, so what times itself by it
+// (the DMR S-meter, the dPMR carrier gate, the PC notes) runs as on the radio. Was always 0
+extern uint32_t sim_ms;
+static void sim_ui_tick(uint32_t ms) { sim_ms += ms; ui_tick(ms); }
+#define ui_tick sim_ui_tick
 void gps_power(int on) { (void)on; }
 void gps_poll(void) {}
 
@@ -67,6 +73,7 @@ static int key_of(const char *s)
 	return 0;
 }
 
+static unsigned rd32_(const uint8_t *p) { return (unsigned)p[0] | (unsigned)p[1] << 8 | (unsigned)p[2] << 16 | (unsigned)p[3] << 24; }
 int main(int argc, char **argv)
 {
 	disp_init();
@@ -201,6 +208,23 @@ int main(int argc, char **argv)
 				if (me) chm_set_own_id(&c, me);
 				if (cc >= 0) chm_set_dpmr_cc(&c, cc);
 				chans_add(z, -1, &c); radio_select(3 + z, chans_zone_len(z) - 1); continue;
+			}
+			if (!strncmp(t, "chan:", 5)) {	// tests: a channel into your first zone (made when there is none): chan:<record mode>,<Hz>[,1 direct mode]
+				unsigned m = 0, hz = 0, d = 0; sscanf(t + 5, "%u,%u,%u", &m, &hz, &d);
+				int z = chans_zones() ? 0 : chans_new_zone("Tests");
+				chan_t c; memset(&c, 0, sizeof c); snprintf(c.name, 14, "T%u", hz / 1000u); c.rx = hz; c.tx = m == 9 ? 0 : hz; c.digital = (uint8_t)m; c.wide = 1; c.cc = 1; c.ts = 1; c.group = 1;
+				void chm_set_tetra_direct(chan_t *, int);
+				if (m == 9) chm_set_tetra_direct(&c, (int)d);
+				chans_add(z, -1, &c); continue;
+			}
+			if (!strcmp(t, "zones")) {	// tests: your zones, each with its channels
+				for (int z = 0; z < chans_zones(); z++) { printf("%s%s:", z ? "; " : "", chans_zone_name(z)); for (int i = 0; i < chans_zone_len(z); i++) printf("%s%s", i ? ", " : " ", chans_get(z, i)->name); }
+				printf("|"); continue;
+			}
+			if (!strcmp(t, "rec")) {	// tests: the channel in use as its 40 bytes, those that are not 0
+				uint8_t r[40]; chans_encode(zone_chan(radio_zone(), radio_index()), r);
+				printf("%s %u/%u", rv.name, rd32_(r + 14), rd32_(r + 18)); for (int i = 22; i < 40; i++) if (r[i]) printf(" %d:%d", i, r[i]);
+				printf("|"); continue;
 			}
 			if (!strncmp(t, "sel:", 4)) { int z = 0, i = 0; sscanf(t + 4, "%d,%d", &z, &i); radio_select(3 + z, i); continue; }	// tests: channel i of your zone z
 			if (!strncmp(t, "xs:", 3)) { int i = 0, v = 0; sscanf(t + 3, "%d,%d", &i, &v); if (i >= 0 && i < (int)sizeof saved.x) saved.x[i] = (uint8_t)v; continue; }	// tests: a byte of saved.x
@@ -390,7 +414,7 @@ int main(int argc, char **argv)
 			if (!strcmp(t, "lock")) { int ui_key_locked(void); printf("%d|", ui_key_locked()); continue; }	// tests: the keys locked
 			if (!strcmp(t, "tg")) { printf("%u/%u|", (unsigned)rv.tg, (unsigned)rv.ts); continue; }	// EA7JRS: tests: the talk group and slot in use
 			if (!strcmp(t, "cc")) { printf("%u|", (unsigned)rv.cc); continue; }	// 1.7: tests: the colour code in use (Quick settings)
-			if (!strncmp(t, "st:", 3)) {	// EA7JRS: tests: a signal on the air, st:<slot 0-11>,<Hz>,<dBm> (slots past the last are added)
+			if (!strncmp(t, "st:", 3)) {	// EA7JRS: tests: a signal on the air, st:<slot 0-23>,<Hz>,<dBm> (slots past the last are added)
 				void sim_station(int, uint32_t, int); void sim_stations(int); static int nst_used;
 				int i = atoi(t + 3); const char *c1 = strchr(t, ','); const char *c2 = c1 ? strchr(c1 + 1, ',') : 0;
 				if (c1 && c2) { sim_station(i, (uint32_t)atol(c1 + 1), atoi(c2 + 1)); if (i + 1 > nst_used) nst_used = i + 1; sim_stations(nst_used); }
@@ -398,6 +422,28 @@ int main(int argc, char **argv)
 			}
 			if (!strcmp(t, "PTT")) { ui_ptt(1); continue; }
 			if (!strcmp(t, "rvab")) { printf("%d %s %u %d sq%d / %s %u %d t%u|", rv.dual, rv.name, (unsigned)rv.hz, rv.mode, rv.sq, rv.b_name, (unsigned)rv.b_hz, rv.b_mode, (unsigned)rv.b_tone); continue; }	// tests: dual watch and the two sides
+			if (!strcmp(t, "tetra")) {	// tests: what TETRA shows: phase, the cells found, the cell it is on
+				tetra_view_t v; tetra_scan_cell_t c; if (!tetra_view(&v)) { printf("off|"); continue; }
+				printf("scan %d", v.scan);
+				for (int i = 0; tetra_found(i, &c); i++) printf(" / %u %d-%d la%d cc%d %d%s", (unsigned)c.hz, c.mcc, c.mnc, c.la, c.cc, c.dbm, !c.sysinfo ? " ?" : c.air_enc ? " enc" : "");
+				if (v.scan == TETRA_SCAN_OFF) { if (v.cell) printf(" on %u %d-%d q%d", (unsigned)v.hz, v.mcc, v.mnc, v.quality); else printf(" on %u %s", (unsigned)v.hz, v.direct ? "direct" : "nothing"); }
+				printf("|"); continue;
+			}
+			if (!strcmp(t, "tcall")) {	// tests: TETRA's call, speech played or not, and the talkgroups heard
+				tetra_view_t v; tetra_heard_t g; extern uint32_t sim_voice; static uint32_t was; if (!tetra_view(&v)) { printf("off|"); continue; }
+				if (v.direct) printf(v.comm ? "direct via %u: " : "direct: ", v.relay);
+				printf("%s%s%u from %u%s%s", v.playing ? "hears " : v.ssi ? "shows " : "no call ", v.individual ? "private " : "", (unsigned)v.ssi, (unsigned)v.party, v.enc ? " enc" : "", sim_voice - was > 20 ? " sound" : " silent");
+				was = sim_voice;
+				for (int i = 0; tetra_group(i, &g); i++) printf(" / %u%s%s", (unsigned)g.ssi, g.enc ? " enc" : "", g.mark ? " *" : "");
+				printf("%s|", v.filter ? " only" : ""); continue;
+			}
+			if (!strcmp(t, "tlast")) { tetra_view_t v; tetra_view(&v); printf("last %u|", (unsigned)v.last_ssi); continue; }	// tests: TETRA's last call
+			if (!strcmp(t, "tmsg")) {	// tests: TETRA's messages
+				uint32_t n, d; tetra_signals(&n, &d);
+				printf("%d, %d new, data %s", tetra_msgs(), tetra_msgs_new(), d ? "yes" : "no");
+				for (int i = 0; i < tetra_msgs(); i++) { const tetra_msg_t *m = tetra_msg(i); printf(" / %u>%u ", (unsigned)m->from, (unsigned)m->to); if (m->kind == TETRA_SDS_STATUS) printf("status %u", m->status); else printf("%s", m->text); }
+				printf("|"); continue;
+			}
 			if (!strcmp(t, "rfhz")) { printf("%u %d %d|", (unsigned)rf.hz, rv.mode, rv.tx); continue; }	// tests: the receiver's frequency, the mode, transmitting
 			if (!strncmp(t, "set:", 4)) { void ui_demo_setting(int, int); const char *c = strchr(t, ','); ui_demo_setting(atoi(t + 4), c ? atoi(c + 1) : 0); continue; }	// tests: a Settings row (number, value)
 			if (!strncmp(t, "inbox:", 6)) {	// EA7JRS: tests: a message into the inbox, inbox:<type>,<from>,<text> (_ for a space)

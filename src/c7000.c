@@ -3,6 +3,7 @@
 // codec, the transmitted CTCSS / DCS and the tone sender (1750 Hz, roger beep, AFSK).
 #include "c7000.h"
 #include "hw.h"
+#include "mini.h"
 #include "board.h"
 #include "rf.h"
 #include "cal.h"
@@ -61,9 +62,11 @@ void c7_dmr_init(void);
 static uint32_t subvoice_saved;
 
 static void codec(uint8_t r, uint8_t v) { CODEC(r) = v; }
+static void div_normal(void);
 
 void c7_init(uint8_t tx_center)
 {
+	div_normal();				// (a restart in the middle of TETRA)
 	C7(FM_BANDWIDTH) = 0x5F;
 	C7(FM_DEV_COEF) = 0x33500;
 	// The audio codec, as the stock DM32_NRF_049 firmware starts it: read-modify-write on the reset values, the AGC
@@ -234,8 +237,31 @@ static volatile uint32_t pump_idle = 1000;	// 2 ms ticks since the main loop las
 volatile uint32_t c7_tap_lost;			// halves dropped because the ring was full (the main loop held > 250 ms)
 void c7_audio_off(void) { pump_idle = 1000; }
 static volatile int in_dmr;		// the modem is in DMR (c7_dmr_enter .. c7_dmr_leave): the audio read as in 1.3, no pump
+// The wide tap (TETRA): the audio divider a quarter of its normal value, so the discriminator's samples come at 32 kHz
+// instead of 8 (found by the M17Forge / DM32-NK developers for the same chip). A half is then 8 ms: the 2 ms timer has
+// time enough. The ring is the caller's
+#define AUDIO_DIV	0x01C
+#define DIV_MASK	(0x7FFu << 16)
+#define DIV_8K		(0x600u << 16)
+#define DIV_32K		(0x180u << 16)
+static int16_t *volatile wide_ring;
+static uint32_t wide_mask, wide_last;
+static volatile uint32_t wide_w, wide_r;
+volatile uint32_t c7_wide_lost;
+static void wide_pump(void)
+{
+	uint32_t h = C7(FM_ADDR_SW) & 3u;
+	if (h == wide_last || (h != 1 && h != 2)) return;
+	wide_last = h;
+	if (wide_w - wide_r + 256 > wide_mask + 1) { c7_wide_lost++; return; }	// full: the new half goes, the reader's stay
+	volatile uint8_t *p = RX_AUDIO + (h == 2 ? 512 : 0);
+	int16_t *o = wide_ring + (wide_w & wide_mask);		// (a whole number of halves fits: no wrap inside one)
+	for (int i = 0; i < 256; i++) o[i] = (int16_t)(p[2 * i] << 8 | p[2 * i + 1]);
+	WX_SYNC(); wide_w += 256;
+}
 void c7_audio_pump(void)			// interrupt (voice.c's 2 ms timer)
 {
+	if (wide_ring) { wide_pump(); return; }
 	if (pump_idle >= 200) return;		// nobody reading (or transmitting): the modem's RAM left alone
 	pump_idle++;
 	uint32_t h = C7(FM_ADDR_SW) & 3u;
@@ -382,3 +408,38 @@ void c7_tap(int on)
 	C7(FM_DEV_COEF) = on ? 0x40A25 : 0x33500;
 	C7(WORK_MODE) = 0x80;
 }
+
+static void div_normal(void)	// a restart without a power cycle keeps the divider: never left at 32 kHz
+{
+	if ((C7(AUDIO_DIV) & DIV_MASK) == DIV_32K) C7(AUDIO_DIV) = (C7(AUDIO_DIV) & ~DIV_MASK) | DIV_8K;
+}
+int c7_wide_start(int16_t *ring, uint32_t size)
+{
+	div_normal();
+	if ((C7(AUDIO_DIV) & DIV_MASK) != DIV_8K || size < 512 || (size & (size - 1))) return 0;
+	c7_audio_off();
+	C7(AUDIO_DIV) = (C7(AUDIO_DIV) & ~DIV_MASK) | DIV_32K;
+	c7_tap(1);
+	uint32_t p = irq_off();
+	wide_mask = size - 1; wide_w = wide_r = 0; wide_last = C7(FM_ADDR_SW) & 3u; c7_wide_lost = 0;
+	wide_ring = ring;
+	irq_restore(p);
+	return 1;
+}
+void c7_wide_stop(void)
+{
+	uint32_t p = irq_off();
+	wide_ring = 0;
+	irq_restore(p);
+	div_normal();
+	c7_tap(0);
+}
+int c7_wide_take(int16_t *out, int n)
+{
+	if (!wide_ring || wide_w - wide_r < (uint32_t)n) return 0;
+	WX_SYNC();
+	for (int i = 0; i < n; i++) out[i] = wide_ring[(wide_r + (uint32_t)i) & wide_mask];
+	WX_SYNC(); wide_r += (uint32_t)n;
+	return n;
+}
+void c7_wide_flush(void) { uint32_t p = irq_off(); wide_r = wide_w; irq_restore(p); }

@@ -12,10 +12,10 @@ rf_status_t rf = { 'A', 0, 0, 0, 55, 0, -128, 0, 0, 0, 0 };
 static uint32_t at;
 int board_rtc_read(uint8_t values[7]) { return 0; }
 int board_rtc_write(uint16_t day, uint8_t hour, uint8_t minute, uint8_t second) { return 0; }
-static struct { uint32_t f; int d; } st[12] = { {146520000,-70},{162550000,-85},{162400000,-104},{462562500,-95},{146640000,-100} };
+static struct { uint32_t f; int d; } st[24] = { {146520000,-70},{162550000,-85},{162400000,-104},{462562500,-95},{146640000,-100} };
 static unsigned nst = 5;
-void sim_stations(int n) { nst = n < 0 ? 0 : n > 12 ? 12 : (unsigned)n; }		// the web emulator's "Signals on the air"
-void sim_station(int i, uint32_t hz, int dbm) { if (i >= 0 && i < 12) { st[i].f = hz; st[i].d = dbm; } }
+void sim_stations(int n) { nst = n < 0 ? 0 : n > 24 ? 24 : (unsigned)n; }		// the web emulator's "Signals on the air"
+void sim_station(int i, uint32_t hz, int dbm) { if (i >= 0 && i < 24) { st[i].f = hz; st[i].d = dbm; } }
 static int fake(uint32_t hz)	// signals: by default 146.52 strong, 162.55 (NOAA 1) medium, 162.40 weak, 462.5625
 {
 	int best = -128;
@@ -113,9 +113,11 @@ int tx_policy_ok(uint32_t hz, int digital);
 int sim_fm_keys;	// 1.8 test10: tests: FM key-ups
 int rf_tx_on(uint32_t hz, int wide, int power, int tone, uint16_t value) { sim_fm_keys++; if (tx_policy_ok(hz, 0)) { sim_tx = 1; return 1; } return 0; }
 int tx_policy(void) { return 0; }
-int tx_policy_ok(uint32_t hz, int digital) { return (hz >= 144000000 && hz <= 148000000) || (hz >= 420000000 && hz <= 450000000) || (!digital && ((hz >= 462550000 && hz <= 462725000) || (hz >= 467550000 && hz <= 467725000))); }
+static int sim_rx_only; void rf_receive_only(int on) { sim_rx_only = on; }
+int tx_policy_ok(uint32_t hz, int digital) { return !sim_rx_only && ((hz >= 144000000 && hz <= 148000000) || (hz >= 420000000 && hz <= 450000000) || (!digital && ((hz >= 462550000 && hz <= 462725000) || (hz >= 467550000 && hz <= 467725000)))); }
 const char *rf_tx_why(uint32_t hz, int digital)	// (as rf.c, for the sim)
 {
+	if (sim_rx_only) return "TETRA is open:\nreceive only";
 	if (hz >= 406000000u && hz <= 406100000u) return "406.0-406.1 MHz: distress\nbeacons, never transmitted";
 	if (!((hz >= 136000000u && hz <= 174000000u) || (hz >= 400000000u && hz <= 470000000u))) return hz < 136000000u ? "No transmitter below 136 MHz\nTX: 136-174, 400-470 MHz" : "No transmitter on this frequency\nTX: 136-174, 400-470 MHz";
 	if (!tx_policy_ok(hz, digital)) {
@@ -173,10 +175,11 @@ void c7_fm_rx(int w) {}
 void c7_play(int on) {}
 int c7_audio_half(int16_t *o) { return 0; }
 uint32_t board_ticks(void) { return 0; }
-uint32_t millis(void) { return 0; }	// 1.3.1 (ui_pc_note: the PC notes are drawn on the radio only)
+uint32_t sim_ms; uint32_t millis(void) { return sim_ms; }	// 1.3.1; the time the script let pass (sim.c, sim_ui_tick)
 int sim_codec; int codec_ready(void) { return sim_codec; }
 const char *codec_status(void) { return "no codec (sim)"; }
 int codec_selftest(void) { return 0; }
+int codec_load_ms(void) { return 0; }
 #include "../src/dmr.h"
 dmr_call_t dmr_call; dmr_stats_t dmr_stats;
 // Tools > DMR check: with SIM_DMRCHK set, a made-up over (for pictures of the screen; the modem isn't simulated)
@@ -301,7 +304,9 @@ void dpmrtx_start(const dpmrtx_cfg_t *c) { sim_gw_dst = c->dst; sim_gw_grp = 1; 
 void dpmrtx_stop(void) { sim_tx = 0; } int dpmrtx_chunk(uint8_t o[36]) { return 0; }
 void nxdn_start_rate(int r) {}
 void c7_dtmf(uint16_t l, uint16_t h) {} void c7_mic_pcm(int on) {}
-void voice_out(const int16_t *p) {}
+uint32_t sim_voice;	// speech or beeps played, in 20 ms frames
+void voice_out(const int16_t *p) { (void)p; sim_voice++; }
+uint32_t voice_pushed(void) { return sim_ms * 8; }
 int voice_room(void) { return 1; }
 int voice_room_frames(int frames) { (void)frames; return 1; }
 void voice_idle_check(void) {}
@@ -399,3 +404,47 @@ void rf_dcs_probe(uint16_t code) { dcs_asked = code; }
 int rf_dcs_probe_read(void) { return dcs_asked ? sim_dcs_way : 0; }
 void rf_sub_scan(int on) { (void)on; }
 int rf_sub_scan_read(uint16_t *v) { (void)v; return 0; }
+
+#include "../src/tetra/tetra_acelp.h"
+// TETRA: recorded or made-up carriers as the 32 kHz tap gives them, SIM_TETRA="hz=file,hz=file" (16 bit little endian,
+// played round and round; tests/tetra_gen.c makes them), and hiss where there is none
+int codec_start(void) { return 0; }
+void *codec_lend(uint32_t *size) { static uint8_t mem[0x14600 + 0x4000] __attribute__((aligned(16))); *size = sizeof mem; return mem; }	// (pointers are longer here)
+void rf_wide(uint32_t hz) { at = hz; }
+volatile uint32_t c7_wide_lost;
+static uint32_t wide_from; static int wide_on;
+int c7_wide_start(int16_t *ring, uint32_t size) { (void)ring; (void)size; wide_on = 1; wide_from = sim_ms * 32; return 1; }
+void c7_wide_stop(void) { wide_on = 0; }
+void c7_wide_flush(void) { wide_from = sim_ms * 32; }
+const tetra_tables_t *tetra_tables_room(void)	// SIM_TETRA_TABLES: made-up speech codebooks (tetra_gen tables <file>)
+{
+	static tetra_tables_t none; static const tetra_tables_t *t;
+#ifndef WASM
+	long n; char *f = getenv("SIM_TETRA_TABLES");
+	if (!t && f && !(t = sim_load(f, &n))) t = &none;
+#endif
+	return t ? t : &none;
+}
+int c7_wide_take(int16_t *out, int n)
+{
+	static struct { uint32_t hz; int16_t *x; long n; } c[24]; static int nc = -1;
+	if (!wide_on || sim_ms * 32 - wide_from < (uint32_t)n) return 0;
+#ifndef WASM
+	if (nc < 0) {
+		nc = 0;
+		char *e = getenv("SIM_TETRA") ? strdup(getenv("SIM_TETRA")) : 0;
+		for (char *t = e, *next; t && nc < 24; t = next) {	// (not strtok: the script is being read with it)
+			next = strchr(t, ','); if (next) *next++ = 0;
+			char *f = strchr(t, '='); if (!f) continue;
+			*f++ = 0; c[nc].hz = (uint32_t)atol(t); c[nc].x = sim_load(f, &c[nc].n); c[nc].n /= 2;
+			if (c[nc].x && c[nc].n > 0) nc++;
+		}
+		free(e);
+	}
+#endif
+	static uint32_t hiss = 1;
+	int k = 0; while (k < nc && c[k].hz != at) k++;
+	for (int i = 0; i < n; i++) out[i] = k < nc ? c[k].x[(wide_from + (uint32_t)i) % (uint32_t)c[k].n] : (int16_t)((hiss = hiss * 1103515245u + 12345u) >> 18) - 8192;
+	wide_from += (uint32_t)n;
+	return n;
+}

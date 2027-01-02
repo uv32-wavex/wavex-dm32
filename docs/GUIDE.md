@@ -375,7 +375,44 @@ Conventional P25 (Phase 1) receives and transmits on the ham bands; set your rad
 
 ### DIGITAL
 
-The digital voice apps in one place: **P25 trunking** (the P25 app), **Reflectors** (rooms through a hotspot or repeater with Pi-Star: M17, D-STAR, YSF and DMR, with XLX and Link status on DMR), **WIRES-X** and **DMR check** (<kbd>0</kbd>: the raw page; <kbd>OK</kbd> clears it). <kbd>Back</kbd> from any of them returns here.
+The digital voice apps in one place: **P25 trunking** (the P25 app), **Reflectors** (rooms through a hotspot or repeater with Pi-Star: M17, D-STAR, YSF and DMR, with XLX and Link status on DMR), **WIRES-X** and **DMR check** (<kbd>0</kbd>: the raw page; <kbd>OK</kbd> clears it) and **TETRA**. <kbd>Back</kbd> from any of them returns here.
+
+**TETRA** shows the TETRA networks around you. It opens on the last cell you listened to, also after the radio was off. The first time it searches: it measures a band of 10 MHz (420-430 MHz, or the one your channel is in), tries the strong signals and lists every cell: frequency, network code (country and network, such as 204-641), level, area, and *encryption* or *clear*. This takes one to two minutes.
+
+- <kbd>OK</kbd>: stay on the selected cell and see its calls (below). <kbd>Back</kbd>: the list again
+- type a frequency (380 to 470 MHz), such as <kbd>4</kbd><kbd>2</kbd><kbd>2</kbd><kbd>6</kbd><kbd>1</kbd><kbd>2</kbd><kbd>5</kbd>, then <kbd>OK</kbd>: listen there for a network (<kbd>#</kbd> instead: direct mode, below). Your channel and VFO stay as they are
+- <kbd>0</kbd> on the list: listen on your channel's or VFO's frequency
+- <kbd>*</kbd> on the list: search again. <kbd>#</kbd> on the list: the next band, 380-390 up to 460-470 MHz; the band is remembered
+- <kbd>P1</kbd> on the list, when the search is done: save every cell found as a channel, at once. <kbd>OK</kbd> saves them all, <kbd>#</kbd> only the clear ones, any other key none. They go into a zone for each band, such as *TETRA 420-430*, named after the network and the frequency (*6359 421.2125*). Cells that are a channel already are left out, so search the next band, or this one again, and save again
+
+**The calls of a cell.** The card shows the call on the air: the talkgroup (green: you hear it, orange: encrypted), the number of the radio that talks and for how long. Under it are the talkgroups heard since you opened the cell, the latest first.
+
+- <kbd>Up</kbd>/<kbd>Down</kbd>: select a talkgroup. <kbd>OK</kbd>: mark it (a green *), or take the mark away
+- <kbd>#</kbd>: hear only the marked talkgroups, or all again. The first four marks are remembered after the radio was off
+- <kbd>*</kbd>: the details: signal, quality, area and colour code, main carrier, offset, and how busy the decoder is. *Signaling* counts what the cell sends to its radios, and how much of it was short data: when it counts up but there are no calls, reception is fine and the network is just quiet. <kbd>OK</kbd> there is a sound test: a tone of 1.4 seconds, after which *Sound* should say about 8000 a second. <kbd>#</kbd> there turns the audio the other way up, a test for when known cells are never found
+
+Encrypted calls are shown and stay silent: nobody can hear them without the key. Their talkgroup numbers are often scrambled too. Private calls (one radio to another) are shown but not played.
+
+**Messages.** <kbd>*</kbd> twice on the calls page: the text and status messages sent in clear, on a network or in direct mode, with the sender and who it was for. The calls page says so when there are new ones. A status is a number whose meaning each network decides; only 0 is fixed, an emergency. Much short data is for machines (positions, for example) and isn't shown. When you hear only the marked talkgroups, you see only their messages.
+
+- <kbd>Up</kbd>/<kbd>Down</kbd>: older ones, the last ten. <kbd>#</kbd>: clear them. They are never saved: gone when the radio is off
+
+**Direct mode.** TETRA radios can also talk to each other without a network, like FM simplex. Type the frequency and press <kbd>#</kbd> instead of <kbd>OK</kbd>. The page is the same one, called *TETRA direct*: who talks, the talkgroups, the marks and the sound. Nothing is on the air between two calls, so *No call* and no quality is normal then. A call through a TETRA repeater or gateway shows its number.
+
+- <kbd>0</kbd> on the calls page: direct mode, and <kbd>0</kbd> again: back to the network. Each keeps its own last frequency, and TETRA opens in the one you used last
+- *A network* on the card: this frequency belongs to a network; <kbd>0</kbd> listens to it
+- the details (<kbd>*</kbd>) count the bursts and blocks received, for a weak signal
+
+**Sound.** Clear calls need the speech tables of the TETRA standard. They belong to ETSI and may not be passed on, so no WaveX download has them: the page then says *no sound* and only shows the calls. You can add them for your own radio: download [EN 300 395-2](https://www.etsi.org/deliver/etsi_en/300300_300399/30039502/01.03.03_60/en_30039502v010303p0.zip) from ETSI (free) and pick that zip in step 1 of the one-file installer, under your Baofeng file. The installer checks it and puts the tables into the firmware on your own computer; nothing is sent anywhere. Do it again at every update. If you build WaveX yourself, `make tetra-voice ETSI=<the zip>` makes an installer with the tables in it. Don't share that installer or its firmware.
+
+**TETRA channels.** <kbd>P1</kbd> on the calls page saves what you listen to, a network or direct mode, as a channel: give it a name, pick one of your zones or the one of its band (such as *TETRA 420-430*), and <kbd>Back</kbd> saves it. <kbd>P1</kbd> on the list saves every cell found. In the channel editor *TETRA (RX)* is also a mode. Turn to the channel and TETRA starts by itself, a third of a second after you stop there. The home screen shows the network or *direct mode*, the talkgroup and who talks, and clear calls play. Open TETRA there for the talkgroups, marks and messages of that channel; the marks count for all channels.
+
+- like a TETRA radio it goes to a stronger mast of the same network by itself, and follows a call to another frequency: the lower card then says which frequency it is on
+- it is receive only: PTT is refused, and beacons wait until you are on another channel
+- scans, dual watch and the priority channel leave TETRA channels alone
+- the Channel Manager on the PC calls the mode *Other (9)* and keeps the channel as it is. A WaveX without TETRA sees a receive-only FM channel; don't edit it there
+
+It only receives: PTT, beacons and digital voice are off while TETRA is open.
 
 ### SCOPE
 

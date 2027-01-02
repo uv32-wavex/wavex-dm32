@@ -47,19 +47,20 @@ void tools_draw(void)
 
 // ---- EA7JRS (Copyright (C) 2026 Manuel - EA7JRS): the DV home tile gathers the digital voice apps: P25 trunking,
 // the reflectors, WIRES-X rooms and the DMR check. Back from each goes back to DV, on its row ----
-static const struct { const char *name, *what; uint8_t app; } dv_apps[4] = {
+static const struct { const char *name, *what; uint8_t app; } dv_apps[5] = {
 	{ "P25 trunking", "Systems, talk groups, NAC", A_P25 }, { "Reflectors", "M17, D-STAR, YSF, DMR rooms", A_GW },
-	{ "WIRES-X", "C4FM rooms", A_WIRESX }, { "DMR check", "Your ID on the air", A_DMRCHK } };
+	{ "WIRES-X", "C4FM rooms", A_WIRESX }, { "DMR check", "Your ID on the air", A_DMRCHK },
+	{ "TETRA", "Networks on the air (receive)", A_TETRA } };
 static void dvapp_row(int i, char *a, char *b) { put_s(a, dv_apps[i].name); put_s(b, ">"); }
 void dvapps_draw(void)
 {
-	if (ui_screen_list()->row != dvapp_row || ui_screen_list()->count != 4) list_set(ui_screen_list(), 4, 0, dvapp_row);
-	list_draw(ui_screen_list(), "Digital", dv_apps[ui_screen_list()->selected < 4 ? ui_screen_list()->selected : 0].what);
+	if (ui_screen_list()->row != dvapp_row || ui_screen_list()->count != 5) list_set(ui_screen_list(), 5, 0, dvapp_row);
+	list_draw(ui_screen_list(), "Digital", dv_apps[ui_screen_list()->selected < 5 ? ui_screen_list()->selected : 0].what);
 }
 void dvapps_back(int app)	// back from one of DV's apps: DV, on that app's row
 {
-	int i = 0; while (i < 3 && dv_apps[i].app != app) i++;
-	open_app(A_DV); list_set(ui_screen_list(), 4, i, dvapp_row); dvapps_draw();
+	int i = 0; while (i < 4 && dv_apps[i].app != app) i++;
+	open_app(A_DV); list_set(ui_screen_list(), 5, i, dvapp_row); dvapps_draw();
 }
 // ---- EA7JRS (Copyright (C) 2026 Manuel - EA7JRS, PR #123): IMAGES, a home tile (the SSTV tile's place) with SSTV
 // (receive and send) and SSDV (FSK packet images, out of Tools); Back from either comes back here, on its row ----
@@ -82,8 +83,8 @@ void images_key(int k)
 
 void dvapps_key(int k)
 {
-	if (k == K_UP || k == K_DOWN) { if (list_key(ui_screen_list(), k)) list_hint(ui_screen_list(), dv_apps[ui_screen_list()->selected < 4 ? ui_screen_list()->selected : 0].what); return; }	// (only the rows and the line under them)
-	if (k == K_OK || (k >= K_1 && k <= K_4)) { int i = k == K_OK ? ui_screen_list()->selected : k - K_1; if (i < 4) open_app(dv_apps[i].app); }
+	if (k == K_UP || k == K_DOWN) { if (list_key(ui_screen_list(), k)) list_hint(ui_screen_list(), dv_apps[ui_screen_list()->selected < 5 ? ui_screen_list()->selected : 0].what); return; }	// (only the rows and the line under them)
+	if (k == K_OK || (k >= K_1 && k <= K_5)) { int i = k == K_OK ? ui_screen_list()->selected : k - K_1; if (i < 5) open_app(dv_apps[i].app); }
 }
 
 void tools_key(int k)

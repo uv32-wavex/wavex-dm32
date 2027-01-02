@@ -29,6 +29,13 @@ void c7_rf_mode_flip(void);
 void c7_rx_way(void);			// 1.3: RF_MODE's receive inversion by the RF driver's audio output (rf_dmr_b_af)
 void c7_dmr_leave(void);
 void c7_tap(int on);
+// TETRA: the same tap four times as fast (32 kHz), into a ring the caller lends (size a power of two, samples). 0: the
+// chip's divider isn't as expected, nothing changed. c7_wide_stop puts the divider back
+int c7_wide_start(int16_t *ring, uint32_t size);
+void c7_wide_stop(void);
+int c7_wide_take(int16_t *out, int n);	// the next n samples, or 0 if fewer are waiting
+void c7_wide_flush(void);		// old samples dropped (a new frequency)
+extern volatile uint32_t c7_wide_lost;	// halves dropped: the ring was full
 
 void c7_phy_begin(uint8_t tx_center, uint16_t modcal, uint16_t dev_hz, uint8_t idle);	// physical-layer transmit
 void c7_phy_end(void);

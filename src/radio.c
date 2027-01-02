@@ -47,6 +47,7 @@ static int c4fm_gps;			// EA7JRS: Settings > Share GPS: our position in C4FM too
 #include "dmr.h"
 #include "nxdn.h"
 #include "p25.h"
+#include "tetra_radio.h"
 #include "port.h"
 
 // ---- WaveX's own channels (zone 0) ----
@@ -382,6 +383,10 @@ static int on_b;			// dual watch: side B on the receiver right now (its whole st
 static uint32_t dual_ms;
 static uint8_t tone_sig;		// 1.8: the Tone app hears a signal (counts down 0.5 s after it goes)
 int radio_tone_signal(void) { return tone_sig != 0; }
+// Who has the receiver for TETRA (tetra_radio.c): the app, or a TETRA channel: on its way (turning past one loads
+// nothing), listening, or it could not start
+enum { TETRA_OFF, TETRA_APP, TETRA_CH, TETRA_WAIT, TETRA_BAD };
+static int tetra_on;
 static int tonefind_on;			// the Tone app is listening for a CTCSS tone or DCS code on the flat audio (tap 11)
 static int pager_on;			// the Pager app is open: POCSAG from the flat discriminator audio (tap 10)
 static int ssdv_baud;			// APRS+ (EA7JRS): the SSDV app is open: FSK images from the flat audio (tap 12), 4800 or 2400 Bd
@@ -538,12 +543,12 @@ static const chan_t *side_ch(const side_t *s) { return s->vfo ? 0 : zone_chan(s-
 static uint32_t side_rx(const side_t *s) { const chan_t *c = side_ch(s); return c ? c->rx : s->hz; }
 static int side_mode(const side_t *s)	// as rv.mode
 {
-	const chan_t *c = side_ch(s); int d = c ? c->digital : s->dmr, m = d == 2 ? 3 : d == 3 ? 2 : d >= 4 ? d : d ? 1 : 0;
+	const chan_t *c = side_ch(s); int d = c ? c->digital : s->dmr, m = d == 2 ? 3 : d == 3 ? 2 : d == CHM_TETRA ? RV_TETRA : d >= 4 ? d : d ? 1 : 0;
 	if (c ? !d && c->am == 2 : s->ssb) m = 9;
 	if (rf_is_air(side_rx(s)) || (!m && (c ? c->am == 1 : s->am))) m = 10;
 	return m;
 }
-static int side_digital(const side_t *s) { int m = side_mode(s); return m >= 1 && m <= 8; }
+static int side_digital(const side_t *s) { int m = side_mode(s); return (m >= 1 && m <= 8) || m == RV_TETRA; }
 static uint16_t side_rtone(const side_t *s) { const chan_t *c = side_ch(s); return c ? c->rx_tone : s->rtone; }
 static int side_sq(const side_t *s) { const chan_t *c = side_ch(s); return c && c->sq ? c->sq - 1 : s->sq; }
 static void side_view(const side_t *s)	// the card of the side not on the receiver
@@ -583,7 +588,7 @@ static void view(void)		// the home card
 		// 1.1.3: the channel's own mode on the card, as the VFO's (record 1 DMR, 2 NXDN, 3 P25, 4+ as named): every
 		// digital channel showed "DMR", so YSF and D-STAR channels looked as if they had been imported wrong (#21, #71)
 		int d = c->digital;
-		rv.hz = rx_now(); rv.ch = (uint16_t)(idx + 1); rv.mode = (uint8_t)(d == 2 ? 3 : d == 3 ? 2 : d >= 4 ? d : d ? 1 : 0);
+		rv.hz = rx_now(); rv.ch = (uint16_t)(idx + 1); rv.mode = (uint8_t)(d == 2 ? 3 : d == 3 ? 2 : d == CHM_TETRA ? RV_TETRA : d >= 4 ? d : d ? 1 : 0);
 		if (!d && c->am == 2) rv.mode = 9;	// 1.1.3: an SSB channel
 		rv.ts = (uint8_t)ch_ts(); rv.cc = (uint8_t)ch_cc(); rv.tg = ch_tg();
 	}
@@ -611,7 +616,7 @@ static int digital_now(void)	// 1 DMR, 2 NXDN, 3 P25, 4 NXDN 9600
 	if (rf_is_air(vfo ? vfo_hz : zone_chan(zone, idx)->rx)) return 0;
 	return vfo ? vfo_dmr : zone_chan(zone, idx)->digital;
 }
-int radio_digital(void) { return digital_now(); }	// 5 dPMR, 6 YSF, 7 M17, 8 D-STAR
+int radio_digital(void) { return digital_now(); }	// 5 dPMR, 6 YSF, 7 M17, 8 D-STAR, 9 TETRA
 
 // ---- Gateways: hotspots and repeaters with Pi-Star / MMDVMHost and G4KLX's gateways (Copyright (C) 2026 Manuel -
 // EA7JRS). Settings x[28] D-STAR route (0 direct, 1 through a gateway), x[29] its module letter (0: B), x[30..37] the
@@ -988,6 +993,7 @@ int radio_text_send(const char *t)
 		return radio_text_send_to(t, tg ? tg : 9, ch_group());
 	}
 	if (!text_on) return 0;
+	if (tetra_on) { why = "TETRA: receive only"; return 0; }	// (it would wait, and go out on the next channel)
 	return wxtext_send(t);
 }
 // The Call app: a private DMR call to one ID. call_dst set: PTT talks to that ID only (private call); the ring,
@@ -1036,11 +1042,86 @@ void radio_hotspot(int on, uint32_t hz, int cc)	// the MMDVM hotspot owns the re
 	tune();
 }
 int radio_power(void) { return power; }
+// ---- a TETRA channel: the decoder has the voice codec's memory while the radio is on it (tetra_radio.h) ----
+#define TETRA_WAIT_MS 300u
+static int scope_on;
+static uint8_t level_of(int dbm);
+static uint32_t tetra_ms;
+static int tetra_begin(void)		// the receiver and the memory to TETRA; 0: they can't
+{
+	if (rf_napping()) rf_sleep(0);
+	tap_stop();
+	if (dmr_active()) dmr_stop();
+	rf_decode(0);
+	rf_mute(hold);
+	voice_init();			// the 2 ms timer that collects the samples
+	rf_receive_only(1);
+	if (tetra_start()) return 1;
+	rf_receive_only(0);
+	rf_dmr(0, 0);
+	return 0;
+}
+static void tetra_let_go(void)		// a TETRA channel's receiver back (the app's: radio_tetra)
+{
+	if (tetra_on < TETRA_CH) return;
+	if (tetra_on == TETRA_CH) { tetra_stop(); rf_dmr(0, 0); }
+	rf_receive_only(0);
+	rf_mute(hold);
+	tetra_on = TETRA_OFF;
+	rv.rx = 0; rv.level = 0; changed = 1;
+}
+static void tetra_listen_here(void)
+{
+	uint32_t hz = rx_now(); int d = chm_tetra_direct(zone_chan(zone, idx));
+	if (!tetra_stays(hz, d)) { if (d) tetra_direct(hz); else tetra_listen(hz); }
+	rf.hz = hz;
+}
+static void tetra_tune(void)		// tune() on a TETRA channel
+{
+	if (hold || scope_on || scanning) {	// something else has the speaker or the receiver: silent until it is done
+		tetra_let_go(); tap_stop(); if (dmr_active()) dmr_stop();
+		rf_tune(rx_now(), 1, 0); rf_peek_mute(1);
+		rf.hz = rx_now();
+	}
+	else if (tetra_on == TETRA_CH) tetra_listen_here();	// (from one to the next: nothing to load)
+	else {
+		if (tetra_on == TETRA_OFF) { tap_stop(); if (dmr_active()) dmr_stop(); rf_receive_only(1); rf_mute(1); }
+		tetra_on = TETRA_WAIT; tetra_ms = 0; rf.hz = rx_now();
+		rv.rx = 0; rv.level = 0;
+	}
+	view();
+}
+static void tetra_run(uint32_t ms)	// the main loop on TETRA
+{
+	static uint32_t sig;
+	tetra_view_t v;
+	if (tetra_on == TETRA_BAD) return;
+	if (tetra_on == TETRA_WAIT) {
+		if ((tetra_ms += ms) < TETRA_WAIT_MS) return;
+		tetra_ms = 0;
+		if (tetra_begin()) { tetra_on = TETRA_CH; tetra_listen_here(); }
+		else { tetra_on = TETRA_BAD; rf_receive_only(1); rf_mute(1); }
+		changed = 1;
+		return;
+	}
+	tetra_poll();
+	if (tetra_on != TETRA_CH || (tetra_ms += ms) < 100u) return;
+	tetra_ms = 0;
+	(void)tetra_view(&v);			// the home card
+	int on = v.cell || v.ssi || v.individual || v.enc, q = rf_quiet_dbm(), md = v.rssi_dbm;
+	if (q > -112 && q < 0) md -= q + 112;
+	uint8_t lv = on ? level_of(md) : 0;
+	uint32_t s = v.ssi ^ v.party << 5 ^ v.last_ssi << 9 ^ (uint32_t)v.playing << 31 ^ (uint32_t)v.enc << 30 ^ (uint32_t)v.cell << 29 ^ (uint32_t)v.individual << 28 ^ (uint32_t)v.held << 27 ^ (uint32_t)v.mnc << 11 ^ v.state ^ v.hz;
+	if (v.playing != rv.rx || lv != rv.level || s != sig) { rv.rx = v.playing; rv.level = lv; sig = s; changed = 1; }
+}
+
 static void tune(void)
 {
 	if (dg_over && dg_over_at != dg_here()) dg_over = 0;	// another channel: the typed DG-ID goes
 	if (ov.on && (vfo || ov.z != zone || ov.i != (int)idx)) ov.on = 0;	// Quick settings (PR #153): left that channel
-	if (txing) return;
+	if (txing || tetra_on == TETRA_APP) return;	// (the TETRA app: tuned when it lets the receiver go)
+	if (digital_now() == CHM_TETRA && !hot_on && !tonefind_on) { tetra_tune(); return; }
+	tetra_let_go();
 	if (hot_on) {
 		tap_stop();
 		if (dmr_active()) dmr_stop();
@@ -1333,6 +1414,7 @@ static void ptt_b_done(void)	// the other-side transmission is over: the side in
 }
 int radio_ptt(int down)
 {
+	if (tetra_on && down) { why = tetra_on == TETRA_APP ? "TETRA is open:\nreceive only" : "TETRA channel:\nreceive only"; return 0; }
 	if (down && !txing && !ptt_keep_b) radio_b_back();	// dual watch: PTT talks on the side in use (1.8: also ends a short look at B, so a refused PTT can't leave the receiver there)
 	if (down && !txing) { why = ""; c7_mic_gain(digital_now() && mic_dig_db != 0xFF ? mic_dig_db : mic_fm_db); }	// a new transmission: no leftover message (e.g. "Call update sent") when it ends
 	if (!down) {
@@ -1579,7 +1661,7 @@ void radio_rename(int i, const char *name)	// a memory's name (the Channels app,
 	mem_build(); settings_dirty(); view();
 }
 void radio_monitor(int on) { mon = on; changed = 1; }
-void radio_hold(int on) { hold = on; rf_mute(on); if (!on) tune(); }
+void radio_hold(int on) { hold = on; rf_mute(on); if (!on || tetra_on >= TETRA_CH) tune(); }
 
 // ---- recent: every signal heard (squelch opened), newest first ----
 recent_t recent[NRECENT];
@@ -1621,6 +1703,7 @@ void radio_scan_mode(int m) { scan_mode = m; }
 static void scan_peek(void)
 {
 	uint32_t hz = vfo ? vfo_hz : zone_chan(zone, idx)->rx;
+	tetra_let_go();
 	tap_stop();
 	if (dmr_active()) dmr_stop();
 	// 1.8 (Discord: audio quieter while the scan holds on a channel, louder once the scan is stopped): the scan listened
@@ -1656,6 +1739,7 @@ static const uint8_t wx_skip0[5] = { 0xF0, 0x07, 0, 0, 0 };
 int radio_chan_skip(int z, int i)
 {
 	if (i < 0 || i >= zone_len(z)) return 0;
+	if (zone_chan(z, i)->digital == CHM_TETRA) return 1;	// (its decoder takes too long to say that there is a call)
 	if (z == 0) return i < 40 && ((saved.x[20 + (i >> 3)] ^ wx_skip0[i >> 3]) >> (i & 7) & 1);
 	if (z == ZONE_MEM) return (saved.mem[mem_slot[i]].used & 2) != 0;
 	if (zone_is_mine(z)) return zone_chan(z, i)->skip;
@@ -1693,9 +1777,10 @@ static void scan_next(void)
 	} else scan_step_channel();
 	if (!locked_out(rx_now()) && (vfo || !radio_chan_skip(zone, idx))) break;
 	}
+	if (!vfo && zone_chan(zone, idx)->digital == CHM_TETRA) { why = "Nothing to scan here"; radio_scan(0); view(); return; }	// (TETRA channels only)
 	scan_peek();
 }
-void radio_scan(int on) { scanning = on; scan_ms = 0; scan_heard = 0; if (on) scan_peek(); else tune(); }
+void radio_scan(int on) { scanning = on; scan_ms = 0; scan_heard = 0; if (!on) tune(); else if (digital_now() == CHM_TETRA) scan_next(); else scan_peek(); }
 
 // ---- dual watch: a look at side B every 300 ms while A is quiet ----
 void radio_dual(int on) { if (!on) b_back(0); dual = on; b_peek = 0; dual_ms = 0; b_dry = 0; tune(); view(); }
@@ -1714,7 +1799,7 @@ void radio_force_fm(int on)
 
 // ---- band scope: one sample per tick ----
 int16_t scope_dbm[SCOPE_N];
-static int scope_on, scope_i, scope_passes;
+static int scope_i, scope_passes;
 static uint32_t sc_center, sc_step;
 uint32_t scope_center(void) { return sc_center; }
 uint32_t scope_step(void) { return sc_step; }
@@ -1726,6 +1811,7 @@ void scope_start(uint32_t center, uint32_t step)
 {
 	sc_center = center; sc_step = step; scope_on = 1; scope_i = 0; scope_passes = 0;
 	for (int i = 0; i < SCOPE_N; i++) scope_dbm[i] = -160;
+	tetra_let_go();
 	rf_mute(1);
 	rf_quick_tune(scope_hz(0));
 }
@@ -1733,6 +1819,30 @@ void scope_stop(void) { sc_settle = 0; if (scope_on) { scope_on = 0; rf_mute(hol
 void radio_retune(void) { if (!txing && !scope_on) tune(); }	// 1.5: the receiver set up again (Hunt's attenuator off)
 
 // ---- decoders: the receive audio to APRS and POCSAG while their apps are open (APRS also on 144.390) ----
+uint32_t radio_tetra_vfo(void) { return rx_now(); }
+int radio_tetra(int on)
+{
+	if ((on != 0) == (tetra_on == TETRA_APP)) return 1;
+	if (on) {
+		if (txing) return 0;
+		if (tetra_on != TETRA_CH) {	// (on a TETRA channel: it goes on as it is)
+			tetra_let_go();
+			if (!tetra_begin()) { tune(); return 0; }
+		}
+		rv.rx = 0; rv.level = 0; changed = 1;
+		tetra_on = TETRA_APP;
+		return 1;
+	}
+	tetra_on = TETRA_CH;
+	tune();				// back to its own frequency on a TETRA channel, and off on any other
+	return 1;
+}
+int radio_tetra_channel(uint32_t *hz, int *direct)
+{
+	if (digital_now() != CHM_TETRA) return 0;
+	*hz = rx_now(); *direct = chm_tetra_direct(zone_chan(zone, idx));
+	return 1;
+}
 void radio_tone_find(int on)		// listen for the tone (no voice meanwhile)
 {
 	on = on != 0;
@@ -1770,6 +1880,7 @@ void radio_set_prio(int z, int i)
 	saved.x[123] = (uint8_t)(z + 1); saved.x[124] = (uint8_t)i; saved.x[125] = (uint8_t)(i >> 8); settings_dirty();
 }
 int radio_prio(int *z, int *i) { if (prio_z < 0 || prio_z >= zone_count() || prio_i >= zone_len(prio_z)) return 0; if (z) *z = prio_z; if (i) *i = prio_i; return 1; }
+static int prio_fm(void) { return radio_prio(0, 0) && zone_chan(prio_z, prio_i)->digital != CHM_TETRA; }	// one that can be looked at
 void radio_set_saver(int on) { saver_on = on; if (!on && rf_napping()) { rf_sleep(0); tune(); } }
 void radio_set_wxalert(int on) { wxa_on = on; wxa_ms = 0; }
 // SAME (same.c, Copyright (C) 2026 Manuel - EA7JRS): a header for you starts the alert as the 1050 Hz tone does; one
@@ -1858,7 +1969,7 @@ static int idle_extra(uint32_t dt)
 	if (!quiet) { idle_ms = 0; return 0; }
 	idle_ms += dt;
 	if (look_ms < 1000) look_ms += dt;
-	if (prio_on && !vfo && radio_prio(0, 0) && !(zone == prio_z && idx == prio_i) && (prio_ms += dt) >= 2000) {
+	if (prio_on && !vfo && prio_fm() && !(zone == prio_z && idx == prio_i) && (prio_ms += dt) >= 2000) {
 		prio_ms = 0; prio_look = 1; rf_quick_tune(zone_chan(prio_z, prio_i)->rx); rf_peek_mute(zone_chan(prio_z, prio_i)->digital != 0); return 1;
 	}
 	if (wxa_on && (wxa_ms += dt) >= 5000) {
@@ -2040,6 +2151,7 @@ const char *radio_beacon(void)
 static const char *beacon_go(void)
 {
 	if (txing) return "Transmitting";
+	if (tetra_on) return "TETRA: receive only";
 	if (!saved.call[0]) return "Set your callsign first";
 	if (!gps.fix) return "No GPS fix yet";
 	if (digital_now() == 1 && dmr_active()) {	// on DMR: an LRRP report to BrandMeister's APRS gateway (310999)
@@ -2193,6 +2305,7 @@ static void b_look(void)
 {
 	sb_make();
 	uint32_t hz = side_rx(&sb);
+	if (side_mode(&sb) == RV_TETRA) { dual_ms = 0; return; }	// (a look is too short for it)
 	tap_stop(); if (dmr_active()) dmr_stop();
 	rf_ssb(0); rf_am(side_mode(&sb) == 10);
 	if (side_digital(&sb)) { rf_tune(hz, 1, 0); rf_peek_mute(1); }	// 1.7: a digital B is looked at silently (it buzzed as FM)
@@ -2251,6 +2364,7 @@ static uint8_t digital_level(int on)
 void radio_tick(uint32_t ms)
 {
 	cat_tick(ms);
+	if (tetra_on) { tetra_run(ms); return; }	// nothing else listens or transmits meanwhile
 	// 1.5 (PR #86): digital transmissions counted here (FM's by rf_tx_off). Not phy_busy(): with the physical layer
 	// off it turns the modem's interrupts off too (DMR's, VOX's): called every tick, DMR stopped working (test8, test9)
 	if (txing && !rf_transmitting()) radio_duty_add(ms);
@@ -2578,7 +2692,7 @@ void radio_tick(uint32_t ms)
 			return;
 		}
 		scan_ms += dt;
-		if (prio_on && !vfo && !scan_heard && radio_prio(0, 0) && (prio_ms += dt) >= 2000) {	// a look at the priority channel
+		if (prio_on && !vfo && !scan_heard && prio_fm() && (prio_ms += dt) >= 2000) {	// a look at the priority channel
 			prio_ms = 0; rf_quick_tune(zone_chan(prio_z, prio_i)->rx); rf_peek_mute(zone_chan(prio_z, prio_i)->digital != 0); delay_ms(25); rf_poll(rv.sq);
 			if (rf.open) { zone = prio_z; idx = prio_i; scan_peek(); scan_heard = 1; scan_on_ms = 0; scan_dbm = rf.dbm - 12; tune(); why = "Priority channel"; changed = 1; return; }
 			scan_peek();
@@ -2591,6 +2705,7 @@ void radio_tick(uint32_t ms)
 
 int radio_measure(uint32_t hz)		// tune, let the receiver settle, read the signal (the weather search)
 {
+	tetra_let_go();
 	rf_tune(hz, 1, 0);
 	delay_ms(90);
 	return rf_level();

@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 M17Forge contributors
+# Changed for WaveX, 2026-12-31 (PD2EMC): names the sources; WaveX has no About page that shows this list
+#
+# Where the TETRA receiver in this directory comes from. Each file's own notice says who wrote it and what WaveX changed
+DM32-NK: GPL 3 or later. The receiver: M17Forge contributors, EA1NK, lyra XE1POC
+portapack-tetra (pyopower): GPL 3 or later. What DM32-NK ported or followed: the channel coding (tetra_code.c), the
+  downlink (tetra_dl.c), direct mode (tetra_dmo.c, tetra_burst.c), the speech channel (tetra_speech.c), the searches
+  and the roaming (tetra_scan.c, tetra_follow.c)
+tetra-kit: GPL 3. The Reed-Muller decoder (tetra_dl.c)
+mbelib-neo (arancormonk): GPL 2 or later. The speech decoder (tetra_acelp.c)
+RadioFoundry: MIT, text in LICENSE-MIT. tetra_fm.c, tetra_fm.h

@@ -75,7 +75,7 @@ static void decode(const uint8_t *r, chan_t *c)
 	if (c->rx_tone == 0xFFFF) c->rx_tone = 0;
 	if (c->tx_tone == 0xFFFF) c->tx_tone = 0;
 	c->wide = r[26] & 1; c->group = (r[26] >> 1) & 1;
-	c->digital = r[27] <= 8 ? r[27] : 0;
+	c->digital = r[27] <= 9 ? r[27] : 0;
 	c->cc = r[28] & 15; c->ts = r[28] & 0x10 ? 2 : 1;
 	c->tg = rd32(r + 30); if (c->tg == 0xFFFFFFFF) c->tg = 0;
 	// 1.1.3: power (flags bits 4-5), AM / SSB receive (flags bits 2-3), squelch (byte 29), receive talk group list

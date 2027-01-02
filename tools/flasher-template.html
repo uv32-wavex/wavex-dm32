@@ -70,7 +70,10 @@
       <span><b>WaveX __VERSION__</b> <span class="small">(__SIZE__ KB)</span><br>
       <span class="small">Receive and transmit, tones, scan, scope, apps. For digital voice, also pick your Baofeng firmware file:</span>
       <br><input type="file" id="stock" accept=".bin,.zip" style="margin-top:8px">
-      <br><span class="small" id="stStock">The voice codec is taken from your own Baofeng file, here on your PC. It isn't part of WaveX.</span></span></label>
+      <br><span class="small" id="stStock">The voice codec is taken from your own Baofeng file, here on your PC. It isn't part of WaveX.</span>
+      <br><br><span class="small">Optional, for sound on TETRA calls: download the speech standard from <a href="https://www.etsi.org/deliver/etsi_en/300300_300399/30039502/01.03.03_60/en_30039502v010303p0.zip" target="_blank" rel="noopener" style="color:var(--cyan)">ETSI, EN&nbsp;300&nbsp;395&#8209;2</a> (a .zip, free) and pick that file:</span>
+      <br><input type="file" id="etsi" accept=".zip" style="margin-top:8px">
+      <br><span class="small" id="stEtsi">Its speech tables are put into the firmware here on your PC, and nothing is sent anywhere. They belong to ETSI, so WaveX can't include them: use them for your own radio only. Pick the file again at every update.</span></span></label>
     <label class="choice"><input type="radio" name="what" value="file">
       <span><b>A firmware file</b><br><span class="small">Baofeng's own firmware to go back to stock (for example DM32_NRF_049_20251017.bin), or another WaveX build.</span>
       <br><input type="file" id="file" accept=".bin" style="margin-top:8px"></span></label>
@@ -479,7 +482,8 @@ async function carve(b) {
   return null;
 }
 // a Baofeng download is a .zip: the .bin inside it, unzipped here (stored or deflate)
-async function unzipBin(buf) {	// read from the zip's central directory: it has the sizes even when the file headers don't
+const unzipBin = buf => unzipFile(buf, /\.bin$/i);
+async function unzipFile(buf, want) {	// read from the zip's central directory: it has the sizes even when the file headers don't
   const u = new Uint8Array(buf), dv = new DataView(buf);
   let e = -1; for (let i = u.length - 22; i >= Math.max(0, u.length - 65557); i--) if (dv.getUint32(i, true) === 0x06054b50) { e = i; break; }
   if (e < 0) return null;
@@ -489,7 +493,7 @@ async function unzipBin(buf) {	// read from the zip's central directory: it has 
           xlen = dv.getUint16(o + 30, true), clen = dv.getUint16(o + 32, true), at = dv.getUint32(o + 42, true);
     const name = new TextDecoder().decode(u.subarray(o + 46, o + 46 + nlen));
     o += 46 + nlen + xlen + clen;
-    if (!/\.bin$/i.test(name) || dv.getUint32(at, true) !== 0x04034b50) continue;
+    if (!want.test(name) || dv.getUint32(at, true) !== 0x04034b50) continue;
     const start = at + 30 + dv.getUint16(at + 26, true) + dv.getUint16(at + 28, true), data = u.subarray(start, start + csize);
     if (method === 0) return data.slice();
     if (method === 8) return new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).arrayBuffer());
@@ -503,6 +507,60 @@ $("stock").onchange = async () => {
   const r = await carve(new Uint8Array(raw));
   if (r) { codecSlot = r.slot; $("stStock").textContent = "Voice codec found (" + r.name + "): digital voice will work."; $("stStock").style.color = "var(--green)"; }
   else { $("stStock").textContent = "No voice codec WaveX knows in that file. Use Baofeng's own DM-32 firmware file (or the .zip it comes in)."; $("stStock").style.color = "var(--orange)"; }
+};
+
+// ---- TETRA sound: ETSI's speech tables, from the owner's own download of EN 300 395-2, put into the image here ----
+// The same as tools/tetra_tables.py (which says more): only an archive whose SHA-256 is known, only the tables' numbers,
+// and only into the one place an image keeps for them (tetra_tables_t in src/tetra/tetra_acelp.h)
+const ETSI = { magic: 0x54545443, version: 1,
+  known: ["1fe18c4773c8ccb52ef23ca5b4a0b0841b38d54ddd5d9c7d86eb8b060f132f39", "06fa7611fc92d46a2c0fb173aa3e007dc80a0c3f03b94eb8ed181c9b7e5f3034"],	// V1.3.1, V1.3.3
+  tables: [["CLSP_334.TAB", "dico1_clsp", 256 * 3], ["CLSP_334.TAB", "dico2_clsp", 512 * 3], ["CLSP_334.TAB", "dico3_clsp", 512 * 4], ["ENER_QUA.TAB", "t_qua_ener", 64 * 2]] };
+const ETSI_BODY = 2 * ETSI.tables.reduce((n, t) => n + t[2], 0);
+let etsiBlock = null;
+function etsiCrc(b) { let c = 0xFFFFFFFF; for (const x of b) { c ^= x; for (let i = 0; i < 8; i++) c = c & 1 ? (c >>> 1) ^ 0xEDB88320 : c >>> 1; } return ~c >>> 0; }
+function etsiParse(text, name, count) {	// the numbers of "static Word16 name[...] = { ... };", each a literal or a product of two
+  const m = new RegExp("\\b" + name + "\\s*\\[[^\\]]*\\]\\s*=\\s*\\{([^]*?)\\}\\s*;").exec(text.replace(/\/\*[^]*?\*\//g, " "));
+  if (!m) throw new Error(name + " is not in the archive");
+  const out = m[1].split(",").map(e => e.trim()).filter(e => e).map(e => {
+    const p = /^(-?\d+)(?:\s*\*\s*(\d+))?$/.exec(e);
+    if (!p) throw new Error(name + ": not a number");
+    return +p[1] * +(p[2] || 1);
+  });
+  if (out.length !== count || out.some(v => v < -32768 || v > 32767)) throw new Error(name + ": not " + count + " 16-bit numbers");
+  return out;
+}
+async function etsiTables(buf) {	// the block tetra_tables_t describes, from the archive
+  const block = new Uint8Array(16 + ETSI_BODY), dv = new DataView(block.buffer);
+  let o = 16;
+  for (const [file, name, count] of ETSI.tables) {
+    const f = await unzipFile(buf, new RegExp("(^|/)C-CODE/" + file.replace(".", "\\.") + "$"));
+    if (!f) throw new Error(file + " is not in the archive");
+    for (const v of etsiParse(new TextDecoder().decode(f), name, count)) { dv.setInt16(o, v, true); o += 2; }
+  }
+  [ETSI.magic, ETSI.version, ETSI_BODY, etsiCrc(block.subarray(16))].forEach((w, k) => dv.setUint32(4 * k, w, true));
+  return block;
+}
+function etsiPut(img, block) {	// a copy of the image with the tables where it keeps room: their header and erased bytes, or tables already
+  const dv = new DataView(img.buffer, img.byteOffset, img.length), at = [];
+  for (let i = 0; i + 16 + ETSI_BODY <= img.length; i += 4) {
+    if (dv.getUint32(i, true) !== ETSI.magic || dv.getUint32(i + 4, true) !== ETSI.version || dv.getUint32(i + 8, true) !== ETSI_BODY) continue;
+    const body = img.subarray(i + 16, i + 16 + ETSI_BODY);
+    if (body.every(x => x === 0xFF) || etsiCrc(body) === dv.getUint32(i + 12, true)) at.push(i);
+  }
+  if (at.length !== 1) throw new Error("this firmware has no room for them");
+  const out = img.slice(); out.set(block, at[0]); return out;
+}
+$("etsi").onchange = async () => {
+  const f = $("etsi").files[0], say = (t, c) => { $("stEtsi").textContent = t; $("stEtsi").style.color = "var(--" + c + ")"; }; etsiBlock = null;
+  if (!f) { say("No file: TETRA calls are shown, without sound.", "dim"); return; }
+  try {
+    const buf = await f.arrayBuffer();
+    if (!ETSI.known.includes(await sha256(buf))) { say("That isn't the file from ETSI this page knows (en_30039502v010303p0.zip, as downloaded, not unpacked). TETRA calls will have no sound.", "orange"); return; }
+    const block = await etsiTables(buf);
+    etsiPut(Uint8Array.from(atob(WAVEX.b64), c => c.charCodeAt(0)), block);
+    if ($("etsi").files[0] !== f) return;	// another file was picked meanwhile
+    etsiBlock = block; say("Speech tables found: clear TETRA calls will have sound. For your own radio only.", "green");
+  } catch (e) { say("The speech tables can't be used: " + (e && e.message || e) + ". TETRA calls will have no sound.", "orange"); }
 };
 
 // ---- 1.2 (beta): installing without the keys, through the chip's serial boot ROM, as RadioFoundry's installer does.
@@ -848,6 +906,7 @@ async function run(sim) {
   let img, name;
   if (what === "wavex") { img = Uint8Array.from(atob(WAVEX.b64), c => c.charCodeAt(0)); name = "wavex-dm32-" + WAVEX.version + ".bin";
     if (await sha256(img) !== WAVEX.sha256) { status("This copy of the page is damaged. Download it again.", "bad"); return; }
+    if (etsiBlock) { img = etsiPut(img, etsiBlock); log("with the TETRA speech tables from your ETSI file (" + etsiBlock.length + " bytes)"); }
     if (codecSlot) {	// the firmware, padding, then the codec slot at 0x030E8000
       const full = new Uint8Array(SLOT_AT + codecSlot.length).fill(0xFF);
       full.set(img, 0); full.set(codecSlot, SLOT_AT); img = full;

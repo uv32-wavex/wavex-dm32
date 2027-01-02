@@ -24,6 +24,7 @@ typedef struct {
 	uint8_t xb[5];		// record bytes 35-39
 	uint8_t x28;		// record byte 28 bits 5-7
 } chan_t;
+#define RV_TETRA 11		// rv.mode on a TETRA channel (9 SSB, 10 AM)
 
 #define MAX_ZONES 12
 #define MAX_CH 84

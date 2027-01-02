@@ -29,11 +29,11 @@ static void ch_row(int i, char *a, char *b)
 	const chan_t *c = zone_chan(ch_zone, i);
 	strncpy(a, c->name, 16); a[16] = 0;	// 1.7: the whole name (11 letters were shown, with nothing to say the rest was cut)
 	char *p = put_freq(b, c->rx, 3);
-	static const char *const dtag[9] = { "", " DMR", " NXDN", " P25", " NX96", " dPMR", " YSF", " M17", " DS" };	// EA7JRS: which mode (it showed " D"); 1.7: dPMR, NXDN96
+	static const char *const dtag[10] = { "", " DMR", " NXDN", " P25", " NX96", " dPMR", " YSF", " M17", " DS", " TETRA" };	// EA7JRS: which mode (it showed " D"); 1.7: dPMR, NXDN96
 	// 1.7: the name first: a mode tag that would cut it is left out ("NXDN N..  441.200 NXDN"; the home screen shows the mode)
-	if (c->digital && gfx_text_w(&f_small, a) + gfx_text_w(&f_small, b) + gfx_text_w(&f_small, dtag[c->digital <= 8 ? c->digital : 5]) + 10 <= 188)
-		p = put_s(p, dtag[c->digital <= 8 ? c->digital : 5]);
-	if (radio_chan_skip(ch_zone, i)) put_s(p, "  skip");	// 1.3: left out of scans (4 changes it)
+	if (c->digital && gfx_text_w(&f_small, a) + gfx_text_w(&f_small, b) + gfx_text_w(&f_small, dtag[c->digital <= 9 ? c->digital : 5]) + 10 <= 188)
+		p = put_s(p, dtag[c->digital <= 9 ? c->digital : 5]);
+	if (c->digital != CHM_TETRA && radio_chan_skip(ch_zone, i)) put_s(p, "  skip");	// 1.3: left out of scans (4 changes it)
 }
 // 1.1.3: the zones the list shows (zmap): WaveX's own unless Settings hides it, Memories and Repeaters only with
 // channels in them (GitHub #18: the zones that come with WaveX should go), old radio zones unless hidden (radio.c)
@@ -150,15 +150,15 @@ void zones_open(void) { zmap_build(); zdel_z = -1; zones_list_set(zmap_pos(radio
 
 enum { EF_NAME, EF_RX, EF_TX, EF_MODE, EF_WIDE, EF_RXT, EF_TXT, EF_TG, EF_CC, EF_TS, EF_GRP, EF_RXG, EF_SQ, EF_POW, EF_SCAN,
 	EF_ID, EF_NAC, EF_TNAC, EF_SEL, EF_RAN, EF_TRAN, EF_DCC, EF_DGTX, EF_DGRX, EF_ROOM,
-	EF_CAN, EF_CANONLY, EF_M17TO, EF_M17REF, EF_M17MOD, EF_DSROUTE, EF_DSRPT, EF_DSUR, EF_DSREF, EF_DSNUM, EF_DSMOD, EF_YSFVW, EF_N };
+	EF_CAN, EF_CANONLY, EF_M17TO, EF_M17REF, EF_M17MOD, EF_DSROUTE, EF_DSRPT, EF_DSUR, EF_DSREF, EF_DSNUM, EF_DSMOD, EF_YSFVW, EF_NET, EF_ZONE, EF_N };
 static const char *const ef_label[EF_N] = { "Name", "Receive", "Transmit", "Mode", "Width", "RX tone", "TX tone", "Talk group", "Color code",
 	"Timeslot", "Call", "RX list", "Squelch", "Power", "Scan",
 	"My ID", "NAC", "TX NAC", "Hear", "RAN", "TX RAN", "Color code", "DG-ID TX", "DG-ID RX", "Room",
-	"CAN", "Hear", "Talk to", "Reflector", "Module", "Route", "Repeater", "To (UR)", "Reflector", "Ref number", "Ref module", "Voice" };
+	"CAN", "Hear", "Talk to", "Reflector", "Module", "Route", "Repeater", "To (UR)", "Reflector", "Ref number", "Ref module", "Voice", "Listen to", "Zone" };
 // 1.1.3: every mode (dPMR was missing), and AM / SSB receive (100 / 101 here: the record's flags, chan_t.am)
-static const uint8_t ed_modes[] = { 0, 100, 101, 1, 2, 3, 4, 5, 6, 7, 8 };
+static const uint8_t ed_modes[] = { 0, 100, 101, 1, 2, 3, 4, 5, 6, 7, 8, 9 };
 #define ED_NMODES ((int)sizeof ed_modes)
-static const char *ed_mode_txt(int m) { static const char *const n[] = { "FM", "DMR", "NXDN", "P25", "NXDN96", "dPMR", "YSF", "M17", "D-STAR" }; return m == 100 ? "AM (RX)" : m == 101 ? "SSB (RX)" : n[m >= 0 && m <= 8 ? m : 0]; }
+static const char *ed_mode_txt(int m) { static const char *const n[] = { "FM", "DMR", "NXDN", "P25", "NXDN96", "dPMR", "YSF", "M17", "D-STAR", "TETRA (RX)" }; return m == 100 ? "AM (RX)" : m == 101 ? "SSB (RX)" : n[m >= 0 && m <= 9 ? m : 0]; }
 static int ed_mode_of(const chan_t *c) { return c->digital ? c->digital : c->am == 1 ? 100 : c->am == 2 ? 101 : 0; }
 static chan_t ed_c; static int ed_mz, ed_i, ed_typing; static char ed_buf[16];
 static int ed_back_app;
@@ -189,6 +189,9 @@ static const uint8_t er_dpmr[] = { EF_NAME, EF_RX, EF_TX, EF_MODE, EF_DCC, EF_TG
 static const uint8_t er_ysf[] = { EF_NAME, EF_RX, EF_TX, EF_MODE, EF_YSFVW, EF_DGTX, EF_DGRX, EF_ROOM, EF_POW, EF_SCAN, END };	// 1.7: Voice DN / VW
 static const uint8_t er_m17[] = { EF_NAME, EF_RX, EF_TX, EF_MODE, EF_CAN, EF_CANONLY, EF_M17TO, EF_M17REF, EF_M17MOD, EF_POW, EF_SCAN, END };
 static const uint8_t er_ds[] = { EF_NAME, EF_RX, EF_TX, EF_MODE, EF_DSROUTE, EF_DSRPT, EF_DSUR, EF_DSREF, EF_DSNUM, EF_DSMOD, EF_POW, EF_SCAN, END };
+static const uint8_t er_tetra[] = { EF_NAME, EF_ZONE, EF_RX, EF_MODE, EF_NET, END };	// receive only, never in a scan
+#define TETRA_NEW (-1)	// ed_mz: a new zone for it, made when it is saved
+static uint8_t ed_tetra;	// from the TETRA app: the zone can be picked, and leaving goes back there
 static int ed_shown(int f)	// a row that only matters with another's value
 {
 	char nm[8];
@@ -196,6 +199,7 @@ static int ed_shown(int f)	// a row that only matters with another's value
 	case EF_DSRPT: { int r = chm_ds_route(&ed_c); return r >= 1 && r <= 26; }
 	case EF_DSNUM: case EF_DSMOD: return DSREFL_KIND(chm_ds_refl(&ed_c)) != DSR_NONE || ed_dsk;
 	case EF_M17MOD: return chm_m17_refl(&ed_c, nm, 0);
+	case EF_ZONE: return ed_tetra;
 	}
 	return 1;
 }
@@ -203,7 +207,7 @@ static void ed_build(void)	// the mode's rows; the row in use stays the same fie
 {
 	int cur = ui_screen_list()->count > 0 && ui_screen_list()->selected < ed_nr ? ed_rows[ui_screen_list()->selected] : EF_NAME, m = ed_mode_of(&ed_c);
 	const uint8_t *r = m == 100 || m == 101 ? er_rx : m == CHM_DMR ? er_dmr : m == CHM_P25 ? er_p25 : m == CHM_NXDN || m == CHM_NXDN96 ? er_nxdn :
-		m == CHM_DPMR ? er_dpmr : m == CHM_YSF ? er_ysf : m == CHM_M17 ? er_m17 : m == CHM_DSTAR ? er_ds : er_fm;
+		m == CHM_DPMR ? er_dpmr : m == CHM_YSF ? er_ysf : m == CHM_M17 ? er_m17 : m == CHM_DSTAR ? er_ds : m == CHM_TETRA ? er_tetra : er_fm;
 	ed_nr = 0;
 	for (; *r != END; r++) if (ed_shown(*r)) ed_rows[ed_nr++] = *r;
 	int sel = 0, top = ui_screen_list()->top, had = ui_screen_list()->count > 0; for (int i = 0; i < ed_nr; i++) if (ed_rows[i] == cur) sel = i;
@@ -269,6 +273,8 @@ static void ed_row(int i, char *a, char *b)
 	case EF_DGRX: v = chm_dgid_rx(&ed_c); if (!v) put_s(b, "Open (all)"); else put_u(b, (uint32_t)v, 2, '0'); break;
 	case EF_ROOM: if (!chm_room(&ed_c)) put_s(b, "None"); else put_named(b, TGN_YSF, chm_room(&ed_c)); break;
 	case EF_YSFVW: v = chm_ysf_vw(&ed_c); put_s(b, v < 0 ? (radio_ysf_vw_default() ? "Default (VW)" : "Default (DN)") : v ? "VW" : "DN"); break;
+	case EF_NET: put_s(b, chm_tetra_direct(&ed_c) ? "Direct mode" : "Network"); break;
+	case EF_ZONE: if (ed_mz == TETRA_NEW) tetra_zone_name(b, ed_c.rx); else put_s(b, zone_name(ed_mz + 3)); break;
 	case EF_CAN: v = chm_can(&ed_c); if (v < 0) put_s(b, "Default"); else put_u(b, (uint32_t)v, 1, ' '); break;
 	case EF_CANONLY: put_s(b, chm_can_only(&ed_c) ? "This CAN" : "Every CAN"); break;
 	case EF_M17TO: v = chm_m17_to(&ed_c); put_s(b, v == M17TO_ALL ? "@ALL" : v == M17TO_ECHO ? "ECHO" : "Default"); break;
@@ -297,12 +303,33 @@ static const char *ched_keys(void)
 void ched_draw(void) { list_draw(ui_screen_list(), ed_i < 0 ? "New channel" : "Edit channel", ched_keys()); }
 static void ched_open(int z, int i, const chan_t *src)		// i < 0: a new channel (src: what to start from)
 {
+	ed_tetra = 0;
 	ed_mz = zone_mine_index(z); ed_i = i; ed_typing = 0; ed_dsk = 0;
 	ed_c = *src; ed_o = ed_c; ed_msg = 0;
 	if (i < 0) { if (!ed_c.cc) ed_c.cc = 1; if (!ed_c.ts) ed_c.ts = 1; ed_c.group = 1; }
 	open_app(A_CHEDIT);
 	ui_screen_list()->count = 0; ed_build();
 	ched_draw();
+}
+void tetra_zone_name(char *t, uint32_t hz)	// (470 MHz itself is the end of the last band)
+{
+	uint32_t lo = (hz >= 470000000u ? 460000000u : hz) / 10000000u * 10u;
+	t = put_s(t, "TETRA "); t = put_u(t, lo, 3, ' '); *t++ = '-'; put_u(t, lo + 10u, 3, ' ');
+}
+int tetra_zone(uint32_t hz)
+{
+	char t[20];
+	tetra_zone_name(t, hz);
+	for (int k = 0; k < chans_zones(); k++) if (!strcmp(chans_zone_name(k), t)) return k;
+	return -1;
+}
+void ched_new_tetra(const chan_t *c)
+{
+	int z = tetra_zone(c->rx);		// (-1 is TETRA_NEW)
+	ed_back_app = -1;
+	ched_open(3, -1, c);
+	ed_mz = z; ed_tetra = 1;
+	ed_build(); ched_draw();
 }
 // the typed text: letters for names and callsigns (multi-tap), hex for a NAC, digits otherwise
 static int ed_letters(int f) { return f == EF_NAME || f == EF_M17REF || f == EF_DSRPT; }
@@ -369,6 +396,7 @@ static void ed_mode_set(int nm)		// a new mode: the old mode's own settings go (
 		if (!(chm_has_tg(was) && chm_has_tg(ed_c.digital))) ed_c.tg = 0;	// (YSF's DG-ID, a DMR talk group: not the same thing)
 		if (!chm_has_rxg(ed_c.digital)) ed_c.rxg = 0;
 		if (ed_c.digital) ed_c.rx_tone = ed_c.tx_tone = 0;
+		if (ed_c.digital == CHM_TETRA) ed_c.tx = 0; else if (was == CHM_TETRA && ed_c.tx == 0) ed_c.tx = ed_o.tx;
 		if (!ed_c.tg) ed_c.group = 1;
 	}
 	ed_build();
@@ -409,6 +437,8 @@ static void ed_change(int f, int dir)	// OK (dir 1) and P1 / P2 on a row that st
 	case EF_ROOM: { uint32_t n = chans_tg_step(TGN_YSF, chm_room(&ed_c), dir); if (n) chm_set_room(&ed_c, n); else ed_say("Type a room number"); break; }
 	case EF_YSFVW: v = chm_ysf_vw(&ed_c) + 1 + dir; chm_set_ysf_vw(&ed_c, (v + 3) % 3 - 1); break;	// Default, DN, VW
 	case EF_CAN: chm_set_can(&ed_c, step_r(chm_can(&ed_c), dir, 0, 15)); break;
+	case EF_NET: chm_set_tetra_direct(&ed_c, !chm_tetra_direct(&ed_c)); break;
+	case EF_ZONE: { int n = chans_zones() + 1; ed_mz = (ed_mz + 1 + dir + n) % n - 1; break; }	// (TETRA_NEW, then yours)
 	case EF_CANONLY: chm_set_can_only(&ed_c, !chm_can_only(&ed_c)); if (chm_can_only(&ed_c) && chm_can(&ed_c) < 0) ed_say("Set the channel's CAN first"); break;
 	case EF_M17TO: chm_set_m17_to(&ed_c, (chm_m17_to(&ed_c) + dir + 3) % 3); break;
 	case EF_M17REF: {		// the M17 Project's reflectors, in order (m17_refl.h); OK types one
@@ -448,7 +478,19 @@ static void ed_change(int f, int dir)	// OK (dir 1) and P1 / P2 on a row that st
 static void ched_leave(int save)
 {
 	ched_commit_typing();
+	if (save && ed_c.digital == CHM_TETRA) {
+		if (ed_c.rx < 380000000 || ed_c.rx > 470000000) { ui_toast("TETRA: 380 to 470 MHz"); return; }	// (still in the editor: * leaves it)
+		ed_c.tx = 0;
+	}
+	if (ed_tetra && !save) { open_app(A_TETRA); return; }
 	int ok = 1, z = ed_mz + 3;
+	if (save && ed_mz == TETRA_NEW) {
+		char nm[20];
+		tetra_zone_name(nm, ed_c.rx);
+		if ((ed_mz = tetra_zone(ed_c.rx)) < 0) ed_mz = radio_new_zone(nm);	// (there already: that one)
+		z = ed_mz + 3;
+		if (ed_mz < 0) { ui_toast("Not saved: no room for a zone"); return; }
+	}
 	if (save) {
 		if (!ed_c.rx) { ed_msg = "No receive frequency: not saved"; save = 0; }
 		else ok = ed_i < 0 ? chans_add(ed_mz, ui_screen_list()->count >= 0 ? ed_back_app : -1, &ed_c) : chans_set(ed_mz, ed_i, &ed_c);
@@ -526,11 +568,13 @@ static int channels_key11(int k)	// 1: handled
 		channels_draw(); return 1;
 	}
 	if (k == K_7 && ui_screen_list()->count) {
+		if (zone_chan(ch_zone, ui_screen_list()->selected)->digital == CHM_TETRA) { ui_toast("Not on a TETRA channel"); return 1; }
 		int pz, pi; if (radio_prio(&pz, &pi) && pz == ch_zone && pi == ui_screen_list()->selected) { radio_set_prio(-1, 0); ui_toast("Priority channel off"); }
 		else { radio_set_prio(ch_zone, ui_screen_list()->selected); ui_toast(ui_setting(SET_PRIOW)->v ? "Priority channel set" : "Priority set: turn on Settings >\nScan & more > Priority ch."); }
 		return 1;
 	}
 	if (k == K_4 && ui_screen_list()->count) {		// 1.3: left out of scans for good, or back in
+		if (zone_chan(ch_zone, ui_screen_list()->selected)->digital == CHM_TETRA) { ui_toast("Scans skip TETRA channels"); return 1; }
 		int on = !radio_chan_skip(ch_zone, ui_screen_list()->selected);
 		if (radio_chan_skip_set(ch_zone, ui_screen_list()->selected, on)) { list_row(ui_screen_list(), ui_screen_list()->selected); ui_toast(on ? "Left out of scans" : "Back in the scans"); }
 		else ui_toast("Yours, Memories and WaveX's channels only");

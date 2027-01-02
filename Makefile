@@ -14,7 +14,7 @@ UI_SRC  = src/ui/app_views.c src/ui/aprs_app.c src/ui/assets.c src/ui/chrome.c s
           src/ui/pin.c src/ui/preferences.c src/ui/receiver_tools.c src/ui/settings_view.c src/ui/ssdv_app.c src/ui/sweep_tools.c src/ui/tick.c src/ui/weather_view.c \
           src/ui/tool_menu.c src/ui/utility_tools.c src/ui/signal_meters.c src/ui/wiresx_view.c src/ui/navigation_tools.c src/ui/morse_view.c \
           src/ui/channel_views.c src/ui/name_entry.c src/ui/number_entry.c src/ui/call_view.c src/ui/sstv_view.c \
-          src/ui/contacts_view.c src/ui/gateway_view.c src/ui/text_view.c src/ui/inbox_view.c src/ui/pager_view.c src/ui/radio_views.c
+          src/ui/contacts_view.c src/ui/gateway_view.c src/ui/text_view.c src/ui/inbox_view.c src/ui/pager_view.c src/ui/radio_views.c src/ui/tetra_view.c
 SIM_OUT ?= build/sim
 SIM_FLAGS ?= -O1 -Wall -Wextra -Wno-unused-parameter
 CFLAGS  = $(EXTRA) -mcpu=ck803s -Os -g -ffunction-sections -fdata-sections -Wall -Wextra -Wno-unused-parameter \
@@ -31,6 +31,11 @@ FAST    = src/fsk4.c src/p25.c src/p25fec.c src/p25tx.c src/phy.c src/nxdn.c src
           src/analog.c src/gfx.c src/c2/codec2_fixed_3200.c src/c2/codec2_hifi_3200_dec.c \
           src/mbe/mbe2400.c src/mbe/mbe2400_frame.c src/mbe/mbe_dsp.c src/mbe/mbe_est.c src/mbe/mbe_q.c \
           src/mbe/mbe_synth.c src/mbe/golay.c src/mbe/imbe_enc.c src/mbe/imbe_dec.c
+# TETRA receive: the decoder (M17Forge, EA1NK, lyra XE1POC: src/tetra/THIRD_PARTY) and its radio side
+TETRA   = src/tetra/tetra_fm.c src/tetra/tetra_code.c src/tetra/tetra_dl.c src/tetra/tetra_burst.c src/tetra/tetra_dmo.c src/tetra/tetra_follow.c \
+          src/tetra/tetra_rx.c src/tetra/tetra_scan.c src/tetra/tetra_sds.c src/tetra/tetra_speech.c src/tetra/tetra_acelp.c src/tetra/tetra_tables.c
+SRC    += src/tetra_radio.c $(TETRA)
+FAST   += $(TETRA)
 FASTOBJ = $(patsubst src/%.c,build/fast/%.o,$(FAST))
 # 1.7: dPMR transmit, and the channel coding it shares with the receiver
 SRC    += src/dpmrfec.c src/dpmrtx.c
@@ -43,11 +48,11 @@ build/imbe.o: $(IMBE) src/imbe/*.h | build
 	cat $(IMBE) > build/imbe_all.c
 	$(CC) -mcpu=ck803s -O2 -ffreestanding -std=gnu11 -w -Isrc/imbe -c -o $@ build/imbe_all.c
 
-build/fast/%.o: src/%.c src/*.h | build
+build/fast/%.o: src/%.c $(wildcard src/*.h src/tetra/*.h) | build
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -O2 -fno-tree-loop-distribute-patterns -Wno-maybe-uninitialized -c -o $@ $<
 
-build/wavex-dm32.elf: $(filter-out $(FAST),$(SRC)) $(FASTOBJ) build/imbe.o $(wildcard src/*.h src/*.inc src/ui/*.h) | build
+build/wavex-dm32.elf: $(filter-out $(FAST),$(SRC)) $(FASTOBJ) build/imbe.o $(wildcard src/*.h src/*.inc src/ui/*.h src/tetra/*.h) | build
 	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ $(filter-out $(FAST),$(SRC)) $(FASTOBJ) build/imbe.o -lgcc
 	$(SIZE) $@
 
@@ -60,7 +65,7 @@ build/wavex-dm32-baofeng.bin: build/wavex-dm32.bin
 	open('$@','wb').write(bytes(h)+open('$<','rb').read())"
 
 sim: | build
-	gcc $(EXTRA) $(SIM_FLAGS) -Isrc -o "$(SIM_OUT)" sim/sim.c sim/sim_hw.c src/rds.c src/gfx.c $(UI_SRC) src/gps.c src/geo.c src/region.c src/bandplan.c src/tonefind.c src/radio.c src/ssdv.c src/rs8.c src/chans.c src/chmode.c src/track.c src/settings.c src/repeaters.c src/contacts.c src/waypts.c src/aprs.c src/m17meta.c src/afsk.c src/ax25.c src/fx25.c src/il2p.c src/aprs_fmt.c src/pocsag.c src/flex.c src/same.c src/sstv.c src/sstvtx.c src/sats.c src/sgp4.c src/fmath.c src/mini.c src/analog.c src/wxtext.c src/crypt.c src/t3.c src/boot.c src/iddb.c src/pcread.c src/inbox.c
+	gcc $(EXTRA) $(SIM_FLAGS) -Isrc -o "$(SIM_OUT)" sim/sim.c sim/sim_hw.c src/rds.c src/gfx.c $(UI_SRC) src/gps.c src/geo.c src/region.c src/bandplan.c src/tonefind.c src/radio.c src/ssdv.c src/rs8.c src/chans.c src/chmode.c src/track.c src/settings.c src/repeaters.c src/contacts.c src/waypts.c src/aprs.c src/m17meta.c src/afsk.c src/ax25.c src/fx25.c src/il2p.c src/aprs_fmt.c src/pocsag.c src/flex.c src/same.c src/sstv.c src/sstvtx.c src/sats.c src/sgp4.c src/fmath.c src/mini.c src/analog.c src/wxtext.c src/crypt.c src/t3.c src/boot.c src/iddb.c src/pcread.c src/inbox.c src/tetra_radio.c $(TETRA)
 
 ui-sources:
 	@echo $(UI_SRC)
@@ -70,12 +75,28 @@ APRS_TEST = src/ax25.c src/fx25.c src/il2p.c src/afsk.c src/aprs_fmt.c
 tnccd: | build
 	gcc -O2 -Wall -Wextra -Isrc -o build/tnc_cd_test tests/tnc_cd_test.c src/afsk.c src/ax25.c src/fx25.c src/il2p.c
 
+# TETRA with sound, for your own radio only: ETSI's speech tables, from the zip you download there (docs/GUIDE.md, TETRA),
+# into a copy of the image, and its installer. (Any installer page can also add them itself, from the same zip.) ETSI's tables may not be passed on: don't share these files, or commit them
+ETSI_ZIP = $(patsubst ~/%,$(HOME)/%,$(ETSI))
+tetra-voice: build/wavex-dm32.bin
+	@test -n "$(ETSI)" || { echo "make tetra-voice ETSI=<the zip from ETSI>"; exit 1; }
+	@test -f "$(ETSI_ZIP)" || { echo "Not found: $(ETSI_ZIP)"; exit 1; }
+	python3 tools/tetra_tables.py "$(ETSI_ZIP)" --image build/wavex-dm32.bin -o build/wavex-dm32-tetra-voice.bin
+	python3 tools/make_flasher.py $(or $(V),tetra-voice) build/wavex-dm32-tetra-voice.bin build/wavex-dm32-installer-tetra-voice.html
+
 # The tests that run on the PC (the ones that need other projects' reference code are not here)
 test: sim
 	# 1.8 (#241): dual watch looks, the tone finder's channel, squelch per side; a waypoint at latitude -0.00001
 	sh tests/sides241_test.sh
 	# 1.8 test10 (wavex-uv32 #203): what the radio may send by itself on a DMR channel
 	sh tests/selftx_test.sh
+	# TETRA: the decoder against a made-up network's signal (DM32-NK's tests), then the search and the screen
+	for t in tetra_test tetra_rx_test tetra_scan_test tetra_voice_test tetra_dmo_test tetra_sds_test; do gcc -O2 -Wall -Wextra -Isrc -Itests -o build/$$t tests/$$t.c $(TETRA) -lm && ./build/$$t || exit 1; done
+	gcc -O2 -Wall -Wextra -o build/tetra_gen tests/tetra_gen.c -lm
+	python3 tools/tetra_tables.py --self-test
+	if command -v node >/dev/null; then node tests/tetra_web.mjs; fi
+	sh tests/tetra_ui_test.sh
+	sh tests/tetra_chan_test.sh
 	gcc -O2 -Wall -Wextra -Isrc -o build/waypts_test tests/waypts_test.c src/waypts.c
 	./build/waypts_test
 	gcc -O2 -Wall -Wextra -Isrc -o build/msgkeep_test tests/msgkeep_test.c src/msgkeep.c src/inbox.c
@@ -213,7 +234,7 @@ build:
 
 clean:
 	rm -rf build
-.PHONY: all sim test wasm demo asan clean tnccd ui-sources
+.PHONY: all sim test wasm demo asan clean tnccd ui-sources tetra-voice
 
 # the whole interface under the sanitizers, in full (a few minutes); "make test" runs the short form
 asan:

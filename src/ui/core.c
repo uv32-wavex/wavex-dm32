@@ -354,6 +354,7 @@ void open_app(ui_app_t id)
 {
 	fm_reset_view(); msgs_reset_origin();	// (EA7JRS: MESSAGES sets it again after)
 	if (screen == S_APP && app_id == A_GW && id != A_GW) gw_leave();
+	if (screen == S_APP && app_id == A_TETRA && id != A_TETRA) tetra_leave();
 	if (screen == S_APP && app_id == A_SSDV && id != A_SSDV) ssdv_leave();
 	if (screen == S_APP && app_id == A_SSTV && id != A_SSTV) { radio_decoders(0); sstv_leave(); }	// (EA7JRS)
 	screen = S_APP;
@@ -383,6 +384,7 @@ void open_app(ui_app_t id)
 	if (id == A_FIND) find_open();
 	if (id == A_VOR) vor_open();
 	if (id == A_FCOUNT) fcount_open();
+	if (id == A_TETRA) tetra_open();
 	app_draw();
 }
 
@@ -411,6 +413,7 @@ void ui_leave_app(void)
 	if (app_id == A_PAGER) pager_restore();	// 1.2
 	if (app_id == A_SSDV) ssdv_leave();	// APRS+ (EA7JRS)
 	if (app_id == A_HUNT) hunt_leave();
+	if (app_id == A_TETRA) tetra_leave();
 	if (app_id == A_SCOPE) scope_stop();
 	if (app_id == A_TEXT) radio_text_listen(0);
 	screen = S_APPS; apps_draw();
@@ -455,6 +458,7 @@ static void app_key(int k)
 		if (app_id == A_DTMF) { if (!dtmf_back()) open_app(A_TOOLS); return; }
 		if (app_id == A_WIRESX) { if (!wiresx_back()) dvapps_back(A_WIRESX); return; }
 		if (msgs_should_return(app_id)) { msgs_back(app_id); return; }	// EA7JRS: back to MESSAGES
+		if (app_id == A_TETRA) { if (!tetra_back()) dvapps_back(A_TETRA); return; }
 		if (app_id == A_GW) { if (!gw_back()) dvapps_back(A_GW); return; }
 		if (app_id == A_SSDV || app_id == A_SSTV) { images_back(app_id); return; }	// EA7JRS (PR #123): back to IMAGES
 		if (app_id == A_NET) { open_app(A_TOOLS); return; }
@@ -903,6 +907,7 @@ void ui_tick_activity(uint32_t ms)
 	}
 	if (screen == S_APP && app_id == A_GAME) games_tick(ms);
 	if (screen == S_APP && app_id == A_TONE) tone_tick(ms); else radio_tone_find(0);	// (the finder only while its app is up)
+	if (screen == S_APP && app_id == A_TETRA) { if (!active_toast.remaining_ms) tetra_tick(ms); } else tetra_leave();	// (the receiver back as soon as its app isn't up)
 	if (ui_is_app(A_SMETER)) smeter_tick(ms);
 	  if (screen == S_APP && app_id == A_WAYPT) waypt_tick(ms);	// 1.7: the list's distances, the rose; second presses time out
 	  if (screen == S_APP && app_id == A_WIRESX) wiresx_tick(ms);	// (PR #120: the node's answers and its rooms as they come)
@@ -1022,6 +1027,7 @@ static void receiver_display_update(ui_receiver_display_t *seen)
 	if (radio_changed()) {
 		if (screen == S_HOME && !home_entry.frequency[0] && !home_entry.channel[0]) {
 			if (rv.level != seen->level || rv.rx != seen->rx) { home_meter(); home_info(); home_name(); }
+			if (rv.mode == RV_TETRA) home_tetra_refresh();
 			{ int rk = radio_roam_kept();	// (EA7JRS: roaming keeps the TG: the label changes)
 			  if (rv.mode == 1 && (rv.src != seen->src || rv.tg != seen->tg || rv.rx != seen->rx || dmr_call.seq != seen->dmr_call_seq || rk != seen->roaming)) { seen->dmr_call_seq = dmr_call.seq; seen->roaming = rk; home_side_b(); } }
 			if (strcmp(rv.name, seen->name) || rv.hz != seen->hz || rv.scan != seen->scan || rv.dual != seen->dual || rv.mode != seen->mode) {

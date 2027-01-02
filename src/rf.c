@@ -634,8 +634,13 @@ int tx_policy(void) { return txpol.mode <= 2 ? txpol.mode : 1; }	// anything unk
 // a -DWAVEX_TX220 build, as before.) And never in 406.0-406.1 MHz, the Cospas-Sarsat distress beacons' band (ITU RR
 // 5.266 / 5.267; the FCC grant lists 400-406 and 406.1-470 MHz)
 int tx_hw_ok(uint32_t hz) { return (hz >= 136000000u && hz <= 174000000u) || (hz >= 400000000u && hz <= 470000000u && !(hz >= 406000000u && hz <= 406100000u)) || IN_220(hz); }
+// TETRA receive has the receiver, the modem and the voice codec's memory: nothing transmits then, whoever asks (PTT, a
+// beacon, the hotspot, the PC)
+static int rx_only;
+void rf_receive_only(int on) { rx_only = on; }
 int tx_policy_ok(uint32_t hz, int digital)
 {
+	if (rx_only) return 0;
 	if (!tx_hw_ok(hz)) return 0;	// the hardware
 	int m = tx_policy();
 	if (m == 2) return 1;
@@ -652,6 +657,7 @@ int tx_policy_ok(uint32_t hz, int digital)
 const char *rf_tx_why(uint32_t hz, int digital)
 {
 	if (section == '-') return "Radio chip not locked";
+	if (rx_only) return "TETRA is open:\nreceive only";
 	if (hz >= 406000000u && hz <= 406100000u) return "406.0-406.1 MHz: distress\nbeacons, never transmitted";
 	if (!tx_hw_ok(hz)) return hz < 136000000u ? "No transmitter below 136 MHz\nTX: 136-174, 400-470 MHz" : "No transmitter on this frequency\nTX: 136-174, 400-470 MHz";
 	int m = tx_policy();
@@ -812,6 +818,17 @@ void rf_dmr(int on, uint32_t rx_hz)	// DMR receive on rx_hz (on), or back to FM 
 	}
 	dmr_mode = on;
 	rf.section = section;
+}
+
+// TETRA (25 kHz wide): the DMR receive set-up with the chip's widest filters and the FM output with bits 14:13 set, as
+// the M17Forge / DM32-NK developers measured it. rf_quick_tune keeps both words. rf_dmr(0) is the way back
+void rf_wide(uint32_t hz)
+{
+	if (section == '-') return;
+	rf_dmr(1, hz);
+	fd_wr(0x43, (uint16_t)((section == 'B' ? 0x3048 : 0x4048) | 0x7E20));
+	fd_wr(0x47, 0x6140);
+	state_rx();
 }
 
 // 1.1.2: section B's full receive sequence (0x37, idle, 0x0200, receive) at the start and end of each DMR transmission,

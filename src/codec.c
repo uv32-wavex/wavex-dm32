@@ -6,6 +6,7 @@
 // The code runs only at its own address or moved by a constant with its three self-referencing words patched, and its
 // tables at their modem RAM address (the Baofeng build's own layout).
 #include "codec.h"
+#include "board.h"
 #include "mini.h"
 
 #define SLOT		0x030E8000u
@@ -76,8 +77,11 @@ void codec_encode(const int16_t pcm[CODEC_FRAME], uint8_t bits[49])
 	for (int i = 0; i < 49; i++) bits[i] = (uint8_t)(bitbuf[i] & 1);
 }
 
+static uint16_t load_ms;
+int codec_load_ms(void) { return load_ms; }
 int codec_start(void)
 {
+	uint32_t t0 = board_ticks();
 	ready = 0;
 	if (memcmp(slot->magic, "WXCODEC1", 8)) { status = "not installed: reinstall with your Baofeng file"; return 0; }
 	if (slot->code_len > WINDOW_END - WINDOW || slot->table_len > 0x4000 || slot->nreloc > 8 ||
@@ -94,6 +98,7 @@ int codec_start(void)
 	if (w[0] != 0x152514D8u || w[1] != 0x74C776CDu) { status = "codec signature wrong"; return 0; }
 	memcpy((void *)slot->table_ram, code + slot->code_len, slot->table_len);
 	__asm__ volatile("sync" ::: "memory");
+	load_ms = (uint16_t)((board_ticks() - t0) / TICK_MS);
 	ready = 1;
 	status = "installed (OK here runs a test)";	// first run: Tools > Radio check > OK, or the first digital call
 	return 1;
@@ -115,4 +120,11 @@ int codec_selftest(void)	// one decode and one encode; returns 1 when both came 
 }
 
 int codec_ready(void) { return ready; }
+void *codec_lend(uint32_t *size)
+{
+	ready = 0; half_built = 0;
+	status = "off on TETRA";
+	*size = WINDOW_END - WINDOW;
+	return (void *)WINDOW;
+}
 const char *codec_status(void) { return status; }

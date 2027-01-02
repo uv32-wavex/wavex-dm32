@@ -119,7 +119,7 @@ void fit_item(gfx_item_t *it, char *buf, const font_t *f, int x, int y, const ch
 	*it = (gfx_item_t){ f, (int16_t)x, (int16_t)y, fg, buf };
 }
 
-color_t mode_color(int m) { static const color_t c[] = { C_GREEN, C_BLUE, C_PURPLE, C_ORANGE, C_ORANGE, C_TEAL, C_PINK, C_RED, C_CYAN, C_YELLOW }; return c[m >= 0 && m < 10 ? m : 0]; }
+color_t mode_color(int m) { static const color_t c[] = { C_GREEN, C_BLUE, C_PURPLE, C_ORANGE, C_ORANGE, C_TEAL, C_PINK, C_RED, C_CYAN, C_YELLOW, C_YELLOW, C_TEAL }; return c[m >= 0 && m < 12 ? m : 0]; }
 
 const color_t s_col[15] = {
 	RGB(0x4F, 0xC3, 0xE0), RGB(0x52, 0xD4, 0xC0), RGB(0x5B, 0xDF, 0xA0), RGB(0x72, 0xE6, 0x88), RGB(0x96, 0xEA, 0x74),

@@ -183,7 +183,7 @@ static char *u2s(char *p, uint32_t v) { char t[11]; int n = 0; do t[n++] = (char
 static char *i2s(char *p, int32_t v) { uint32_t u = (uint32_t)v; if (v < 0) { *p++ = '-'; u = 0u - u; } return u2s(p, u); }
 static char *cat(char *p, const char *s) { while (*s) *p++ = *s++; *p = 0; return p; }
 static char *jstr(char *p, const char *s, int max) { *p++ = '"'; for (int i = 0; i < max && s[i]; i++) *p++ = (s[i] == '"' || s[i] == '\\' || s[i] < ' ') ? '?' : s[i]; *p++ = '"'; *p = 0; return p; }
-static const char *mode_str(void) { static const char *const n[] = { "FM", "DMR", "P25", "NXDN", "NXDN96", "dPMR", "YSF", "M17", "D-STAR", "SSB" }; return rv.am ? "AM" : n[rv.mode < 10 ? rv.mode : 0]; }
+static const char *mode_str(void) { static const char *const n[] = { "FM", "DMR", "P25", "NXDN", "NXDN96", "dPMR", "YSF", "M17", "D-STAR", "SSB", "AM", "TETRA" }; return rv.am ? "AM" : n[rv.mode < 12 ? rv.mode : 0]; }
 static uint32_t parse_u(const char *s, int *frac_digits)	// "146.52" with *frac_digits on return; stops at a non-digit
 {
 	uint32_t v = 0; int f = -1, digits = 0;

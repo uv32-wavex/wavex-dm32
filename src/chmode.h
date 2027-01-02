@@ -5,7 +5,8 @@
 #include <stdint.h>
 #include "radio.h"
 
-enum { CHM_FM = 0, CHM_DMR = 1, CHM_NXDN = 2, CHM_P25 = 3, CHM_NXDN96 = 4, CHM_DPMR = 5, CHM_YSF = 6, CHM_M17 = 7, CHM_DSTAR = 8 };
+enum { CHM_FM = 0, CHM_DMR = 1, CHM_NXDN = 2, CHM_P25 = 3, CHM_NXDN96 = 4, CHM_DPMR = 5, CHM_YSF = 6, CHM_M17 = 7, CHM_DSTAR = 8,
+	CHM_TETRA = 9 };	// receive only (tetra_radio.h)
 
 // base-40 in M17's alphabet (space, A-Z, 0-9, '-', '/', '.'), the first character in the lowest digit; lower case
 // reads as upper case. 0: empty, or a character outside the alphabet, or longer than max
@@ -93,3 +94,7 @@ int chm_ds_ur(const chan_t *c);
 void chm_set_ds_ur(chan_t *c, int ur);
 uint32_t chm_ds_refl(const chan_t *c);
 void chm_set_ds_refl(chan_t *c, uint32_t v);
+
+// TETRA: 0 a network's carrier, 1 direct mode (radios that talk to each other without a network)
+int chm_tetra_direct(const chan_t *c);
+void chm_set_tetra_direct(chan_t *c, int on);

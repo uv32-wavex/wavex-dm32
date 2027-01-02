@@ -51,6 +51,8 @@ void rf_vox_listen(int on);		// 1.1.3: the mic to the codec while the receiver i
 int rf_mic_level(void);			// 1.1.3: the FD6818's mic amplitude while transmitting FM, else -1
 uint16_t rf_tx_drive(void);
 void rf_dmr(int on, uint32_t rx_hz);		// the FD6818 in its DMR set-up on rx_hz, or back to FM
+void rf_wide(uint32_t hz);			// TETRA receive: the DMR set-up with the widest filters
+void rf_receive_only(int on);			// nothing may transmit (TETRA is open)
 void rf_dmr_tx_setup(uint32_t tx_hz, int power);
 void rf_dmr_b_reset(void);
 void rf_dmr_b_set(int af_stock, int afc_on);	// 1.3: the newer RF section's DMR receive set-up (audio output, frequency control)

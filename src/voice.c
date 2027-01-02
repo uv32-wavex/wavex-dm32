@@ -13,7 +13,7 @@
 #define T2(o)	REG(0x14000014u + (o))
 #define N 2048
 static int16_t q[N];
-static volatile uint32_t head, tail, last_t;
+static volatile uint32_t head, tail, last_t, pushed;
 static volatile int playing, ready;
 
 static void t2_isr(void)
@@ -28,6 +28,7 @@ static void t2_isr(void)
 		FIFO[2 * i] = (uint8_t)v;
 		FIFO[2 * i + 1] = (uint8_t)(v >> 8);
 	}
+	pushed += 32;
 	WX_SYNC(); tail += 32;			// 1.5 (PR #81): the slot read before it is given back
 }
 void voice_init(void)
@@ -88,3 +89,4 @@ void voice_out(const int16_t *pcm)
 }
 void voice_idle_check(void) { if (playing && head - tail < 32 && board_ticks() - last_t > 200u * 84000u) on(0); }
 void voice_stop(void) { on(0); }
+uint32_t voice_pushed(void) { return pushed; }

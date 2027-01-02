@@ -28,6 +28,7 @@
 #include "rf.h"
 #include "settings.h"
 #include "t3.h"
+#include "tetra_radio.h"
 #include "ui.h"
 #include "voice.h"
 #include "ysf.h"
@@ -259,6 +260,7 @@ void home_info(void)
 	else if (rv.mode == 7) put_s(p, "M17 4800");
 	else if (rv.mode == 8) put_s(p, "D-STAR DV");
 	else if (rv.mode == 9) put_s(p, "SSB  RX only");
+	else if (rv.mode == RV_TETRA) { tetra_view_t v; tetra_view(&v); if (v.direct) put_s(p, "RX only"); else if (v.cell) { p = put_s(p, "LA "); p = put_u(p, v.la, 1, ' '); put_s(p, v.air_enc ? "  enc" : ""); } else put_s(p, "RX only"); }
 	else {
 		if (rv.blocked) p = put_s(p, rv.tone & 0x8000 ? "no code" : "no tone");	// 1.3: a signal muted for want of this tone or code
 		else {
@@ -307,7 +309,7 @@ void home_side_b(void)
 	if (home_full) gfx_round(CARD_X, B_Y, CARD_W, 66, 14, C_CARD, C_BG);
 	gfx_item_t it[4]; char bf[4][64]; int ni = 0;	// issue #74: the three lines (1.8: and the side letter) are drawn in one go at the end
 #define SB_FIT(f_, x_, y_, s_, c_) do { if (ni < 3) { fit_item(&it[ni], bf[ni], f_, x_, y_, s_, c_, 206); ni++; } } while (0)
-	int sm = rv.dual == 1 && !rv.rx && !rv.tx ? 0 : rv.mode;	// dual watch on and nothing heard: the other side's card, whatever the mode in use
+	int sm = rv.dual == 1 && !rv.rx && !rv.tx && rv.mode != RV_TETRA ? 0 : rv.mode;	// dual watch on and nothing heard: the other side's card, whatever the mode in use
 	int mu = rv.rx && sm == rv.mode && voice_gated() ? radio_gate_why() : 0;	// 1.7 test2: muted by the channel (mute_text)
 	if (sm == 2) {				// P25: the call from the link control (the vocoder is built in)
 		static const char hx[] = "0123456789ABCDEF";
@@ -348,6 +350,25 @@ void home_side_b(void)
 		SB_FIT(&f_med, 14, B_Y + 24, m17.src[0] ? m17.src : rv.rx ? "Voice" : "Listening", rv.rx && !mu ? C_CYAN : C_TEXT);
 		if (m17.dst[0]) { p = put_s(t, "To "); put_s(p, m17.dst); } else { p = put_s(t, "Codec 2, my call "); put_s(p, saved.call[0] ? saved.call : "not set"); }
 		SB_FIT(&f_small, 14, B_Y + 46, t, rv.rx ? C_TEXT : C_DIM);
+	} else if (sm == RV_TETRA) {		// TETRA: the network or direct mode, the talkgroup, who talks
+		tetra_view_t v; int on = tetra_view(&v), call = v.ssi || v.individual || (v.direct && v.enc);
+		p = put_s(t, v.cell && !v.direct && v.hz != rv.hz ? "" : "TETRA  ");	// (room for the frequency)
+		if (!on) put_s(p, "starting");
+		else if (v.direct) put_s(p, "direct mode");
+		else if (v.cell) { p = put_u(p, v.mcc, 3, '0'); *p++ = '-'; p = put_u(p, v.mnc, 1, ' '); if (v.hz != rv.hz) put_freq(put_s(p, "  "), v.hz, 4); }	// (a stronger cell of the network, or a call elsewhere)
+		else put_s(p, v.state == TETRA_LOST ? "no network here" : "listening");
+		SB_FIT(&f_small, 14, B_Y + 6, t, v.playing || v.cell ? C_GREEN : C_DIM);
+		if (v.ssi && !v.individual) put_u(put_s(t, "TG "), v.ssi, 1, ' ');
+		else put_s(t, !call ? "Listening" : v.individual ? "Private call" : "Hidden call");
+		SB_FIT(&f_med, 14, B_Y + 24, t, v.playing ? C_CYAN : call && v.enc ? C_ORANGE : C_TEXT);
+		if (call && v.enc) put_s(t, "Encrypted: silent");
+		else if (v.playing && v.party) put_u(put_s(t, "From "), v.party, 1, ' ');
+		else if (v.playing) put_s(t, "Voice");
+		else if (v.individual) put_s(t, "Not played");
+		else if (call) put_s(t, v.data ? "Data: no voice" : v.held ? "Nobody talks now" : !v.voice ? "No speech tables" : "Not marked: silent");
+		else if (v.last_ssi) put_u(put_s(t, "Last: TG "), v.last_ssi, 1, ' ');
+		else put_s(t, "Calls: Digital > TETRA");
+		SB_FIT(&f_small, 14, B_Y + 46, t, call && v.enc ? C_ORANGE : v.playing ? C_TEXT : C_DIM);
 	} else if (sm == 8) {			// D-STAR: MY / UR from the slow data, the text message
 		SB_FIT(&f_small, 14, B_Y + 6, rv.rx ? "D-STAR CALL" : "D-STAR", rv.rx ? C_GREEN : C_DIM);
 		SB_FIT(&f_med, 14, B_Y + 24, dstar.my[0] ? dstar.my : rv.rx ? "Voice" : "Listening", rv.rx ? C_CYAN : C_TEXT);
@@ -468,6 +489,13 @@ void home_update_mic(int visible)	// 10 times a second
 	}
 }
 
+void home_tetra_refresh(void)			// what the lower card says about TETRA changed
+{
+	static uint32_t sig;
+	tetra_view_t v; int on = tetra_view(&v);
+	uint32_t s = v.ssi ^ v.party << 5 ^ v.last_ssi << 9 ^ (uint32_t)v.playing << 31 ^ (uint32_t)v.enc << 30 ^ (uint32_t)v.cell << 29 ^ (uint32_t)v.individual << 28 ^ (uint32_t)v.held << 27 ^ (uint32_t)v.mnc << 11 ^ (uint32_t)v.state << 1 ^ (uint32_t)on ^ (uint32_t)v.direct << 26 ^ v.hz;
+	if (s != sig) { sig = s; home_side_b(); home_info(); }
+}
 void home_digital_refresh(int visible)
 {
 	uint32_t gmu = visible && rv.rx && voice_gated() ? (uint32_t)radio_gate_why() << 29 : 0;	// 1.7 test2: muted or playing redraws the card
