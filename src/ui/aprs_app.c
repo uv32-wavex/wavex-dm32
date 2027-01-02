@@ -246,6 +246,8 @@ static void aprs_info_draw(void)
 		if (gps.fix) { int d = aprs_bearing(st); p = aprs_put_dist(t, st); p = put_s(p, "  "); p = put_u(p, (uint32_t)d, 1, ' '); p = put_s(p, " "); put_s(p, aprs_compass(d)); }
 		else put_s(t, "(no GPS fix here)");
 		aprs_info_line(&y, "Where", t);
+		put_pos(t, st->lat_e5, st->lon_e5);
+		aprs_info_line(&y, "Position", t);
 	}
 	if (st->speed > 0 || st->alt != -32768) {
 		p = t; *p = 0;
@@ -682,7 +684,7 @@ static void aprs_beacon_draw(int full)
 	if (!gps.fix) put_s(t, "no fix");
 	else { p = put_s(t, gps.alt_ok ? "3D fix  HDOP " : "2D fix  HDOP "); p = put_u(p, gps.hdop10 / 10, 1, ' '); *p++ = '.'; *put_u(p, gps.hdop10 % 10, 1, '0') = 0; }
 	bk_line(3, "GPS", t, !gps.fix ? C_ORANGE : gps.hdop10 > 50 ? C_ORANGE : C_GREEN);
-	if (gps.fix) { p = put_coord(t, gps.lat_e5, 0); p = put_s(p, "  "); put_coord(p, gps.lon_e5, 1); } else put_s(t, "--");
+	if (gps.fix) put_pos(t, gps.lat_e5, gps.lon_e5); else put_s(t, "--");
 	bk_line(4, "", t, C_TEXT);
 	uint32_t try_s, ok_s; int by_dmr;
 	const char *last = radio_beacon_last(&try_s, &ok_s, &by_dmr);

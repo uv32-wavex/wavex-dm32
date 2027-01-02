@@ -50,6 +50,7 @@ void waypt_draw(int full);
 void waypt_key(int key);
 void waypt_tick(uint32_t ms);
 int waypt_back(void);
+int waypt_from_goto(int list, int32_t lat, int32_t lon);	// keys 1 and 2 of GO TO; 0: not a waypoint
 void trackapp_draw(void);
 void trackapp_key(int key);
 void trackapp_elapsed(uint32_t ms);

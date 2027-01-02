@@ -5,6 +5,7 @@
 void text_draw(int full);
 void text_key(int key);
 void text_elapsed(uint32_t ms);
+void text_compose(const char *text);	// what TEXT opens with in its line, to read and send with OK
 void text_and_chats_refresh(void);
 void chats_enter(void);
 void chats_draw(void);

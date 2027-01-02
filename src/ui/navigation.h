@@ -6,6 +6,7 @@ void gps_draw(void);
 void gps_draw_part(int full);
 void gps_key(int key);
 void nav_goto(int kind, const char *name, int32_t lat, int32_t lon);
+void nav_show(void);		// the compass page, with the destination it has
 int have_pos(void);
 double jd_now(void);
 double obs_lat(void);

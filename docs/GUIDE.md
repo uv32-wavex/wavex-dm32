@@ -511,6 +511,8 @@ A few small games.
 - **DTMF dialer**: type digits, <kbd>OK</kbd> sends them on the air (FM).
 - **Network**: the radio on your computer's network over the cable ([Network](https://wavexradio.com/dm32/network)).
 - **GPS track**: the track as a GPX file over the cable (Settings \> Scan & more \> GPS track sets how often).
+- **Waypoint coordinates**: on Type a position, <kbd>P1</kbd> / <kbd>P2</kbd> change between degrees, UTM and MGRS; it starts as Settings \> Scan & more \> Coordinates has it. UTM asks for the zone (<kbd>&#35;</kbd>: N or S), the metres east and the metres north. MGRS asks for the zone in two digits and its three letters (<kbd>2</kbd>-<kbd>9</kbd>, like a phone), then 4, 6, 8 or 10 digits, half east and half north. With a position known, the zone and the square where you are stand there already: <kbd>OK</kbd> keeps them, a key types others.
+- **Send a waypoint**: on its card, <kbd>1</kbd> writes its name and coordinates in TEXT; <kbd>OK</kbd> there sends them on the side in use, on FM to WaveX radios on the frequency, on DMR to the talk group or ID of the channel. Nothing goes out before that <kbd>OK</kbd>.
 - **Freq counter** (experimental): finds a strong transmitter nearby; <kbd>OK</kbd> tunes to it.
 - **VOR ident**: the VORs nearest you with distance and bearing; <kbd>OK</kbd> tunes one and checks its Morse identifier, with your radial worked out from the GPS; <kbd>&#35;</kbd> sends the compass there. Without a GPS position: tune a VOR (108-118 MHz) and its identifier shows.
 - **Find channel**, **Reference** (phonetic alphabet, Q codes, band plans, tones), **Flashlight** (any key ends it).
@@ -533,8 +535,9 @@ A few small games.
 Satellites, signals, position, grid, altitude and speed. Settings \> Scan & more \> GPS turns the GPS on or off.
 
 - <kbd>Up</kbd> / <kbd>Down</kbd>: the satellite page or the compass.
-- <kbd>OK</kbd>: units. <kbd>&#35;</kbd>: the position format.
+- <kbd>OK</kbd>: units. <kbd>&#35;</kbd>: the position format: decimal degrees, degrees and minutes, UTM, or MGRS (WGS84). Settings \> Scan & more \> **Coordinates** is the same choice. Every screen that shows coordinates uses it: this page, the compass, waypoints, the APRS station card, My beacon and the MY POSITION text. Beyond 84 N or 80 S the radio stays on latitude and longitude. With no fix the position is `--`.
 - Compass: <kbd>&#35;</kbd> north up, <kbd>0</kbd> true or magnetic, <kbd>&#42;</kbd> ends GO TO.
+- GO TO: <kbd>1</kbd> opens the waypoint's card, <kbd>2</kbd> the list of waypoints; <kbd>Back</kbd> is GO TO again.
 
 ### CB
 
@@ -602,7 +605,7 @@ DMR texts while the radio is in DMR; otherwise texts with WaveX UV-32 and AR-5RM
 | DMR & digital | Color code, Timeslot, Talkgroup, Trunking (Off, All calls, My group), Roaming (Off, On, Keep TG), Roam below, Roam after, Talk tone, Mic TX (As FM or 0-7), RX AGC (Off, Auto), RX gain, Decoders (DTMF, MDC, Morse on FM), Call freq (the CALL app's channel), Share GPS (your position after you talk on DMR, at most every 2 minutes), Send alias, DMR replies (On, Off), Text format (Standard, ETSI, Motorola). |
 | Display & sound | Theme (with Outdoor), Brightness, Beep level (Mid, Low, High), Backlight, When idle (Dim, Dim + signal, Dark), LED (Off, RX / TX, RX/TX + blink, All), Clock (12 h, 24 h), Time zone (<kbd>&#35;</kbd>: the UTC offset), Start-up sound, End beep, Pager mode (POCSAG + FLEX, POCSAG only, FLEX only), Page alert, Zone name. |
 | Lock & power | Auto lock, Power-on PIN (four digits asked at power-on), Auto off, Sleep timer, Battery saver, Watchdog, PTT latch, Battery trim. |
-| Scan & more | Resume (Carrier, 5 s, Stop), Scan (This zone, My zones, All zones), Priority ch., Scan at start, Weather alert, GPS track, Pass alarm, Wide receive (to 1300 MHz, receive only), Freq trim (-5.0 to +5.0 ppm in 0.1 ppm steps), GPS, Text alerts, Cable. |
+| Scan & more | Resume (Carrier, 5 s, Stop), Scan (This zone, My zones, All zones), Priority ch., Scan at start, Weather alert, GPS track, Pass alarm, Wide receive (to 1300 MHz, receive only), Freq trim (-5.0 to +5.0 ppm in 0.1 ppm steps), GPS, Coordinates (Degrees, Deg & min, UTM, MGRS), Text alerts, Cable. |
 | Keys | SK1 key, SK2 key (with Roam now), SK1 hold, SK2 hold, P1 hold, P2 hold (see [The keys](#keys)). |
 | Zones & region | WaveX zone and Old zones (shown or hidden), Time zone, Region (Auto from the GPS, or IARU Region 1, 2, 3: for what the radio sends by itself), APRS (the frequency for your region, or Custom: <kbd>&#35;</kbd> on the row types any 144.000-148.000 MHz), APRS path, CB band. |
 | About | The version and the radio's ID. |

@@ -20,6 +20,8 @@
 #include "settings.h"
 #include "ui.h"
 #include "geo.h"
+#include "grid.h"
+#include "message_views.h"
 #include "name_entry.h"
 #include "navigation.h"
 #include "sats.h"
@@ -34,6 +36,12 @@ static uint8_t wp_v;			// 0 the list, 1 a point, 2 typing a position (latitude, 
 static uint8_t wp_field;		// typing: 0 latitude, 1 longitude
 static char wp_buf[14]; static uint8_t wp_neg; static int32_t wp_lat;
 static uint32_t wp_del_ms, wp_move_ms;	// '*' (delete) and OK (move here) want a second press within 3 s
+// A position is typed in degrees, in UTM (the zone and its half, metres east, metres north) or in MGRS (the zone and its
+// square, then the digits); P1 and P2 change the kind, which starts as Settings > Coordinates has it
+enum { WT_DEG, WT_UTM, WT_MGRS };
+static uint8_t wp_kind, wp_fresh;	// wp_fresh: the text shown was put there (your own zone), so the first key starts it anew
+static char wp_prev[2][7];		// UTM, MGRS: the steps typed before this one
+static uint8_t wp_nav, wp_nav_next;	// opened from GO TO, on a point (1) or the list (2): Back goes there again
 static const char *dir16(int b) { static const char *const n[16] = { "N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW" }; return n[((b * 10 + 112) / 225) % 16]; }
 static char *put_dist_m(char *p, uint32_t m)	// 1.5: metres (feet) when close, else as put_dist10
 {
@@ -80,15 +88,41 @@ static void wp_card(const char *title, const char *big, const char *help, const 
 	gfx_text_c(&f_small, SAFE_W / 2, 160, help, C_DIM, C_BG);
 	gfx_text_c(&f_small, SAFE_W / 2, 184, keys, C_DIM, C_BG);
 }
+static const char wp_kinds[] = "P1 P2: degrees, UTM, MGRS";
+static void wp_grid_draw(void)		// typing in UTM or MGRS: what is typed already goes in the title
+{
+	static const char *const help[2][3][2] = {
+		{ { "Zone, 1 to 60", "#: N / S" }, { "Metres east, 6 digits", "" }, { "Metres north", "" } },
+		{ { "Zone (2 digits), 3 letters", "2-9: letters, like a phone" }, { "4, 6, 8 or 10 digits", "half east, half north" }, { "", "" } } };
+	const char *const *h = help[wp_kind - 1][wp_field];
+	int n = (int)strlen(wp_buf), mgrs = wp_kind == WT_MGRS, last = wp_field == (mgrs ? 1 : 2);
+	int gap = !mgrs ? 99 : !wp_field ? 3 : n >= 4 && !(n & 1) ? n / 2 : 99;	// "33T TG", "91762 40609"
+	char t[40], c[24], *p = put_s(t, mgrs ? "MGRS" : "UTM"), *q = c;
+	for (int i = 0; i < n; i++) { if (i == gap) *q++ = ' '; *q++ = wp_buf[i]; }
+	*q++ = '_';
+	if (!mgrs && !wp_field) { *q++ = ' '; *q++ = wp_neg ? 'S' : 'N'; }
+	*q = 0;
+	if (wp_field) {
+		*p++ = ' '; p = put_s(p, wp_prev[0]);
+		if (mgrs) { p[1] = 0; p[0] = p[-1]; p[-1] = p[-2]; p[-2] = ' '; }
+		else { *p++ = wp_neg ? 'S' : 'N'; *p++ = ' '; if (wp_field == 2) p = put_s(p, wp_prev[1]); *p = 0; }
+	}
+	gfx_clear(C_BG);
+	wp_card(t, c, h[0], h[1]);
+	gfx_text_c(&f_small, SAFE_W / 2, 208, last ? "OK: save   Back: delete" : "OK: next   Back: delete", C_DIM, C_BG);
+	gfx_text_c(&f_small, SAFE_W / 2, 240, wp_kinds, C_DIM, C_BG);
+}
 void waypt_draw(int full)
 {
 	char t[80], *p;
 	if (wp_v == 0) { if (full) { ui_screen_list()->row = wp_row; ui_screen_list()->count = 2 + waypts_count(); if (ui_screen_list()->selected >= ui_screen_list()->count) ui_screen_list()->selected = ui_screen_list()->count - 1; list_draw(ui_screen_list(), "Waypoints", wp_hint()); } else list_rows(ui_screen_list()); return; }
 	if (wp_v == 2) {
+		if (wp_kind) { wp_grid_draw(); return; }
 		p = t; if (wp_neg) *p++ = '-'; p = put_s(p, wp_buf); put_s(p, "_");
 		gfx_clear(C_BG);
 		wp_card(wp_field ? "Longitude" : "Latitude", t, wp_field ? "Degrees, -180 to 180" : "Degrees, -90 to 90", wp_field ? "*: decimal point   #: E / W" : "*: decimal point   #: N / S");
 		gfx_text_c(&f_small, SAFE_W / 2, 208, wp_field ? "OK: save   Back: delete" : "OK: next   Back: delete", C_DIM, C_BG);
+		gfx_text_c(&f_small, SAFE_W / 2, 240, wp_kinds, C_DIM, C_BG);
 		return;
 	}
 	if (wp_v == 3) {
@@ -110,10 +144,10 @@ void waypt_draw(int full)
 		gfx_clear(C_BG);
 		app_title(w->name);
 		gfx_round(CARD_X, 50, CARD_W, 212, 14, C_CARD, C_BG);
-		gfx_text_c(&f_tiny, SAFE_W / 2, 270, "P1 P2: other   #: GO TO   0: rename", C_DIM, C_BG);
+		gfx_text_c(&f_tiny, SAFE_W / 2, 270, "P1 P2 other  # GOTO  1 send  0 name", C_DIM, C_BG);
 		gfx_text_c(&f_tiny, SAFE_W / 2, 286, "OK twice: move it here   * twice: delete", C_DIM, C_BG);
 		wp_key = 0xFFFFFFFFu;
-		p = put_coord(t, la, 0); p = put_s(p, "  "); put_coord(p, lo, 1);
+		put_pos(t, la, lo);
 		gfx_text_box(&f_tiny, CARD_X + 4, 60, CARD_W - 8, 16, (CARD_W - 8 - gfx_text_w(&f_tiny, t)) / 2, 1, t, C_DIM, C_CARD);
 	}
 	if (key != wp_key) {					// the rose: north up, the arrow points at the waypoint
@@ -137,15 +171,114 @@ void waypt_draw(int full)
 	gfx_text_box(ft, CARD_X + 4, 216, CARD_W - 8, 24, (CARD_W - 8 - gfx_text_w(ft, t)) / 2, ft == &f_med ? 0 : ft == &f_small ? 4 : 6, t, fix ? C_TEXT : C_DIM, C_CARD);
 	color_t c2 = C_DIM;
 	if (there) { put_s(t, ui_units() == 2 ? "You are there (within 100 ft)" : "You are there (within 30 m)"); c2 = C_GREEN; }
-	else if (fix) { p = put_s(t, "You "); p = put_coord(p, gps.lat_e5, 0); p = put_s(p, " "); put_coord(p, gps.lon_e5, 1); }
+	else if (fix) { p = put_s(t, "You "); put_pos(p, gps.lat_e5, gps.lon_e5); }
 	else put_s(t, "Outside, with a view of the sky");
 	gfx_text_box(&f_tiny, CARD_X + 4, 242, CARD_W - 8, 16, (CARD_W - 8 - gfx_text_w(&f_tiny, t)) / 2, 2, t, c2, C_CARD);
 	if (there && !wp_there) ui_toast("You have arrived");
 	wp_there = (uint8_t)(fix && m < 60 ? (there || wp_there) : 0);	// (again only after 60 m away)
 }
 static void wp_open(int i) { wp_i = i; wp_v = 1; wp_del_ms = wp_move_ms = 0; wp_there = 0; waypt_draw(1); }
-void waypt_open(void) { wp_v = 0; wp_del_ms = wp_move_ms = 0; list_set(ui_screen_list(), 2 + waypts_count(), 0, wp_row); }	// (open_app draws it)
-static void wp_type_start(void) { wp_v = 2; wp_field = 0; wp_buf[0] = 0; wp_neg = 0; waypt_draw(1); }
+void waypt_open(void)	// (open_app draws it)
+{
+	wp_v = 0; wp_del_ms = wp_move_ms = 0; list_set(ui_screen_list(), 2 + waypts_count(), 0, wp_row);
+	wp_nav = wp_nav_next; wp_nav_next = 0;
+	if (wp_nav == 1) { wp_v = 1; wp_there = 1; }	// (GO TO said "You have arrived" already)
+}
+// From GO TO: the card of the waypoint it goes to (list 0), or the list. 0: no waypoint is there (an APRS station, a VOR)
+int waypt_from_goto(int list, int32_t la, int32_t lo)
+{
+	if (!list) {
+		const waypt_t *w; int i = 0;
+		while ((w = waypts_get(i)) && (w->lat != la || w->lon != lo)) i++;
+		if (!w) return 0;
+		wp_i = i;
+	}
+	wp_nav_next = list ? 2 : 1;
+	open_app(A_WAYPT);
+	return 1;
+}
+static void wp_type_start(int kind)	// the first step; in UTM and MGRS with the zone and square where you are
+{
+	wp_v = 2; wp_kind = (uint8_t)kind; wp_field = 0; wp_buf[0] = 0; wp_neg = 0; wp_fresh = 1;
+	int32_t la = gps.fix ? gps.lat_e5 : saved.last_lat, lo = gps.fix ? gps.lon_e5 : saved.last_lon;
+	grid_utm_t u; char m[24];
+	if (kind && have_pos() && grid_to_utm(la, lo, &u)) {
+		char *p = put_u(wp_buf, (uint32_t)u.zone, 2, '0'); wp_neg = u.hemi == 'S';
+		if (kind == WT_MGRS && grid_to_mgrs(la, lo, m, sizeof m)) {
+			const char *s = m; while (*s <= '9') s++;
+			*p++ = s[0]; *p++ = s[2]; *p++ = s[3];
+		}
+		*p = 0;
+	}
+	ui_name_multitap_reset();
+	waypt_draw(1);
+}
+static void wp_add(int32_t la, int32_t lo)	// the position typed: kept, then its name
+{
+	waypt_t w; memset(&w, 0, sizeof w); w.lat = la; w.lon = lo;
+	if (!waypts_valid(la, lo)) { ui_toast("Not a position"); return; }
+	char *p = put_s(w.name, "Point "); put_u(p, (uint32_t)waypts_count() + 1, 1, ' ');
+	int i = waypts_add(&w);
+	if (i < 0) { ui_toast(waypts_count() >= WP_MAX ? "20 waypoints: delete one first" : "Not saved: flash busy"); return; }
+	wp_i = i; wp_v = 3; strcpy(wp_buf, w.name); ui_name_multitap_reset();
+	waypt_draw(1); ui_toast("Saved: now its name");
+}
+static uint32_t wp_num(const char *s) { uint32_t v = 0; while (*s >= '0' && *s <= '9') v = v * 10 + (uint32_t)(*s++ - '0'); return v; }
+static int wp_mgrs(const char *digits, int32_t *la, int32_t *lo)	// these digits in the square typed
+{
+	char m[18], *p = put_s(m, wp_prev[0]); put_s(p, digits);
+	return grid_from_mgrs(m, la, lo);
+}
+static void wp_grid_ok(void)
+{
+	int n = (int)strlen(wp_buf); uint32_t v = wp_num(wp_buf); int32_t la, lo;
+	const char *bad = 0;
+	if (wp_kind == WT_UTM) {
+		if (!wp_field) { if (v < 1 || v > 60) bad = "Zone: 1 to 60"; }
+		else if (wp_field == 1) { if (v < 100000 || v > 900000) bad = "East: 100000 to 900000"; }
+		else {
+			grid_utm_t u = { (int)wp_num(wp_prev[0]), wp_neg ? 'S' : 'N', (int32_t)wp_num(wp_prev[1]), (int32_t)v };
+			if (n && grid_from_utm(&u, &la, &lo)) { wp_add(la, lo); return; }
+			bad = "Not a UTM position";
+		}
+	} else if (!wp_field) {
+		static const char *const at[5] = { "55", "00", "09", "90", "99" };	// (a square cut by a band's edge is there in part)
+		strcpy(wp_prev[0], wp_buf);
+		int i = 0; while (n == 5 && i < 5 && !wp_mgrs(at[i], &la, &lo)) i++;
+		if (n < 5) bad = "Two digits, then three letters"; else if (i == 5) bad = "No such square";
+	} else {
+		if (n >= 4 && !(n & 1) && wp_mgrs(wp_buf, &la, &lo)) { wp_add(la, lo); return; }
+		bad = n < 4 || n & 1 ? "4, 6, 8 or 10 digits" : "Not an MGRS position";
+	}
+	if (bad) { ui_toast(bad); return; }
+	strcpy(wp_prev[wp_field++], wp_buf); wp_buf[0] = 0; wp_fresh = 0;
+	waypt_draw(1);
+}
+static void wp_grid_key(int k, int dig)
+{
+	static const char *const let[10] = { "", "", "ABC", "DEF", "GH", "JKL", "MN", "PQRS", "TUV", "WXYZ" };	// (MGRS has no I and no O)
+	static const uint8_t len[2][3] = { { 2, 6, 7 }, { 5, 10, 0 } };
+	if (k == K_OK) { wp_grid_ok(); return; }
+	if (k == K_HASH && wp_kind == WT_UTM && !wp_field) { wp_neg = !wp_neg; waypt_draw(1); return; }
+	if (dig < 0) return;
+	if (wp_fresh) { wp_fresh = 0; wp_buf[0] = 0; ui_name_multitap_reset(); }
+	int n = (int)strlen(wp_buf), max = len[wp_kind - 1][wp_field]; char c = (char)('0' + dig);
+	if (wp_kind == WT_MGRS && !wp_field && n >= 2) {	// after the zone, letters
+		int again = n > 2 && ui_name_entry_repeat(dig);
+		if (dig < 2 || (!again && n >= max)) return;
+		c = ui_name_entry_cycle(dig, let[dig]);
+		n -= again;
+	} else if (n >= max) return;
+	wp_buf[n] = c; wp_buf[n + 1] = 0;
+	waypt_draw(1);
+}
+static void wp_send(const waypt_t *w)	// its name and position into TEXT, to read and send with OK
+{
+	if (rv.mode > 1 || rv.am) { ui_toast("Texts go out on FM or DMR only"); return; }
+	char t[64], *p = put_s(t, "WP "); p = put_s(p, w->name); *p++ = ' '; *put_pos(p, w->lat, w->lon) = 0;
+	text_compose(t);
+	open_app(A_TEXT);
+}
 static int32_t wp_parse(const char *s, int neg, int32_t max, int *ok)	// "45.12345" to 1e-5 degree
 {
 	int32_t whole = 0, frac = 0; int nf = 0, dot = 0, any = 0;
@@ -165,6 +298,8 @@ void waypt_key(int k)
 	int dig = k >= K_0 && k <= K_9 ? k - K_0 : -1;
 	if (wp_v == 2) {					// typing a position
 		int n = (int)strlen(wp_buf);
+		if (k == K_P1 || k == K_P2) { wp_type_start((wp_kind + (k == K_P2 ? 1 : 2)) % 3); return; }
+		if (wp_kind) { wp_grid_key(k, dig); return; }
 		if (dig >= 0 && n < 9) { wp_buf[n] = (char)('0' + dig); wp_buf[n + 1] = 0; }
 		else if (k == K_STAR && n < 9) { int dot = 0; for (int i = 0; i < n; i++) dot |= wp_buf[i] == '.'; if (!dot) { wp_buf[n] = '.'; wp_buf[n + 1] = 0; } }
 		else if (k == K_HASH) wp_neg = !wp_neg;
@@ -172,15 +307,7 @@ void waypt_key(int k)
 			int ok = 0; int32_t v = wp_parse(wp_buf, wp_neg, wp_field ? 18000000 : 9000000, &ok);
 			if (!ok) { ui_toast(wp_field ? "Longitude: -180 to 180" : "Latitude: -90 to 90"); return; }
 			if (!wp_field) { wp_lat = v; wp_field = 1; wp_buf[0] = 0; wp_neg = 0; }
-			else {
-				waypt_t w; memset(&w, 0, sizeof w); w.lat = wp_lat; w.lon = v;
-				if (!waypts_valid(w.lat, w.lon)) { ui_toast("Not a position"); return; }
-				char *p = put_s(w.name, "Point "); put_u(p, (uint32_t)waypts_count() + 1, 1, ' ');
-				int i = waypts_add(&w);
-				if (i < 0) { ui_toast(waypts_count() >= WP_MAX ? "20 waypoints: delete one first" : "Not saved: flash busy"); return; }
-				wp_i = i; wp_v = 3; strcpy(wp_buf, w.name); ui_name_multitap_reset();	// then its name
-				waypt_draw(1); ui_toast("Saved: now its name"); return;
-			}
+			else { wp_add(wp_lat, v); return; }
 		}
 		else return;
 		waypt_draw(1); return;
@@ -203,6 +330,7 @@ void waypt_key(int k)
 		if (k != K_OK) wp_move_ms = 0;
 		if (k == K_P1 || k == K_P2 || k == K_UP || k == K_DOWN) { int n = waypts_count(); wp_open((wp_i + (k == K_P2 || k == K_DOWN ? 1 : n - 1)) % n); return; }
 		if (k == K_HASH) { nav_goto(2, w->name, w->lat, w->lon); return; }
+		if (k == K_1) { wp_send(w); return; }
 		if (k == K_0) { strcpy(wp_buf, w->name); ui_name_multitap_reset(); wp_v = 3; waypt_draw(1); return; }
 		if (k == K_STAR) {
 			if (!wp_del_ms) { wp_del_ms = 1; ui_toast("* again: delete it"); return; }
@@ -233,7 +361,7 @@ void waypt_key(int k)
 			if (i < 0) { ui_toast(waypts_count() >= WP_MAX ? "20 waypoints: delete one first" : "Not saved: flash busy"); return; }
 			wp_list(i + 2); ui_toast(gps.avg_n >= 10 ? "Saved here (averaged)   0: name it" : "Saved here   0: name it"); return;
 		}
-		if (ui_screen_list()->selected == 1) { if (waypts_count() >= WP_MAX) { ui_toast("20 waypoints: delete one first"); return; } wp_type_start(); return; }
+		if (ui_screen_list()->selected == 1) { if (waypts_count() >= WP_MAX) { ui_toast("20 waypoints: delete one first"); return; } wp_type_start(pos_fmt() > 1 ? pos_fmt() - 1 : WT_DEG); return; }
 		wp_open(pi); return;
 	}
 	if (pi < 0 || !waypts_get(pi)) return;
@@ -248,9 +376,16 @@ void waypt_key(int k)
 }
 int waypt_back(void)		// Back inside the app: typing deletes, then out to the list
 {
-	if (wp_v == 2) { int n = (int)strlen(wp_buf); if (n) { wp_buf[n - 1] = 0; waypt_draw(1); return 1; } if (wp_field) { wp_field = 0; waypt_draw(1); return 1; } wp_v = 0; wp_list(1); return 1; }
+	if (wp_v == 2) {
+		int n = (int)strlen(wp_buf);
+		ui_name_multitap_reset();
+		if (n) { wp_buf[n - 1] = 0; wp_fresh = 0; waypt_draw(1); return 1; }
+		if (wp_field) { wp_field--; if (wp_kind) { strcpy(wp_buf, wp_prev[wp_field]); wp_fresh = 1; } waypt_draw(1); return 1; }	// (the step before, as it was typed)
+		wp_v = 0; wp_list(1); return 1;
+	}
 	if (wp_v == 3) { int n = (int)strlen(wp_buf); if (n) { wp_buf[n - 1] = 0; waypt_draw(1); return 1; } wp_open(wp_i); return 1; }
-	if (wp_v == 1) { wp_v = 0; wp_list(wp_i + 2); return 1; }
+	if (wp_v == 1 && wp_nav != 1) { wp_v = 0; wp_list(wp_i + 2); return 1; }
+	if (wp_nav) { nav_show(); return 1; }		// back to GO TO
 	return 0;
 }
 void waypt_tick(uint32_t ms)	// the distances and the rose follow you

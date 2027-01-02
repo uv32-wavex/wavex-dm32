@@ -166,6 +166,7 @@ void ui_demo_setting(int i, int v)	// the website's Studio preview: a Settings r
 	if (i < 0 || i >= NSET) return;
 	ui_setting(i)->v = (uint8_t)v; settings_apply(i); theme_redraw = 0; ui_redraw();
 }
+int ui_demo_app(void) { return screen == S_APP ? (int)app_id : -1; }	// tests: the app open
 #endif
 void ui_demo_theme(int v) { ui_setting(SET_THEME)->v = (uint8_t)v; *slot(SET_THEME) = (uint8_t)v; settings_apply(SET_THEME); theme_redraw = 0; ui_redraw(); }	// pictures: a theme
 void ui_demo_tz(int v) { ui_setting(SET_TZ)->v = (uint8_t)v; *slot(SET_TZ) = (uint8_t)v; }	// the web demo: New York time
