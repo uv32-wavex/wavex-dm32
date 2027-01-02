@@ -103,12 +103,9 @@ void text_key(int k)
 			if (!gps.fix) { tx_comp[0] = 0; tx_clen = 0; compose_draw(""); ui_toast("My position: needs a GPS fix"); return; }
 			char *p = put_s(tx_comp, "POS "), g[10];
 			geo_locator(gps.lat_e5, gps.lon_e5, 6, g); for (int i = 0; g[i]; i++) *p++ = g[i] >= 'a' && g[i] <= 'z' ? (char)(g[i] - 32) : g[i];
-			for (int a = 0; a < 2; a++) {
-				int32_t v = a ? gps.lon_e5 : gps.lat_e5; uint32_t m = (uint32_t)(v < 0 ? -v : v);
-				*p++ = ' '; p = put_u(p, m / 100000u, 1, ' '); *p++ = '.'; p = put_u(p, m % 100000u / 10u, 4, '0');
-				*p++ = a ? (v < 0 ? 'W' : 'E') : (v < 0 ? 'S' : 'N');
-			}
-			*p = 0;
+			*p++ = ' ';
+			p = put_pos(p, gps.lat_e5, gps.lon_e5);
+			if (p - tx_comp > 50) { tx_comp[50] = 0; p = tx_comp + 50; }
 		} else strcpy(tx_comp, quick[qi]);
 		tx_clen = (int)strlen(tx_comp);
 		compose_draw(""); return;

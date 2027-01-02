@@ -23,6 +23,8 @@ extern const char *const unit_dist[3];
 char *put_dist10(char *p, uint32_t km10);
 char *put_speed(char *p, uint32_t kmh10);
 char *put_coord(char *p, int32_t e5, int lon);
+int pos_fmt(void);				// 0 degrees, 1 degrees and minutes, 2 UTM, 3 MGRS
+char *put_pos(char *p, int32_t lat_e5, int32_t lon_e5);	// one line in the chosen format; polar latitudes stay Lat/Lon
 int wp_bearing(int32_t lat, int32_t lon);
 extern const char *const taps[10];
 uint32_t miles10(int32_t lat, int32_t lon);

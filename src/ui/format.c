@@ -10,6 +10,7 @@
 #include "preferences.h"
 #include "radio.h"
 #include "settings.h"
+#include "grid.h"
 
 static const ct_default_t tgs[] = {
 	{ 91, "Worldwide" }, { 93, "N. America" }, { 3100, "USA" }, { 92, "Europe" }, { 95, "Asia-Pacific" },
@@ -151,12 +152,29 @@ char *put_speed(char *p, uint32_t kmh10)	// "12 km/h" / "6.5 kn" / "7 mph"
 char *put_coord(char *p, int32_t e5, int lon)	// "36.53000 N" or "36 31.800 N" (006 17.000 W)
 {
 	uint32_t a = (uint32_t)(e5 < 0 ? -e5 : e5);
-	if (saved.x[135] == 1) {
+	if (pos_fmt() == 1) {
 		uint32_t m = a % 100000 * 60;			// minutes x 100000
 		p = put_u(p, a / 100000, lon ? 3 : 2, '0'); *p++ = ' ';
 		p = put_u(p, m / 100000, 2, '0'); *p++ = '.'; p = put_u(p, (m % 100000 + 50) / 100 > 999 ? 999 : (m % 100000 + 50) / 100, 3, '0');
 	} else p = put_fix(p, (int32_t)a, 5);
 	return put_s(p, lon ? (e5 < 0 ? " W" : " E") : (e5 < 0 ? " S" : " N"));
+}
+int pos_fmt(void) { return saved.x[135] > 3 ? 0 : saved.x[135]; }
+char *put_pos(char *p, int32_t lat_e5, int32_t lon_e5)
+{
+	int f = pos_fmt();
+	if (f >= 2 && grid_utm_ok(lat_e5)) {
+		if (f == 3) {
+			char m[24];
+			if (grid_to_mgrs(lat_e5, lon_e5, m, sizeof m)) return put_s(p, m);
+		} else {
+			grid_utm_t u;
+			if (grid_to_utm(lat_e5, lon_e5, &u)) return grid_put_utm(p, &u);
+		}
+	}
+	p = put_coord(p, lat_e5, 0);
+	p = put_s(p, "  ");
+	return put_coord(p, lon_e5, 1);
 }
 int wp_bearing(int32_t la, int32_t lo)		// degrees from north, 0-359 (great circle, geo.h)
 {

@@ -113,7 +113,7 @@ void waypt_draw(int full)
 		gfx_text_c(&f_tiny, SAFE_W / 2, 270, "P1 P2: other   #: GO TO   0: rename", C_DIM, C_BG);
 		gfx_text_c(&f_tiny, SAFE_W / 2, 286, "OK twice: move it here   * twice: delete", C_DIM, C_BG);
 		wp_key = 0xFFFFFFFFu;
-		p = put_coord(t, la, 0); p = put_s(p, "  "); put_coord(p, lo, 1);
+		put_pos(t, la, lo);
 		gfx_text_box(&f_tiny, CARD_X + 4, 60, CARD_W - 8, 16, (CARD_W - 8 - gfx_text_w(&f_tiny, t)) / 2, 1, t, C_DIM, C_CARD);
 	}
 	if (key != wp_key) {					// the rose: north up, the arrow points at the waypoint
@@ -137,7 +137,7 @@ void waypt_draw(int full)
 	gfx_text_box(ft, CARD_X + 4, 216, CARD_W - 8, 24, (CARD_W - 8 - gfx_text_w(ft, t)) / 2, ft == &f_med ? 0 : ft == &f_small ? 4 : 6, t, fix ? C_TEXT : C_DIM, C_CARD);
 	color_t c2 = C_DIM;
 	if (there) { put_s(t, ui_units() == 2 ? "You are there (within 100 ft)" : "You are there (within 30 m)"); c2 = C_GREEN; }
-	else if (fix) { p = put_s(t, "You "); p = put_coord(p, gps.lat_e5, 0); p = put_s(p, " "); put_coord(p, gps.lon_e5, 1); }
+	else if (fix) { p = put_s(t, "You "); put_pos(p, gps.lat_e5, gps.lon_e5); }
 	else put_s(t, "Outside, with a view of the sky");
 	gfx_text_box(&f_tiny, CARD_X + 4, 242, CARD_W - 8, 16, (CARD_W - 8 - gfx_text_w(&f_tiny, t)) / 2, 2, t, c2, C_CARD);
 	if (there && !wp_there) ui_toast("You have arrived");
