@@ -3,9 +3,6 @@
 [x] works on the radio  [b] built and checked in the simulator, not yet on the radio  [ ] to do
 
 
-## Next (not released yet)
-- [b] Last heard on the home screen: when a DMR call is over, who was heard and how long ago, in place of My ID ("LH N0CALL Joe  3m"). My ID comes back after half an hour, or on another channel or talk group.
-
 ## 1.8
 - [x] What people reported on 1.7 is fixed (#241): DMR channels no longer turn into TG 0 or "-", dual watch doesn't hang on a busy side B or miss the start of calls, leaving APRS or the Pager puts you back on your channel, and sides A and B each keep their own squelch. A clock you type is kept with the radio off.
 - [x] The radio doesn't transmit by itself on DMR: the APRS app's emergency beeps and open microphone, the Morse app's CW beacon, fox and ARTS could key up a DMR talk group. They now work on FM only. The emergency position still goes out over DMR, once a minute. Share GPS follows your own voice only, and timed positions over DMR are at least a minute apart.
