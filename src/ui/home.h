@@ -15,6 +15,8 @@ void home_pills(void);
 void home_meter(void);
 void home_info(void);
 void home_side_b(void);
+char *home_heard(char *t);	// DMR: "LH N0CALL Joe  3m", who was heard last here; "" nobody (t: 80 bytes)
+void home_heard_tick(uint32_t ms, int visible);
 void home_gps(void);
 void home_update_mic(int visible);
 void home_digital_refresh(int visible);

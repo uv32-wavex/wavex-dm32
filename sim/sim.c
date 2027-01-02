@@ -326,6 +326,14 @@ int main(int argc, char **argv)
 			}	// 1.6: tests: a DMR text from that ID (bug 41)
 			if (!strcmp(t, "dmrcap")) { static const uint8_t h[10] = { 0x43, 0x40, 0x30, 0xA3, 0xC6, 0x2F, 0x4D, 0x61, 0x05, 0x50 }; memcpy(dmr_cap.hdr, h, 10); for (int i = 0; i < 48; i++) dmr_cap.pkt[i] = (uint8_t)(0x45 + i * 7); dmr_cap.n = 60; dmr_cap.shown = 0; for (int j = 0; j < 3; j++) for (int i = 0; i < 10; i++) dmr_cap.csbk[j][i] = (uint8_t)(0xA4 + j * 16 + i); dmr_cap.ncsbk = 3; dmr_cap.seq++; continue; }	// 1.6: tests: Tools > DMR check's raw page, filled (GitHub #75)
 			if (!strcmp(t, "callst")) { int call_state(void); printf("%d|", call_state()); continue; }	// 1.8: tests: the Call app's state
+			if (!strncmp(t, "dmrcall:", 8)) {	// tests: a DMR group call heard, dmrcall:<from>,<talk group>[,<talker alias>] (_ for a space); callend ends it
+				unsigned from = 0, to = 0; char al[32] = ""; sscanf(t + 8, "%u,%u,%31s", &from, &to, al);
+				for (char *q = al; *q; q++) if (*q == '_') *q = ' ';
+				memset(&dmr_call.alias, 0, sizeof dmr_call.alias); strcpy(dmr_call.alias, al);
+				dmr_call.src = from; dmr_call.dst = to; dmr_call.group = dmr_call.active = 1; dmr_call.seq++; continue;
+			}
+			if (!strncmp(t, "dst:", 4)) { radio_dst_set((uint32_t)atol(t + 4), 1); continue; }	// tests: talk to this talk group on the channel, as picked in Contacts
+			if (!strcmp(t, "lh")) { char *home_heard(char *); char h[80]; printf("%s|", home_heard(h)); continue; }	// tests: the home screen's last heard line
 			if (!strcmp(t, "callend")) { dmr_call.active = 0; continue; }	// 1.6: tests: the DMR call heard ends
 			if (!strcmp(t, "notes")) { int a, b; ui_notes(&a, &b); printf("txt=%d call=%d|", a, b); continue; }	// 1.6: tests: the top bar's TXT and CALL counts
 			if (!strcmp(t, "fmp")) { int n = fmp_count(saved.x + FMP_AT); printf("%d", n); for (int i = 0; i < n; i++) printf(":%d", fmp_get(saved.x + FMP_AT, i)); printf("|"); continue; }	// 1.5.1: the FM presets

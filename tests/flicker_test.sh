@@ -16,6 +16,7 @@ check "Zones, checked and unchecked" "open:4 watchkeys down up" "x26=1,m0=145500
 check "home with a fix (the GPS card each second)" "gps t:4000"
 check "home, transmitting and back" "PTT t:2000 PTTUP t:1500"
 check "home, scanning" "# t:3000"
+SIM_CODEC=1 check "home, a DMR call over, last heard with its time" "vfo:438000000 vfomode:1 t:300 dmrcall:2329999,91,N0CALL_Joe t:1000 callend t:125000"
 check "Radio check" "open:109 t:4000"
 check "GPS, searching" "open:217 t:4000"
 check "GPS with a fix" "gps open:217 t:4000"
